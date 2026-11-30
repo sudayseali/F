@@ -1198,8 +1198,10 @@ serve(async (req: Request) => {
     // ========================================================================
     if (action === "get_support_messages") {
       await verifyAdminRequest(req, "review_submissions");
-      const page = Math.max(1, parseInt(body.page || url.searchParams.get("page") || "1"));
-      const limit = Math.min(100, Math.max(1, parseInt(body.limit || url.searchParams.get("limit") || "30")));
+      const rawPage = parseInt(String(body.page ?? url.searchParams.get("page") ?? "1"), 10);
+      const rawLimit = parseInt(String(body.limit ?? url.searchParams.get("limit") ?? "30"), 10);
+      const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
+      const limit = Math.min(100, Math.max(1, Number.isFinite(rawLimit) ? rawLimit : 30));
       const offset = (page - 1) * limit;
       const status = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
       const category = sanitizeString(body.category || url.searchParams.get("category") || "all", 24).toLowerCase();
@@ -1208,7 +1210,7 @@ serve(async (req: Request) => {
       let query = supabaseAdmin
         .from("support_messages")
         .select(
-          "*, user:users(id, telegram_id, username, first_name, last_name, country_code)",
+          "*, user:users(id, telegram_id, username, first_name, last_name)",
           { count: "exact" }
         );
 
@@ -1219,7 +1221,32 @@ serve(async (req: Request) => {
         query = query.eq("category", category);
       }
       if (cleanSearch) {
-        query = query.or(`subject.ilike.%${cleanSearch}%,message.ilike.%${cleanSearch}%`);
+        const searchFilters = [
+          `subject.ilike.%${cleanSearch}%`,
+          `message.ilike.%${cleanSearch}%`,
+        ];
+
+        const userFilters = [
+          `username.ilike.%${cleanSearch}%`,
+          `first_name.ilike.%${cleanSearch}%`,
+        ];
+        if (/^\d+$/.test(cleanSearch)) {
+          userFilters.push(`telegram_id.eq.${cleanSearch}`);
+        }
+        const { data: matchedUsers } = await supabaseAdmin
+          .from("users")
+          .select("id")
+          .or(userFilters.join(","))
+          .limit(50);
+
+        const matchedUserIds = (matchedUsers || [])
+          .map((u: { id: string }) => u.id)
+          .filter((id: string) => isValidUuid(id));
+        if (matchedUserIds.length > 0) {
+          searchFilters.push(`user_id.in.(${matchedUserIds.join(",")})`);
+        }
+
+        query = query.or(searchFilters.join(","));
       }
 
       const [
@@ -1294,7 +1321,7 @@ serve(async (req: Request) => {
         .from("support_messages")
         .update(updates)
         .eq("id", messageId)
-        .select("*, user:users(id, telegram_id, username, first_name, last_name, country_code)")
+        .select("*, user:users(id, telegram_id, username, first_name, last_name)")
         .single();
 
       if (updErr) throw updErr;

@@ -1611,6 +1611,7 @@ async function runAllSecurityTests() {
 
     const adminHasGetSupport = /action === "get_support_messages"[\s\S]{0,160}verifyAdminRequest\(req,\s*"review_submissions"\)/.test(adminApiSource);
     const adminHasReplySupport = /action === "reply_support_message"[\s\S]{0,200}verifyAdminRequest\(req,\s*"review_submissions"\)/.test(adminApiSource);
+    const noBadUsersCountryJoin = !adminApiSource.includes("last_name, country_code");
 
     const financeCanReadSupport = checkAdminAuth("Bearer tok", { id: "f1", role: "finance", status: "active" }, "review_submissions");
     const supportAdminCanReadSupport = checkAdminAuth("Bearer tok", { id: "s1", role: "support", status: "active" }, "review_submissions");
@@ -1627,6 +1628,7 @@ async function runAllSecurityTests() {
       supportRateLimited &&
       adminHasGetSupport &&
       adminHasReplySupport &&
+      noBadUsersCountryJoin &&
       !financeCanReadSupport.allowed &&
       supportAdminCanReadSupport.allowed &&
       superAdminCanReadSupport.allowed &&
@@ -1638,7 +1640,7 @@ async function runAllSecurityTests() {
       "Support Privacy & RBAC",
       passed,
       "FORCE_RLS+REVOKE+AdminOnlySelect+PostOnly+Support/AdminRBAC=true, FinanceDenied",
-      `RLS=${hasForceRls}, Revoke=${revokesUserSelect}, Pol=${adminOnlySelectPolicy}, Post=${supportPostOnly}, Jwt=${supportVerifiesJwt}, Rate=${supportRateLimited}, AdminGet=${adminHasGetSupport}, FinDenied=${!financeCanReadSupport.allowed}, SupAllowed=${supportAdminCanReadSupport.allowed}, Nav=${profileRoutesToSupport}`
+      `RLS=${hasForceRls}, Revoke=${revokesUserSelect}, Pol=${adminOnlySelectPolicy}, Post=${supportPostOnly}, Jwt=${supportVerifiesJwt}, Rate=${supportRateLimited}, AdminGet=${adminHasGetSupport}, ValidJoin=${noBadUsersCountryJoin}, FinDenied=${!financeCanReadSupport.allowed}, SupAllowed=${supportAdminCanReadSupport.allowed}, Nav=${profileRoutesToSupport}`
     );
   }
 
