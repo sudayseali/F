@@ -1535,6 +1535,44 @@ async function runAllSecurityTests() {
     );
   }
 
+  // --------------------------------------------------------------------------
+  // TEST 41 (REMED-30): Admin Task Delete RBAC & Dependent Cleanup Verification
+  // --------------------------------------------------------------------------
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const adminApiSource = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/admin_api/index.ts"),
+      "utf8"
+    );
+
+    const financeAllowed = checkAdminAuth("Bearer tok", { id: "a1", role: "finance", status: "active" }, "manage_tasks");
+    const adminAllowed = checkAdminAuth("Bearer tok", { id: "a2", role: "admin", status: "active" }, "manage_tasks");
+    const hasDeleteHandler = adminApiSource.includes('action === "delete_task"');
+    const checksManageTasksPerm = /action === "delete_task"[\s\S]{0,200}verifyAdminRequest\(req,\s*"manage_tasks"\)/.test(adminApiSource);
+    const cleansDependentSubs = /action === "delete_task"[\s\S]{0,1800}\.from\("submissions"\)\s*\.delete\(\)/.test(adminApiSource);
+    const deletesTaskRow = /action === "delete_task"[\s\S]{0,2200}\.from\("tasks"\)\s*\.delete\(\)/.test(adminApiSource);
+    const logsAudit = /action === "delete_task"[\s\S]{0,2500}action:\s*"task_deleted"/.test(adminApiSource);
+
+    const passed =
+      !financeAllowed.allowed &&
+      adminAllowed.allowed &&
+      hasDeleteHandler &&
+      checksManageTasksPerm &&
+      cleansDependentSubs &&
+      deletesTaskRow &&
+      logsAudit;
+
+    recordTest(
+      "REMED-30",
+      "Admin delete_task enforces manage_tasks RBAC, cleans proofs/submissions, deletes task & logs audit",
+      "Admin Authorization",
+      passed,
+      "FinanceDenied, AdminAllowed, Cleanup+Delete+Audit=true",
+      `Fin=${financeAllowed.allowed}, Adm=${adminAllowed.allowed}, Handler=${hasDeleteHandler}, Perm=${checksManageTasksPerm}, SubsClean=${cleansDependentSubs}, Del=${deletesTaskRow}, Audit=${logsAudit}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

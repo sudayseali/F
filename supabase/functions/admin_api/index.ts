@@ -425,6 +425,88 @@ serve(async (req: Request) => {
       return successResponse({ message: `Task status updated to ${status}.` }, 200, req);
     }
 
+    if (action === "delete_task") {
+      const admin = await verifyAdminRequest(req, "manage_tasks");
+      const taskId = body.taskId ?? body.task_id;
+
+      if (!taskId || !isValidUuid(taskId)) {
+        throw new AppError("Valid taskId required.", 400, "INVALID_TASK_ID");
+      }
+
+      const { data: taskRow, error: taskFetchErr } = await supabaseAdmin
+        .from("tasks")
+        .select("id, title, reward, status")
+        .eq("id", taskId)
+        .maybeSingle();
+
+      if (taskFetchErr) throw taskFetchErr;
+      if (!taskRow) {
+        throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
+      }
+
+      const { data: relatedSubs, error: subsFetchErr } = await supabaseAdmin
+        .from("submissions")
+        .select("id, proof_text")
+        .eq("task_id", taskId);
+
+      if (subsFetchErr) throw subsFetchErr;
+
+      const subsList = relatedSubs || [];
+      const proofPaths = subsList
+        .map((s: any) => extractProofObjectPath(s?.proof_text))
+        .filter((p: string | null): p is string => Boolean(p));
+
+      if (proofPaths.length > 0) {
+        try {
+          const { error: rmErr } = await supabaseAdmin.storage.from("proofs").remove(proofPaths);
+          if (rmErr) {
+            console.warn("[DELETE_TASK_PROOF_CLEANUP_WARN]", { taskId, message: rmErr.message });
+          }
+        } catch (rmEx: any) {
+          console.warn("[DELETE_TASK_PROOF_CLEANUP_EXCEPTION]", { taskId, message: rmEx?.message || String(rmEx) });
+        }
+      }
+
+      if (subsList.length > 0) {
+        const { error: subsDelErr } = await supabaseAdmin
+          .from("submissions")
+          .delete()
+          .eq("task_id", taskId);
+        if (subsDelErr) throw subsDelErr;
+      }
+
+      const { error: taskDelErr } = await supabaseAdmin
+        .from("tasks")
+        .delete()
+        .eq("id", taskId);
+      if (taskDelErr) throw taskDelErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "task_deleted",
+        targetType: "task",
+        targetId: taskId,
+        details: {
+          title: taskRow.title,
+          reward: taskRow.reward,
+          status: taskRow.status,
+          deletedSubmissionsCount: subsList.length,
+        },
+        ipAddress: clientIp,
+      });
+
+      return successResponse(
+        {
+          message: "Task deleted permanently.",
+          deletedTaskId: taskId,
+          deletedSubmissionsCount: subsList.length,
+        },
+        200,
+        req
+      );
+    }
+
     if (action === "get_submissions") {
       await verifyAdminRequest(req, "review_submissions");
       const status = body.status || url.searchParams.get("status") || "pending";
