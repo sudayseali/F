@@ -14,6 +14,7 @@ import { OfferDetailsSheet } from "../components/offers/OfferDetailsSheet";
 import { OfferHistoryView } from "../components/offers/OfferHistoryView";
 import { PartnerWallsSection } from "../components/offers/PartnerWallsSection";
 import { APP_CONFIG } from "../config/appConfig";
+import { formatUsd } from "../lib/utils";
 import type {
   MarketplaceOffer,
   OfferDisputeItem,
@@ -401,7 +402,7 @@ export function Offerwall() {
             <span>Verified S2S Postbacks</span>
           </div>
           <span className="text-[11px] font-extrabold text-emerald-300 tabular-nums">
-            Earned: ${userSummary.totalEarned.toFixed(2)}
+            Earned: ${formatUsd(userSummary.totalEarned)}
           </span>
         </div>
 

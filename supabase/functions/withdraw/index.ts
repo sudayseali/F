@@ -6,7 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
-import { validatePositiveAmount, validatePayoutAddress } from "../_shared/validation.ts";
+import { validatePositiveAmount, validatePayoutAddress, formatUsdAmount } from "../_shared/validation.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
@@ -67,8 +67,8 @@ serve(async (req: Request) => {
       throw new AppError("Identity mismatch: Cannot request withdrawal on behalf of another user.", 403, "FORBIDDEN_IDENTITY_MISMATCH");
     }
 
-    // 2. Validate amount (minimum $1.00, maximum $5,000.00)
-    const cleanAmount = validatePositiveAmount(amount, 1.00, 5000.00);
+    // 2. Validate amount (minimum $1.00, maximum $5,000.00, up to 4 decimals to match ledger precision)
+    const cleanAmount = validatePositiveAmount(amount, 1.00, 5000.00, 4);
 
     // 3. Validate payment method and address format
     if (!method || !["usdt", "usdt_bep20", "trx"].includes(method)) {
@@ -138,7 +138,7 @@ serve(async (req: Request) => {
       category: "system",
       eventKey: "withdrawal_requested",
       title: "Withdrawal Request Submitted",
-      message: `Your withdrawal of $${cleanAmount.toFixed(2)} via ${methodLabel} to ${maskedAddr} is queued for admin review.`,
+      message: `Your withdrawal of $${formatUsdAmount(cleanAmount)} via ${methodLabel} to ${maskedAddr} is queued for admin review.`,
       amount: cleanAmount,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",

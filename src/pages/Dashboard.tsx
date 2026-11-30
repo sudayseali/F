@@ -20,6 +20,13 @@ export function Dashboard() {
     completed: 0,
     pending: 0,
   });
+  const [offerHighlights, setOfferHighlights] = useState<{
+    maxSurveyReward: number | null;
+    maxPartnerReward: number | null;
+  }>({
+    maxSurveyReward: null,
+    maxPartnerReward: null,
+  });
 
   const [loading, setLoading] = useState(true);
   const [isClaiming, setIsClaiming] = useState(false);
@@ -45,7 +52,7 @@ export function Dashboard() {
       }
 
       try {
-        const [subsRes, userRes] = await Promise.all([
+        const [subsRes, userRes, offersRes] = await Promise.all([
           supabase
             .from("submissions")
             .select("status")
@@ -55,6 +62,10 @@ export function Dashboard() {
             .select("last_daily_claim_at")
             .eq("id", user.uuid)
             .maybeSingle(),
+          supabase
+            .from("offers")
+            .select("category, user_reward")
+            .eq("is_active", true),
         ]);
 
         if (subsRes.data) {
@@ -69,6 +80,24 @@ export function Dashboard() {
           if (Number.isFinite(lastClaimMs) && Date.now() - lastClaimMs < 24 * 3600 * 1000) {
             setDailyClaimed(true);
           }
+        }
+
+        if (Array.isArray(offersRes.data) && offersRes.data.length > 0) {
+          let maxSurvey = 0;
+          let maxPartner = 0;
+          for (const row of offersRes.data as Array<{ category?: string; user_reward?: number }>) {
+            const reward = Number(row.user_reward || 0);
+            if (!Number.isFinite(reward) || reward <= 0) continue;
+            if (row.category === "surveys") {
+              if (reward > maxSurvey) maxSurvey = reward;
+            } else if (reward > maxPartner) {
+              maxPartner = reward;
+            }
+          }
+          setOfferHighlights({
+            maxSurveyReward: maxSurvey > 0 ? maxSurvey : null,
+            maxPartnerReward: maxPartner > 0 ? maxPartner : null,
+          });
         }
       } catch (err) {
         console.error("Error fetching dashboard data:", err);
@@ -96,14 +125,18 @@ export function Dashboard() {
     setIsClaiming(true);
 
     try {
-      await invokeEdgeFunction("daily_checkin", {});
+      const resData: any = await invokeEdgeFunction("daily_checkin", {});
       setDailyClaimed(true);
       await refreshUser();
       tgHaptics.notification("success");
+      const claimedPts = Number(resData?.points ?? APP_CONFIG.rewards.dailyCheckInPoints);
+      const claimedUsd = Number(
+        resData?.reward_amount ?? claimedPts / APP_CONFIG.pointsRatio
+      );
       setModalState({
         isOpen: true,
         title: "Daily Reward Claimed!",
-        message: "You have received +50 Points ($0.05) credited directly to your Payvora wallet balance.",
+        message: `You have received +${claimedPts} Points ($${formatUsd(claimedUsd)}) credited directly to your Payvora wallet balance.`,
         type: "success"
       });
     } catch (err: any) {
@@ -168,7 +201,7 @@ export function Dashboard() {
 
           <div className="flex items-center justify-end gap-1 text-xs text-sky-200/90 font-medium">
             <span className="text-amber-300">⭐</span>
-            <span>≈ {(balance * APP_CONFIG.pointsRatio).toLocaleString()} Points</span>
+            <span>≈ {Number((balance * APP_CONFIG.pointsRatio).toFixed(1)).toLocaleString()} Points</span>
           </div>
         </div>
 
@@ -330,7 +363,11 @@ export function Dashboard() {
             </div>
 
             <div className="text-xs font-extrabold text-emerald-400 tabular-nums flex items-center gap-1 mt-3">
-              <span>Up to $4.50</span>
+              <span>
+                {offerHighlights.maxSurveyReward !== null
+                  ? `Up to $${formatUsd(offerHighlights.maxSurveyReward)}`
+                  : "Explore Live Surveys"}
+              </span>
               <ChevronRight className="w-3.5 h-3.5" />
             </div>
           </Link>
@@ -363,7 +400,11 @@ export function Dashboard() {
             </div>
 
             <div className="text-xs font-extrabold text-emerald-400 tabular-nums flex items-center gap-1 mt-3">
-              <span>Up to $35.00</span>
+              <span>
+                {offerHighlights.maxPartnerReward !== null
+                  ? `Up to $${formatUsd(offerHighlights.maxPartnerReward)}`
+                  : "Explore Partner Offers"}
+              </span>
               <ChevronRight className="w-3.5 h-3.5" />
             </div>
           </Link>

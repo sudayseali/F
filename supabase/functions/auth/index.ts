@@ -201,8 +201,11 @@ serve(async (req: Request) => {
       userRow = upsertRes.data;
     }
 
-    // 4. Handle Referrals for New Users (recorded immediately so attribution is never lost)
-    if (isNewUser && start_param) {
+    // 4. Handle Referrals for New Users (also resilient if user retries shortly after channel-gate step)
+    const createdAtMs = userRow.created_at ? new Date(userRow.created_at).getTime() : NaN;
+    const isRecentlyCreatedUnattributedWindow =
+      Number.isFinite(createdAtMs) && Date.now() - createdAtMs < 15 * 60 * 1000;
+    if ((isNewUser || isRecentlyCreatedUnattributedWindow) && start_param) {
       try {
         const referrerTgId = parseInt(String(start_param).replace(/^ref_/, ""), 10);
         if (!isNaN(referrerTgId) && referrerTgId !== tgUser.id) {
@@ -313,6 +316,13 @@ serve(async (req: Request) => {
 
     // 6. Optional Auth-Level VPN Gate & Risk Signal
     const vpnCheck = await enforceVpnPolicy(supabaseAdmin, req, clientIp, "auth", userRow.id);
+    const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
+    const rawIpCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
+    const resolvedCountryCode = /^[A-Z]{2}$/.test(headerCountry)
+      ? headerCountry
+      : /^[A-Z]{2}$/.test(rawIpCountry)
+      ? rawIpCountry
+      : null;
 
     // 7. Issue Cryptographically Signed User JWT
     const secret = new TextEncoder().encode(JWT_SECRET);
@@ -333,6 +343,7 @@ serve(async (req: Request) => {
     return successResponse({
       access_token: jwt,
       user_uuid: userRow.id,
+      country_code: resolvedCountryCode,
       vpn_detected: Boolean(vpnCheck.isVpn || vpnCheck.isProxy || vpnCheck.isTor || vpnCheck.isHosting),
       user: {
         id: userRow.id,

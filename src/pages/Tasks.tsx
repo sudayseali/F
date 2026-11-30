@@ -7,7 +7,7 @@ import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState } from "../components";
-import { filterAvailableTasks } from "../lib/taskLifecycle";
+import { filterAvailableTasks, isCountryEligibleForTask, TASK_CATEGORY_TABS } from "../lib/taskLifecycle";
 import { formatUsd } from "../lib/utils";
 import type { TaskItem, UserTaskSubmissionItem } from "../types";
 
@@ -41,15 +41,9 @@ export function Tasks() {
       }
 
       if (isActive() && rawTasks) {
-        const mapped = rawTasks.filter(task => {
-          if (task.allowed_countries && Array.isArray(task.allowed_countries) && task.allowed_countries.length > 0) {
-            if (!task.allowed_countries.includes('International')) {
-              if (!location) return true;
-              return task.allowed_countries.includes(location.country) || task.allowed_countries.includes(location.continent);
-            }
-          }
-          return true;
-        }).map(task => {
+        const mapped = rawTasks.filter(task =>
+          isCountryEligibleForTask(task.allowed_countries, location?.countryCode)
+        ).map(task => {
           const total = task.max_completions || 100;
           const approved = task.current_completions || 0;
           const pending = Number(task.pending_submissions || 0);
@@ -251,7 +245,7 @@ export function Tasks() {
       {viewMode === "available" && (
         <div className="space-y-2.5">
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {["All", "Social", "Reviews", "Other"].map((tab) => {
+            {TASK_CATEGORY_TABS.map((tab) => {
               const isActive = activeTab === tab;
               return (
                 <button

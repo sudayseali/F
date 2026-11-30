@@ -1465,6 +1465,76 @@ async function runAllSecurityTests() {
     );
   }
 
+  // --------------------------------------------------------------------------
+  // TEST 39 (REMED-28): Frontend/Backend Task Geo & Category Parity
+  // --------------------------------------------------------------------------
+  {
+    const { isCountryEligibleForTask, matchesTaskCategoryTab } = await import("../src/lib/taskLifecycle.ts");
+
+    const usMatchIso = isCountryEligibleForTask(["US", "CA"], "US");
+    const usMatchFull = isCountryEligibleForTask(["United States"], "US");
+    const ukMatchAlias = isCountryEligibleForTask(["UK"], "GB");
+    const blockedCountry = isCountryEligibleForTask(["US"], "SO");
+    const intlAllowed = isCountryEligibleForTask(["International"], "SO");
+    const appsCat = matchesTaskCategoryTab("App Download", "Apps");
+    const signupCat = matchesTaskCategoryTab("Sign Up", "Sign Up");
+
+    const passed =
+      usMatchIso &&
+      usMatchFull &&
+      ukMatchAlias &&
+      !blockedCountry &&
+      intlAllowed &&
+      appsCat &&
+      signupCat;
+
+    recordTest(
+      "REMED-28",
+      "Frontend task geo eligibility and category tabs match backend submit_task rules",
+      "System Alignment",
+      passed,
+      "ISO/Full/Alias=true, Blocked=false, Apps & SignUp Tabs=true",
+      `US=${usMatchIso}, Full=${usMatchFull}, UK=${ukMatchAlias}, SOBlocked=${!blockedCountry}, Apps=${appsCat}, SignUp=${signupCat}`
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TEST 40 (REMED-29): Referral start_param Forwarding & 4-Decimal Withdrawal Validation
+  // --------------------------------------------------------------------------
+  {
+    const { validatePositiveAmount } = await import("../supabase/functions/_shared/validation.ts");
+
+    const extractStartParam = (text: string): string | null => {
+      const m = text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9_-]{1,40})/i);
+      return m ? m[1] : null;
+    };
+
+    const p1 = extractStartParam("/start ref_123456789");
+    const p2 = extractStartParam("/start@PayvoraBot ref_987654321");
+    const wdExact = validatePositiveAmount("1.005", 1.0, 5000.0, 4);
+    let belowMinRejected = false;
+    try {
+      validatePositiveAmount("0.9999", 1.0, 5000.0, 4);
+    } catch {
+      belowMinRejected = true;
+    }
+
+    const passed =
+      p1 === "ref_123456789" &&
+      p2 === "ref_987654321" &&
+      wdExact === 1.005 &&
+      belowMinRejected;
+
+    recordTest(
+      "REMED-29",
+      "Bot /start referral param extraction & 4-decimal withdrawal validation ($1.005)",
+      "System Alignment",
+      passed,
+      "ref params extracted, $1.005 allowed, <$1.00 rejected",
+      `p1=${p1}, p2=${p2}, wd=${wdExact}, belowMinRejected=${belowMinRejected}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

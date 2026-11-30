@@ -106,7 +106,7 @@ export function Wallet() {
       setModalState({
         isOpen: true,
         title: "Minimum Amount",
-        message: `The minimum withdrawal amount is $${APP_CONFIG.payouts.minWithdrawalUsd.toFixed(2)}.`,
+        message: `The minimum withdrawal amount is $${formatUsd(APP_CONFIG.payouts.minWithdrawalUsd)}.`,
         type: "error"
       });
       return;
@@ -154,7 +154,7 @@ export function Wallet() {
       setModalState({
         isOpen: true,
         title: "Withdrawal Submitted!",
-        message: `Your withdrawal of $${numAmount.toFixed(2)} via ${method.toUpperCase()} has been submitted and queued for review.`,
+        message: `Your withdrawal of $${formatUsd(numAmount)} via ${method.toUpperCase()} has been submitted and queued for review.`,
         type: "success"
       });
 
@@ -351,7 +351,7 @@ export function Wallet() {
                 <div className="relative">
                   <input
                     type="number"
-                    step="0.01"
+                    step="0.0001"
                     min="1.00"
                     max={balance}
                     placeholder="1.00"
@@ -362,7 +362,7 @@ export function Wallet() {
                   />
                   <button
                     type="button"
-                    onClick={() => setAmount((Math.floor(balance * 100 + 1e-9) / 100).toFixed(2))}
+                    onClick={() => setAmount(formatUsd(Math.floor(balance * 10000 + 1e-9) / 10000))}
                     className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[10px] font-bold hover:bg-sky-500/30 active:scale-95 transition"
                   >
                     MAX

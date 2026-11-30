@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { ASSETS_3D } from "../../lib/assets";
 import { PayvoraSpinner } from "../PayvoraSpinner";
 import { APP_CONFIG } from "../../config/appConfig";
+import { formatUsd } from "../../lib/utils";
 import type { MarketplaceOffer } from "../../types";
 
 interface OfferDetailsSheetProps {
@@ -101,7 +102,7 @@ export function OfferDetailsSheet({
                 {offer.is_estimated_reward ? "Estimated User Payout" : "Guaranteed User Reward"}
               </div>
               <div className="text-2xl font-black text-emerald-400 tabular-nums mt-0.5">
-                +${offer.user_reward.toFixed(2)}
+                +${formatUsd(offer.user_reward)}
               </div>
               <div className="text-[11px] text-slate-400 tabular-nums">
                 ≈ {Math.round(offer.user_reward * APP_CONFIG.pointsRatio).toLocaleString()} Points
@@ -161,7 +162,7 @@ export function OfferDetailsSheet({
                     </div>
                     {typeof step.payoutUsd === "number" && step.payoutUsd > 0 && (
                       <span className="text-emerald-400 font-bold tabular-nums shrink-0">
-                        +${step.payoutUsd.toFixed(2)}
+                        +${formatUsd(step.payoutUsd)}
                       </span>
                     )}
                   </div>
@@ -232,7 +233,7 @@ export function OfferDetailsSheet({
                 </>
               ) : (
                 <>
-                  <span>Start Offer & Earn +${offer.user_reward.toFixed(2)}</span>
+                  <span>Start Offer & Earn +${formatUsd(offer.user_reward)}</span>
                   <ExternalLink className="w-4 h-4" />
                 </>
               )}

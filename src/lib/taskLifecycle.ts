@@ -2,6 +2,8 @@ import type { TaskItem } from "../types";
 
 export const MAX_TASK_RESUBMISSION_ATTEMPTS = 3;
 
+export const TASK_CATEGORY_TABS = ["All", "Social", "Reviews", "Apps", "Sign Up", "Other"] as const;
+
 const SOCIAL_CATEGORY_KEYWORDS = [
   "social",
   "telegram",
@@ -28,15 +30,100 @@ const REVIEW_CATEGORY_KEYWORDS = [
   "play store",
 ];
 
+const APPS_CATEGORY_KEYWORDS = [
+  "app",
+  "download",
+  "install",
+  "game",
+  "android",
+  "ios",
+  "mobile",
+];
+
+const SIGNUP_CATEGORY_KEYWORDS = [
+  "sign up",
+  "signup",
+  "register",
+  "registration",
+  "account",
+  "kyc",
+  "onboarding",
+];
+
+const REGION_DISPLAY =
+  typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
+    ? new Intl.DisplayNames(["en"], { type: "region" })
+    : null;
+
+const CONTINENT_KEYWORDS = new Set([
+  "africa",
+  "asia",
+  "europe",
+  "north america",
+  "south america",
+  "oceania",
+  "australia",
+]);
+
+export function isCountryEligibleForTask(
+  allowedCountries: unknown,
+  userCountryCode: string | null | undefined
+): boolean {
+  if (!Array.isArray(allowedCountries) || allowedCountries.length === 0) return true;
+  const cleaned = allowedCountries
+    .map((c) => String(c || "").trim())
+    .filter(Boolean);
+  if (cleaned.length === 0) return true;
+
+  const lowerList = cleaned.map((c) => c.toLowerCase());
+  if (lowerList.some((c) => c === "international" || c === "all" || c === "global" || c === "worldwide")) {
+    return true;
+  }
+
+  if (!userCountryCode || !/^[A-Z]{2}$/i.test(userCountryCode)) {
+    return true;
+  }
+
+  const codeUpper = userCountryCode.toUpperCase();
+  const codeLower = codeUpper.toLowerCase();
+  let fullCountryNameLower = "";
+  try {
+    fullCountryNameLower = (REGION_DISPLAY?.of(codeUpper) || "").toLowerCase();
+  } catch {
+    fullCountryNameLower = "";
+  }
+
+  const hasExplicitCountryRestriction = lowerList.some((c) => !CONTINENT_KEYWORDS.has(c));
+  if (!hasExplicitCountryRestriction) return true;
+
+  const aliasMap: Record<string, string> = {
+    uk: "gb",
+    usa: "us",
+    "united states of america": "us",
+  };
+
+  for (const item of lowerList) {
+    const normalized = aliasMap[item] || item;
+    if (normalized === codeLower) return true;
+    if (fullCountryNameLower && normalized === fullCountryNameLower) return true;
+  }
+
+  return false;
+}
+
 export function matchesTaskCategoryTab(category: string, tab: string): boolean {
   if (!tab || tab === "All") return true;
   const cat = String(category || "").toLowerCase();
   const isSocial = SOCIAL_CATEGORY_KEYWORDS.some((kw) => cat.includes(kw));
   const isReview = REVIEW_CATEGORY_KEYWORDS.some((kw) => cat.includes(kw));
+  const isApps = APPS_CATEGORY_KEYWORDS.some((kw) => cat.includes(kw));
+  const isSignup = SIGNUP_CATEGORY_KEYWORDS.some((kw) => cat.includes(kw));
 
   if (tab === "Social") return isSocial;
   if (tab === "Reviews") return isReview;
-  if (tab === "Other") return !isSocial && !isReview;
+  if (tab === "Apps") return isApps && !isReview;
+  if (tab === "Sign Up") return isSignup;
+  if (tab === "Other") return !isSocial && !isReview && !isApps && !isSignup;
   return true;
 }
 

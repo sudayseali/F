@@ -258,7 +258,7 @@ serve(async (req: Request) => {
           category: "system",
           eventKey: "withdrawal_approved",
           title: "Withdrawal Approved & Sent!",
-          message: `Your $${amt.toFixed(2)} ${methodLabel} payout has been processed.${txLine}`,
+          message: `Your $${formatUsdAmount(amt)} ${methodLabel} payout has been processed.${txLine}`,
           amount: amt,
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",
@@ -299,7 +299,7 @@ serve(async (req: Request) => {
           category: "system",
           eventKey: "withdrawal_rejected",
           title: "Withdrawal Declined & Refunded",
-          message: `Your $${amt.toFixed(2)} withdrawal was declined and refunded to your wallet. Reason: ${cleanReason}`,
+          message: `Your $${formatUsdAmount(amt)} withdrawal was declined and refunded to your wallet. Reason: ${cleanReason}`,
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",
           metadata: { withdrawal_id: withdrawalId, reason: cleanReason },
@@ -726,15 +726,15 @@ serve(async (req: Request) => {
     if (action === "update_commission_config") {
       const admin = await verifyAdminRequest(req, "manage_settings");
       const defaultShare = Number(body.default_user_share_percent ?? body.defaultUserSharePercent);
-      const minReward = Number(body.min_user_reward_usd ?? body.minUserRewardUsd ?? 0.01);
+      const minReward = Number(body.min_user_reward_usd ?? body.minUserRewardUsd ?? 0.001);
       const maxReward = Number(body.max_user_reward_usd ?? body.maxUserRewardUsd ?? 1000);
       const rawOverrides = body.provider_user_share_overrides || body.providerUserShareOverrides || {};
 
       if (!Number.isFinite(defaultShare) || defaultShare < 10 || defaultShare > 100) {
         throw new AppError("Default user share percent must be between 10 and 100.", 400, "INVALID_COMMISSION");
       }
-      if (!Number.isFinite(minReward) || minReward < 0.01 || minReward > 10) {
-        throw new AppError("Minimum user reward must be between $0.01 and $10.00.", 400, "INVALID_LIMIT");
+      if (!Number.isFinite(minReward) || minReward < 0.001 || minReward > 10) {
+        throw new AppError("Minimum user reward must be between $0.001 and $10.00.", 400, "INVALID_LIMIT");
       }
       if (!Number.isFinite(maxReward) || maxReward < 10 || maxReward > 5000) {
         throw new AppError("Maximum user reward must be between $10 and $5000.", 400, "INVALID_LIMIT");
@@ -752,7 +752,7 @@ serve(async (req: Request) => {
 
       const value = {
         default_user_share_percent: Math.round(defaultShare * 100) / 100,
-        min_user_reward_usd: Math.round(minReward * 100) / 100,
+        min_user_reward_usd: Math.round(minReward * 10000) / 10000,
         max_user_reward_usd: Math.round(maxReward * 100) / 100,
         provider_user_share_overrides: cleanOverrides,
       };
@@ -929,7 +929,7 @@ serve(async (req: Request) => {
       if (status === "resolved" && creditAmount !== undefined && Number(creditAmount) > 0) {
         // Explicit permission check for financial credits
         await verifyAdminRequest(req, "manage_balances");
-        const numCredit = validatePositiveAmount(creditAmount, 0.01, 250.0);
+        const numCredit = validatePositiveAmount(creditAmount, 0.001, 250.0, 4);
         const { data: creditRes, error: creditErr } = await supabaseAdmin.rpc("atomic_wallet_credit", {
           p_user_id: disputeRow.user_id,
           p_amount: numCredit,
@@ -977,7 +977,7 @@ serve(async (req: Request) => {
           title: status === "resolved" ? "Missing Reward Ticket Resolved" : "Missing Reward Ticket Closed",
           message:
             status === "resolved" && credited > 0
-              ? `Your review for "${offerTitle}" was resolved and +$${credited.toFixed(2)} has been credited to your wallet.`
+              ? `Your review for "${offerTitle}" was resolved and +$${formatUsdAmount(credited)} has been credited to your wallet.`
               : `Update on "${offerTitle}": ${cleanNote || `Marked as ${status}.`}`,
           amount: credited > 0 ? credited : null,
           actionUrl: credited > 0 ? "/wallet" : "/offerwall",

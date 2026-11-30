@@ -12,6 +12,7 @@ import {
   processProviderPostback,
 } from "../_shared/offers/postback-processor.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
+import { formatUsdAmount } from "../_shared/validation.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -72,9 +73,10 @@ serve(async (req) => {
 
       if (!targetUserId) return new Response("404 User Not Found", { status: 404 });
 
+      const roundedReward = Math.round(rewardAmount * 10000) / 10000;
       const { data: creditData, error: creditErr } = await supabaseAdmin.rpc("atomic_wallet_credit", {
         p_user_id: targetUserId,
-        p_amount: Math.round(rewardAmount * 100) / 100,
+        p_amount: roundedReward,
         p_type: "offer_reward",
         p_idempotency_key: `generic_${safeTxId}`,
         p_reference_id: safeTxId,
@@ -127,12 +129,12 @@ serve(async (req) => {
           category: "offer",
           eventKey: "offer_credited",
           title: "Offer Reward Credited!",
-          message: `Your partner offer completed and +$${rewardAmount.toFixed(2)} has been credited to your wallet.`,
-          amount: rewardAmount,
+          message: `Your partner offer completed and +$${formatUsdAmount(roundedReward)} has been credited to your wallet.`,
+          amount: roundedReward,
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",
         });
-        await notifyReferrerOfCommission(supabaseAdmin, targetUserId, rewardAmount, "a partner offer");
+        await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedReward, "a partner offer");
       }
 
       return new Response("1", { status: 200 });

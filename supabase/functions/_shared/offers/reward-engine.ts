@@ -12,7 +12,7 @@ export interface CommissionConfig {
 
 export const DEFAULT_COMMISSION_CONFIG: CommissionConfig = {
   defaultUserSharePercent: 70,
-  minUserRewardUsd: 0.01,
+  minUserRewardUsd: 0.001,
   maxUserRewardUsd: 1000,
   providerUserShareOverrides: {
     cpx: 80,
@@ -42,8 +42,8 @@ function fromDecimillicents(units: number): number {
   return Math.round(units) / 10000;
 }
 
-function floorCents(amount: number): number {
-  return Math.floor(Math.round(amount * 10000) / 100) / 100;
+function floorMicroUsd(amount: number): number {
+  return Math.floor(Math.round(amount * 1000000) / 100) / 10000;
 }
 
 export async function loadCommissionConfig(supabaseAdmin: any): Promise<CommissionConfig> {
@@ -79,7 +79,7 @@ export async function loadCommissionConfig(supabaseAdmin: any): Promise<Commissi
           ? defaultShare
           : DEFAULT_COMMISSION_CONFIG.defaultUserSharePercent,
       minUserRewardUsd:
-        Number.isFinite(minReward) && minReward >= 0.01 && minReward <= 10
+        Number.isFinite(minReward) && minReward >= 0.001 && minReward <= 10
           ? minReward
           : DEFAULT_COMMISSION_CONFIG.minUserRewardUsd,
       maxUserRewardUsd:
@@ -133,9 +133,9 @@ export function buildRewardCalculator(
     const providerReward = fromDecimillicents(providerUnits);
     if (providerReward <= 0) return null;
 
-    // Floor user reward to 2 decimal places so Payvora never over-credits above provider payout
+    // Floor user reward to 4 decimal places ($0.0001) so Payvora supports micro-rewards down to $0.001 without over-crediting
     const rawUserShareUsd = fromDecimillicents((providerUnits * resolvedUserSharePercent) / 100);
-    const userReward = Math.min(config.maxUserRewardUsd, floorCents(rawUserShareUsd));
+    const userReward = Math.min(config.maxUserRewardUsd, floorMicroUsd(rawUserShareUsd));
 
     if (userReward < config.minUserRewardUsd) {
       return null;

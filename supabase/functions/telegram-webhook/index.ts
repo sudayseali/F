@@ -43,7 +43,25 @@ async function callTelegramApi(method: string, body: Record<string, unknown>) {
   }
 }
 
-function buildWelcomeMessage(appUrl: string) {
+function extractStartParam(text: string): string | null {
+  const match = text.trim().match(/^\/start(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9_-]{1,40})/i);
+  return match ? match[1] : null;
+}
+
+function appendStartParamToUrl(baseUrl: string, startParam: string | null): string {
+  if (!startParam) return baseUrl;
+  try {
+    const u = new URL(baseUrl);
+    u.searchParams.set("start_param", startParam);
+    return u.toString();
+  } catch {
+    const sep = baseUrl.includes("?") ? "&" : "?";
+    return `${baseUrl}${sep}start_param=${encodeURIComponent(startParam)}`;
+  }
+}
+
+function buildWelcomeMessage(appUrl: string, startParam: string | null = null) {
+  const launchUrl = appendStartParamToUrl(appUrl, startParam);
   const welcomeMessage = [
     "🌟 <b>Welcome to Payvora!</b> 🌟",
     "",
@@ -66,7 +84,7 @@ function buildWelcomeMessage(appUrl: string) {
         [
           {
             text: "🚀 Start Now (Open App)",
-            web_app: { url: appUrl },
+            web_app: { url: launchUrl },
           },
         ],
         [
@@ -84,8 +102,11 @@ function buildWelcomeMessage(appUrl: string) {
   };
 }
 
-function buildJoinGateMessage(channelUsername: string, channelUrl: string) {
+function buildJoinGateMessage(channelUsername: string, channelUrl: string, startParam: string | null = null) {
   const safeHandle = escapeHtml(channelUsername);
+  const verifyCallbackData = startParam
+    ? `verify_channel_join:${startParam}`.slice(0, 64)
+    : "verify_channel_join";
   return {
     text: [
       "🔒 <b>Join Required Before Starting</b>",
@@ -109,7 +130,7 @@ function buildJoinGateMessage(channelUsername: string, channelUrl: string) {
         [
           {
             text: "✅ I Joined — Verify",
-            callback_data: "verify_channel_join",
+            callback_data: verifyCallbackData,
           },
         ],
       ],
@@ -147,6 +168,7 @@ serve(async (req) => {
       const text = String(update.message.text).trim();
 
       if (text.startsWith("/start")) {
+        const startParam = extractStartParam(text);
         if (!BOT_TOKEN) {
           console.error("TELEGRAM_BOT_TOKEN is not set in environment variables");
         } else if (fromUserId) {
@@ -159,12 +181,12 @@ serve(async (req) => {
           if (!membership.isMember) {
             await callTelegramApi("sendMessage", {
               chat_id: chatId,
-              ...buildJoinGateMessage(membership.channelUsername, membership.channelUrl),
+              ...buildJoinGateMessage(membership.channelUsername, membership.channelUrl, startParam),
             });
           } else {
             await callTelegramApi("sendMessage", {
               chat_id: chatId,
-              ...buildWelcomeMessage(appUrl),
+              ...buildWelcomeMessage(appUrl, startParam),
             });
           }
         }
@@ -179,8 +201,13 @@ serve(async (req) => {
       const chatId = callbackQuery.message?.chat?.id;
       const messageId = callbackQuery.message?.message_id;
       const fromUserId = callbackQuery.from?.id;
+      const cbData = String(callbackQuery.data || "");
 
-      if (callbackQuery.data === "verify_channel_join" && BOT_TOKEN && fromUserId) {
+      if ((cbData === "verify_channel_join" || cbData.startsWith("verify_channel_join:")) && BOT_TOKEN && fromUserId) {
+        const rawParam = cbData.startsWith("verify_channel_join:")
+          ? cbData.slice("verify_channel_join:".length).trim()
+          : "";
+        const startParam = /^[A-Za-z0-9_-]{1,40}$/.test(rawParam) ? rawParam : null;
         const membership = await checkTelegramChannelMembership(BOT_TOKEN, fromUserId);
 
         if (membership.ok && membership.isMember) {
@@ -190,7 +217,7 @@ serve(async (req) => {
             show_alert: false,
           });
 
-          const welcomePayload = buildWelcomeMessage(appUrl);
+          const welcomePayload = buildWelcomeMessage(appUrl, startParam);
           if (chatId && messageId) {
             await callTelegramApi("editMessageText", {
               chat_id: chatId,
@@ -213,7 +240,7 @@ serve(async (req) => {
             show_alert: true,
           });
         }
-      } else if (callbackQuery.data === "help") {
+      } else if (cbData === "help") {
         await callTelegramApi("answerCallbackQuery", {
           callback_query_id: callbackQuery.id,
         });

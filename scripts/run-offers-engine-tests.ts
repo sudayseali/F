@@ -278,7 +278,8 @@ async function runOffersEngineTests() {
 
     const splitTorox = calcDefault("1.00");
     const splitCpx = calcCpx(1.0);
-    const dustRejected = calcDefault(0.01); // 70% = 0.007 < minUserRewardUsd $0.01 -> null
+    const microOffer = calcDefault(0.01); // 70% = 0.007 >= minUserRewardUsd $0.001 -> allowed!
+    const dustRejected = calcDefault(0.001); // 70% = 0.0007 < minUserRewardUsd $0.001 -> null
     const eurSplit = calcDefault(10, { currency: "EUR" });
     const badCurrency = calcDefault(10, { currency: "XYZ" });
 
@@ -287,6 +288,7 @@ async function runOffersEngineTests() {
       splitTorox?.userReward === 0.7 &&
       splitTorox?.payvoraCommission === 0.3 &&
       splitCpx?.userReward === 0.8 &&
+      microOffer?.userReward === 0.007 &&
       dustRejected === null &&
       eurSplit !== null &&
       eurSplit.userReward === 7.56 &&
@@ -294,11 +296,11 @@ async function runOffersEngineTests() {
 
     recordTest(
       "OFFER-02",
-      "Decimal-safe commission calculation, overrides, floor & FX guard",
+      "Decimal-safe commission calculation, $0.001 micro-reward floor & FX guard",
       "Reward Engine",
       passed,
-      "Torox $0.70 / CPX $0.80 / Dust & Invalid FX Rejected",
-      `Torox=$${splitTorox?.userReward} CPX=$${splitCpx?.userReward} Dust=${dustRejected}`
+      "Torox $0.70 / CPX $0.80 / Micro $0.007 / Dust(<0.001) & Invalid FX Rejected",
+      `Torox=$${splitTorox?.userReward} CPX=$${splitCpx?.userReward} Micro=$${microOffer?.userReward} Dust=${dustRejected}`
     );
   }
 

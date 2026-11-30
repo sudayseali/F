@@ -7,6 +7,7 @@ import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { getClientIp } from "../_shared/rate-limit.ts";
+import { formatUsdAmount } from "../_shared/validation.ts";
 
 serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -109,10 +110,14 @@ serve(async (req) => {
       return new Response("OK - Already processed", { status: 200 });
     }
 
-    // 3. Atomic credit
+    // 3. Atomic credit (4-decimal precision preserved)
+    const roundedPayout = Math.round(payout * 10000) / 10000;
+    if (roundedPayout <= 0) {
+      return new Response("Invalid payout amount", { status: 400 });
+    }
     const { data: creditData, error: creditError } = await supabaseAdmin.rpc("atomic_wallet_credit", {
       p_user_id: targetUserId,
-      p_amount: payout,
+      p_amount: roundedPayout,
       p_type: "offer_reward",
       p_idempotency_key: idempotencyKey,
       p_reference_id: safeTxId,
@@ -161,14 +166,14 @@ serve(async (req) => {
       category: "offer",
       eventKey: "offer_credited",
       title: `${network.toUpperCase()} Offer Reward Credited!`,
-      message: `Your ${network.toUpperCase()} offer conversion was verified and +$${payout.toFixed(2)} has been added to your wallet.`,
-      amount: payout,
+      message: `Your ${network.toUpperCase()} offer conversion was verified and +$${formatUsdAmount(roundedPayout)} has been added to your wallet.`,
+      amount: roundedPayout,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",
       metadata: { provider: network, tx_id: safeTxId },
     });
 
-    await notifyReferrerOfCommission(supabaseAdmin, targetUserId, payout, `a ${network.toUpperCase()} offer`);
+    await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedPayout, `a ${network.toUpperCase()} offer`);
 
     return new Response("Postback Success", { status: 200 });
   } catch (error: any) {

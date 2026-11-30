@@ -19,22 +19,6 @@ export const APP_CONFIG = {
     supportUrl: "https://t.me/PayvoraSupport",
   },
 
-  // Offerwall Provider Configuration
-  offerwalls: {
-    cpx: {
-      appId: import.meta.env.VITE_CPX_APP_ID || "24128",
-      baseUrl: "https://offers.cpx-research.com/index.php",
-    },
-    ayet: {
-      appId: "26815",
-      baseUrl: "https://www.ayetstudios.com/offers/offerwall_api/26815",
-    },
-    torox: {
-      pubId: "1234",
-      baseUrl: "https://torox.io/offerwall",
-    },
-  },
-
   // Daily Check-In Rewards
   rewards: {
     dailyCheckInPoints: 50, // +50 PTS every 24 hours

@@ -72,9 +72,67 @@ async function waitForTelegramWebApp(maxWaitMs = 250): Promise<any> {
   return (window as any).Telegram?.WebApp;
 }
 
+const START_PARAM_STORAGE_KEY = "payvora_pending_start_param";
+const COUNTRY_STORAGE_KEY = "payvora_user_country_code";
+
+function resolveCountryLocation(countryCode: unknown): LocationData | null {
+  const code = typeof countryCode === "string" ? countryCode.trim().toUpperCase() : "";
+  if (!/^[A-Z]{2}$/.test(code)) return null;
+  let countryName = code;
+  try {
+    if (typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function") {
+      countryName = new Intl.DisplayNames(["en"], { type: "region" }).of(code) || code;
+    }
+  } catch {
+    countryName = code;
+  }
+  return {
+    ip: "",
+    country: countryName,
+    countryCode: code,
+    continent: "",
+    continentCode: "",
+    isVpn: false,
+  };
+}
+
+function resolveStartParam(tg: any): string | undefined {
+  const fromTg = typeof tg?.initDataUnsafe?.start_param === "string"
+    ? tg.initDataUnsafe.start_param.trim()
+    : "";
+  if (fromTg) {
+    try { sessionStorage.setItem(START_PARAM_STORAGE_KEY, fromTg); } catch {}
+    return fromTg;
+  }
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = (
+      params.get("start_param") ||
+      params.get("tgWebAppStartParam") ||
+      params.get("startapp") ||
+      ""
+    ).trim();
+    if (fromUrl) {
+      sessionStorage.setItem(START_PARAM_STORAGE_KEY, fromUrl);
+      return fromUrl;
+    }
+    const cached = (sessionStorage.getItem(START_PARAM_STORAGE_KEY) || "").trim();
+    return cached || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function TelegramProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<TelegramUser | null>(null);
-  const [location] = useState<LocationData | null>(null);
+  const [location, setLocation] = useState<LocationData | null>(() => {
+    try {
+      return resolveCountryLocation(sessionStorage.getItem(COUNTRY_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  });
   const [authError, setAuthError] = useState<string | null>(null);
   const [channelGate, setChannelGate] = useState<ChannelGateState | null>(null);
   const [isVerifyingChannel, setIsVerifyingChannel] = useState(false);
@@ -119,10 +177,11 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   }, [user?.uuid, fetchUserData]);
 
   const executeAuthOnce = useCallback(async (tg: any): Promise<AuthAttemptOutcome> => {
+    const startParam = resolveStartParam(tg);
     const { data: authResponse, error: invokeErr } = await supabase.functions.invoke('auth', {
       body: {
         initData: tg.initData,
-        start_param: tg.initDataUnsafe?.start_param
+        start_param: startParam
       }
     });
 
@@ -154,7 +213,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             },
             body: JSON.stringify({
               initData: tg.initData,
-              start_param: tg.initDataUnsafe?.start_param
+              start_param: startParam
             })
           });
           httpStatus = directRes.status;
@@ -245,6 +304,12 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             const token = payloadData?.access_token;
             const verifiedProfile = payloadData?.user;
             const verifiedUuid = payloadData?.user_uuid;
+            const detectedLoc = resolveCountryLocation(payloadData?.country_code);
+            if (detectedLoc) {
+              setLocation(detectedLoc);
+              try { sessionStorage.setItem(COUNTRY_STORAGE_KEY, detectedLoc.countryCode); } catch {}
+            }
+            try { sessionStorage.removeItem(START_PARAM_STORAGE_KEY); } catch {}
 
             if (token) {
               setSupabaseToken(token);

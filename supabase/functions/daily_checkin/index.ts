@@ -66,13 +66,14 @@ serve(async (req: Request) => {
 
     const rewardAmount = Number(result.reward_amount ?? 0.05);
     const ptsAmount = Number(result.points ?? 50);
+    const formattedReward = formatUsdAmount(rewardAmount);
 
     await sendUserAlert(supabaseAdmin, {
       userId,
       category: "system",
       eventKey: "daily_checkin_claimed",
       title: "Daily Check-In Claimed!",
-      message: `You received +${ptsAmount} PTS (+$${formatUsdAmount(rewardAmount)}). New wallet balance: $${formatUsdAmount(Number(result.new_balance || 0))}.`,
+      message: `You received +${ptsAmount} PTS (+$${formattedReward}). New wallet balance: $${formatUsdAmount(Number(result.new_balance || 0))}.`,
       amount: rewardAmount,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",
@@ -80,9 +81,9 @@ serve(async (req: Request) => {
     });
 
     return successResponse({
-      message: "Daily reward claimed successfully! +50 PTS ($0.05) added to your wallet balance.",
-      reward_amount: result.reward_amount,
-      points: result.points,
+      message: `Daily reward claimed successfully! +${ptsAmount} PTS ($${formattedReward}) added to your wallet balance.`,
+      reward_amount: rewardAmount,
+      points: ptsAmount,
       new_balance: result.new_balance,
       claimed_at: result.claimed_at
     }, 200, req);
