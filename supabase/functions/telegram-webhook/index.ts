@@ -191,9 +191,20 @@ serve(async (req) => {
           }
         }
       } else if (text.startsWith("/help")) {
+        const supportUrl = `${appUrl.replace(/\/$/, "")}/support`;
         await callTelegramApi("sendMessage", {
           chat_id: chatId,
-          text: "Open the Payvora Mini App using /start to view tasks, offerwalls, and your wallet. For help, reach out via Payvora Support.",
+          text: "Need assistance with tasks, offerwalls, or withdrawals? Open Payvora Help & Support below to send a private message directly to our Admin team.",
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: "💬 Message Admin Support",
+                  web_app: { url: supportUrl },
+                },
+              ],
+            ],
+          },
         });
       }
     } else if (update.callback_query) {
@@ -244,12 +255,23 @@ serve(async (req) => {
         await callTelegramApi("answerCallbackQuery", {
           callback_query_id: callbackQuery.id,
         });
+        const supportUrl = `${appUrl.replace(/\/$/, "")}/support`;
         const helpMessage =
-          "Open the Payvora Mini App using the Start Now button to view tasks, offerwalls, and your wallet. For help, reach out via Payvora Support.";
+          "Open Payvora Help & Support below to send a private message directly to our Admin team.";
         if (BOT_TOKEN && chatId) {
           await callTelegramApi("sendMessage", {
             chat_id: chatId,
             text: helpMessage,
+            reply_markup: {
+              inline_keyboard: [
+                [
+                  {
+                    text: "💬 Message Admin Support",
+                    web_app: { url: supportUrl },
+                  },
+                ],
+              ],
+            },
           });
         }
       }

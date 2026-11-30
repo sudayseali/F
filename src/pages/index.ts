@@ -5,3 +5,4 @@ export { TaskDetails } from "./TaskDetails";
 export { Wallet } from "./Wallet";
 export { Profile } from "./Profile";
 export { Referrals } from "./Referrals";
+export { Support } from "./Support";

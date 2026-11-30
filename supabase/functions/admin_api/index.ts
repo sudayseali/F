@@ -1193,6 +1193,176 @@ serve(async (req: Request) => {
       }, 200, req);
     }
 
+    // ========================================================================
+    // 9. HELP & SUPPORT MESSAGES (ADMIN-ONLY PRIVATE INBOX)
+    // ========================================================================
+    if (action === "get_support_messages") {
+      await verifyAdminRequest(req, "review_submissions");
+      const page = Math.max(1, parseInt(body.page || url.searchParams.get("page") || "1"));
+      const limit = Math.min(100, Math.max(1, parseInt(body.limit || url.searchParams.get("limit") || "30")));
+      const offset = (page - 1) * limit;
+      const status = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
+      const category = sanitizeString(body.category || url.searchParams.get("category") || "all", 24).toLowerCase();
+      const cleanSearch = sanitizePostgrestSearch(body.search || url.searchParams.get("search") || "");
+
+      let query = supabaseAdmin
+        .from("support_messages")
+        .select(
+          "*, user:users(id, telegram_id, username, first_name, last_name, country_code)",
+          { count: "exact" }
+        );
+
+      if (status !== "all" && ["open", "in_progress", "resolved", "closed"].includes(status)) {
+        query = query.eq("status", status);
+      }
+      if (category !== "all" && ["general", "tasks", "offers", "withdrawal", "account", "bug"].includes(category)) {
+        query = query.eq("category", category);
+      }
+      if (cleanSearch) {
+        query = query.or(`subject.ilike.%${cleanSearch}%,message.ilike.%${cleanSearch}%`);
+      }
+
+      const [
+        { data: messages, count, error: listErr },
+        { count: openCount, error: openErr },
+      ] = await Promise.all([
+        query.order("created_at", { ascending: false }).range(offset, offset + limit - 1),
+        supabaseAdmin
+          .from("support_messages")
+          .select("*", { count: "exact", head: true })
+          .in("status", ["open", "in_progress"]),
+      ]);
+
+      if (listErr) throw listErr;
+      if (openErr) throw openErr;
+
+      return successResponse(
+        {
+          messages: messages || [],
+          total: count || 0,
+          openCount: openCount || 0,
+          page,
+          limit,
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "reply_support_message" || action === "update_support_message") {
+      const admin = await verifyAdminRequest(req, "review_submissions");
+      const { messageId, status, adminReply } = body;
+
+      if (!messageId || !isValidUuid(messageId)) {
+        throw new AppError("Valid messageId required.", 400, "INVALID_MESSAGE_ID");
+      }
+
+      const cleanReply = typeof adminReply === "string" ? sanitizeString(adminReply, 2000).trim() : undefined;
+      const nextStatus = status
+        ? sanitizeString(status, 24).toLowerCase()
+        : cleanReply
+        ? "resolved"
+        : "";
+
+      if (!["open", "in_progress", "resolved", "closed"].includes(nextStatus)) {
+        throw new AppError("Invalid support message status.", 400, "INVALID_STATUS");
+      }
+
+      const { data: existing, error: fetchErr } = await supabaseAdmin
+        .from("support_messages")
+        .select("id, user_id, subject, status, admin_reply")
+        .eq("id", messageId)
+        .maybeSingle();
+
+      if (fetchErr) throw fetchErr;
+      if (!existing) {
+        throw new AppError("Support message not found.", 404, "SUPPORT_MESSAGE_NOT_FOUND");
+      }
+
+      const updates: Record<string, unknown> = {
+        status: nextStatus,
+        updated_at: new Date().toISOString(),
+      };
+
+      if (cleanReply !== undefined) {
+        updates.admin_reply = cleanReply || null;
+        updates.replied_by = admin.id;
+        updates.replied_at = cleanReply ? new Date().toISOString() : null;
+      }
+
+      const { data: updated, error: updErr } = await supabaseAdmin
+        .from("support_messages")
+        .update(updates)
+        .eq("id", messageId)
+        .select("*, user:users(id, telegram_id, username, first_name, last_name, country_code)")
+        .single();
+
+      if (updErr) throw updErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "support_message_updated",
+        targetType: "support_message",
+        targetId: messageId,
+        details: {
+          status: nextStatus,
+          hasReply: Boolean(cleanReply),
+        },
+        ipAddress: clientIp,
+      });
+
+      if (cleanReply) {
+        await sendUserAlert(supabaseAdmin, {
+          userId: existing.user_id,
+          category: "system",
+          eventKey: "support_reply",
+          title: `Support Reply: ${existing.subject}`.slice(0, 140),
+          message: cleanReply.slice(0, 500),
+          actionUrl: "/support",
+          ctaLabel: "💬 Contact Support",
+          metadata: {
+            support_message_id: messageId,
+            status: nextStatus,
+          },
+        });
+      }
+
+      return successResponse({ message: updated }, 200, req);
+    }
+
+    if (action === "delete_support_message") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const { messageId } = body;
+      if (!messageId || !isValidUuid(messageId)) {
+        throw new AppError("Valid messageId required.", 400, "INVALID_MESSAGE_ID");
+      }
+
+      const { data: deleted, error: delErr } = await supabaseAdmin
+        .from("support_messages")
+        .delete()
+        .eq("id", messageId)
+        .select("id")
+        .maybeSingle();
+
+      if (delErr) throw delErr;
+      if (!deleted) {
+        throw new AppError("Support message not found.", 404, "SUPPORT_MESSAGE_NOT_FOUND");
+      }
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "support_message_deleted",
+        targetType: "support_message",
+        targetId: messageId,
+        details: {},
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ deleted: true, messageId }, 200, req);
+    }
+
     throw new AppError(`Unknown admin action: '${action}'`, 404, "UNKNOWN_ACTION");
 
   } catch (err) {

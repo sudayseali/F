@@ -52,10 +52,10 @@ export function Profile() {
     },
     {
       label: "Help & Support",
-      subtitle: "Get help anytime",
+      subtitle: "Message admins privately",
       icon3D: ASSETS_3D.supportHeadset,
       iconColor: "bg-blue-500/15",
-      action: () => openTgLink(APP_CONFIG.telegram.supportUrl)
+      action: () => navigate("/support")
     }
   ];
 

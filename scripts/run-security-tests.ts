@@ -1573,6 +1573,75 @@ async function runAllSecurityTests() {
     );
   }
 
+  // --------------------------------------------------------------------------
+  // TEST 42 (REMED-31): Help & Support Admin-Only Visibility & Rate-Limited Intake
+  // --------------------------------------------------------------------------
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+
+    const migrationSql = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260528000000_support_messages_system.sql"),
+      "utf8"
+    );
+    const supportFn = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/support/index.ts"),
+      "utf8"
+    );
+    const adminApiSource = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/admin_api/index.ts"),
+      "utf8"
+    );
+    const profileSource = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/Profile.tsx"),
+      "utf8"
+    );
+
+    const hasForceRls = migrationSql.includes("FORCE ROW LEVEL SECURITY");
+    const revokesUserSelect =
+      migrationSql.includes("REVOKE ALL ON TABLE public.support_messages FROM anon") &&
+      migrationSql.includes("REVOKE ALL ON TABLE public.support_messages FROM authenticated");
+    const adminOnlySelectPolicy =
+      migrationSql.includes("FOR SELECT") &&
+      migrationSql.includes("FROM public.admin_users");
+
+    const supportPostOnly = supportFn.includes('req.method !== "POST"');
+    const supportVerifiesJwt = supportFn.includes("verifyUserRequest(req)");
+    const supportRateLimited = supportFn.includes("support_user_");
+
+    const adminHasGetSupport = /action === "get_support_messages"[\s\S]{0,160}verifyAdminRequest\(req,\s*"review_submissions"\)/.test(adminApiSource);
+    const adminHasReplySupport = /action === "reply_support_message"[\s\S]{0,200}verifyAdminRequest\(req,\s*"review_submissions"\)/.test(adminApiSource);
+
+    const financeCanReadSupport = checkAdminAuth("Bearer tok", { id: "f1", role: "finance", status: "active" }, "review_submissions");
+    const supportAdminCanReadSupport = checkAdminAuth("Bearer tok", { id: "s1", role: "support", status: "active" }, "review_submissions");
+    const superAdminCanReadSupport = checkAdminAuth("Bearer tok", { id: "a1", role: "super_admin", status: "active" }, "review_submissions");
+
+    const profileRoutesToSupport = profileSource.includes('navigate("/support")');
+
+    const passed =
+      hasForceRls &&
+      revokesUserSelect &&
+      adminOnlySelectPolicy &&
+      supportPostOnly &&
+      supportVerifiesJwt &&
+      supportRateLimited &&
+      adminHasGetSupport &&
+      adminHasReplySupport &&
+      !financeCanReadSupport.allowed &&
+      supportAdminCanReadSupport.allowed &&
+      superAdminCanReadSupport.allowed &&
+      profileRoutesToSupport;
+
+    recordTest(
+      "REMED-31",
+      "Help & Support blocks non-admin reads via FORCE RLS, verifies sender JWT/rate-limit, and gates inbox on admin RBAC",
+      "Support Privacy & RBAC",
+      passed,
+      "FORCE_RLS+REVOKE+AdminOnlySelect+PostOnly+Support/AdminRBAC=true, FinanceDenied",
+      `RLS=${hasForceRls}, Revoke=${revokesUserSelect}, Pol=${adminOnlySelectPolicy}, Post=${supportPostOnly}, Jwt=${supportVerifiesJwt}, Rate=${supportRateLimited}, AdminGet=${adminHasGetSupport}, FinDenied=${!financeCanReadSupport.allowed}, SupAllowed=${supportAdminCanReadSupport.allowed}, Nav=${profileRoutesToSupport}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
