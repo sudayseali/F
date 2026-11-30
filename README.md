@@ -17,7 +17,7 @@ Marka user-ku furo Payvora gudaha Telegram:
 ---
 
 ### 2. Nidaamka Shaqooyinka (Micro-Tasks Lifecycle)
-Bogagga **`Tasks.tsx`** iyo **`TaskDetails.tsx`** waxay ku xiran yihiin RPC-yada SQL iyo Edge Function-ka **`submit_task`**:
+Bogagga **`Tasks.tsx`** iyo **`TaskDetails.tsx`** waxay ku xiran yihiin RPC-yada SQL iyo Edge Function-ka **`submit_task`**. Lacagta ugu yar ee user-ku halka task ku qaadan karo waa **`$0.001`** (`4-decimal precision` ilaa `$0.0001` marka 10% referral bonus la xisaabinayo).
 
 #### A. Labada Hab ee Xaqiijinta Task-ga
 1. **Manual Screenshot Verification (`manual_screenshot`):**

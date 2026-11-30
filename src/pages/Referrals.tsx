@@ -7,6 +7,7 @@ import { tgHaptics, openTgLink, tgBackButton } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
+import { formatUsd } from "../lib/utils";
 
 export function Referrals() {
   const navigate = useNavigate();
@@ -144,7 +145,7 @@ export function Referrals() {
         <div className="card-glass-dark p-3.5 rounded-2xl">
           <div className="text-[11px] text-slate-400 font-medium mb-0.5">Commission Earned</div>
           <div className="text-2xl font-black text-emerald-400 tabular-nums">
-            ${totalEarned.toFixed(2)}
+            ${formatUsd(totalEarned)}
           </div>
         </div>
       </div>
@@ -189,7 +190,7 @@ export function Referrals() {
                   </div>
                 </div>
                 <div className="badge-green-pill text-xs font-bold px-2 py-0.5 rounded-full">
-                  +${Number(ref.total_commission_earned || 0).toFixed(2)}
+                  +${formatUsd(ref.total_commission_earned || 0)}
                 </div>
               </div>
             ))}

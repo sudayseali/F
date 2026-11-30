@@ -9,7 +9,7 @@ import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
-import { sanitizeString, isValidUuid } from "../_shared/validation.ts";
+import { sanitizeString, isValidUuid, formatUsdAmount } from "../_shared/validation.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
@@ -271,7 +271,7 @@ serve(async (req: Request) => {
         category: "task",
         eventKey: "task_approved",
         title: "Task Completed Instantly!",
-        message: `Membership verified for "${taskTitle}" and +$${rewardNum.toFixed(2)} was credited to your wallet.`,
+        message: `Membership verified for "${taskTitle}" and +$${formatUsdAmount(rewardNum)} was credited to your wallet.`,
         amount: rewardNum,
         actionUrl: "/wallet",
         ctaLabel: "💰 View Wallet",

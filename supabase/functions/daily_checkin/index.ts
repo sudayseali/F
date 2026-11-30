@@ -9,6 +9,7 @@ import { verifyUserRequest } from "../_shared/auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
+import { formatUsdAmount } from "../_shared/validation.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -71,7 +72,7 @@ serve(async (req: Request) => {
       category: "system",
       eventKey: "daily_checkin_claimed",
       title: "Daily Check-In Claimed!",
-      message: `You received +${ptsAmount} PTS (+$${rewardAmount.toFixed(2)}). New wallet balance: $${Number(result.new_balance || 0).toFixed(2)}.`,
+      message: `You received +${ptsAmount} PTS (+$${formatUsdAmount(rewardAmount)}). New wallet balance: $${formatUsdAmount(Number(result.new_balance || 0))}.`,
       amount: rewardAmount,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",

@@ -8,7 +8,7 @@ import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyAdminRequest } from "../_shared/admin-auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
-import { validatePositiveAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid } from "../_shared/validation.ts";
+import { validatePositiveAmount, formatUsdAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid } from "../_shared/validation.ts";
 import { AdminRole } from "../_shared/permissions.ts";
 import { sendUserAlert, notifyReferrerOfCommission, broadcastNewTaskAlert } from "../_shared/alerts.ts";
 import { getAllProviderStatuses } from "../_shared/providers/registry.ts";
@@ -166,7 +166,7 @@ serve(async (req: Request) => {
       const { userId, amount, reason, type, idempotencyKey } = body;
 
       if (!userId || !isValidUuid(userId)) throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
-      const numAmount = validatePositiveAmount(amount, 0.01, 10000.0);
+      const numAmount = validatePositiveAmount(amount, 0.001, 10000.0, 4);
       const isDeduction = type === "deduct";
       const finalAmount = isDeduction ? -numAmount : numAmount;
       const safeKey = typeof idempotencyKey === "string" && /^[a-zA-Z0-9_-]{8,100}$/.test(idempotencyKey)
@@ -341,7 +341,7 @@ serve(async (req: Request) => {
       } = body;
 
       if (!title || !description) throw new AppError("Task title and description are required.", 400, "MISSING_FIELDS");
-      const cleanReward = validatePositiveAmount(reward, 0.01, 100.0);
+      const cleanReward = validatePositiveAmount(reward, 0.001, 100.0, 3);
       const safeTargetUrl = validateOptionalHttpUrl(targetUrl);
 
       const rawVerType = String(verificationType || verification_type || "manual_screenshot").trim();
@@ -505,7 +505,7 @@ serve(async (req: Request) => {
             category: "task",
             eventKey: "task_approved",
             title: "Task Approved!",
-            message: `Your submission for "${taskTitle}" was approved and +$${rewardNum.toFixed(2)} was credited to your wallet.`,
+            message: `Your submission for "${taskTitle}" was approved and +$${formatUsdAmount(rewardNum)} was credited to your wallet.`,
             amount: rewardNum,
             actionUrl: "/wallet",
             ctaLabel: "💰 View Wallet",

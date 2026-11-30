@@ -10,6 +10,7 @@ import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
+import { formatUsd } from "../lib/utils";
 
 export function Dashboard() {
   const { user, refreshUser } = useTelegram();
@@ -162,7 +163,7 @@ export function Dashboard() {
           </div>
 
           <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
-            ${balance.toFixed(2)}
+            ${formatUsd(balance)}
           </div>
 
           <div className="flex items-center justify-end gap-1 text-xs text-sky-200/90 font-medium">

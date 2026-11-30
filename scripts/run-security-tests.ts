@@ -1413,6 +1413,58 @@ async function runAllSecurityTests() {
     );
   }
 
+  // --------------------------------------------------------------------------
+  // TEST 38 (REMED-27): $0.001 Minimum Micro-Task Reward Precision & Formatting
+  // --------------------------------------------------------------------------
+  {
+    const { formatUsd } = await import("../src/lib/utils.ts");
+
+    const validateTaskAmount = (amount: unknown, min = 0.001, max = 100.0, decimals = 3): { ok: boolean; value?: number; code?: string } => {
+      const num = typeof amount === "number" ? amount : parseFloat(String(amount));
+      if (!Number.isFinite(num)) return { ok: false, code: "INVALID_AMOUNT" };
+      if (num < min) return { ok: false, code: "AMOUNT_TOO_LOW" };
+      if (num > max) return { ok: false, code: "AMOUNT_TOO_HIGH" };
+      const factor = 10 ** decimals;
+      const truncated = Math.floor(num * factor + 1e-9) / factor;
+      if (truncated < min) return { ok: false, code: "AMOUNT_TOO_LOW" };
+      return { ok: true, value: truncated };
+    };
+
+    const minValid = validateTaskAmount("0.001");
+    const subMinRejected = validateTaskAmount("0.0009");
+    const midValid = validateTaskAmount(0.025);
+    const commissionFor001 = Math.round(0.001 * 0.1 * 10000) / 10000;
+
+    const fmt001 = formatUsd(0.001);
+    const fmt0001 = formatUsd(commissionFor001);
+    const fmt050 = formatUsd(0.5);
+    const fmt100 = formatUsd(1);
+    const fmtZero = formatUsd(0);
+
+    const passed =
+      minValid.ok &&
+      minValid.value === 0.001 &&
+      !subMinRejected.ok &&
+      subMinRejected.code === "AMOUNT_TOO_LOW" &&
+      midValid.ok &&
+      midValid.value === 0.025 &&
+      commissionFor001 === 0.0001 &&
+      fmt001 === "0.001" &&
+      fmt0001 === "0.0001" &&
+      fmt050 === "0.50" &&
+      fmt100 === "1.00" &&
+      fmtZero === "0.00";
+
+    recordTest(
+      "REMED-27",
+      "$0.001 minimum micro-task reward precision, 4-decimal referral bonus & USD formatting",
+      "Micro-Task Precision",
+      passed,
+      "min=0.001, <0.001=rejected, comm=0.0001, fmt=(0.001/0.0001/0.50/1.00)",
+      `min=${minValid.value}, sub=${subMinRejected.code}, comm=${commissionFor001}, fmt=${fmt001}/${fmt0001}/${fmt050}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

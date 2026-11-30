@@ -10,6 +10,7 @@ import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
+import { formatUsd } from "../lib/utils";
 import type { PaymentMethod } from "../types";
 
 const METHODS = APP_CONFIG.payouts.supportedMethods;
@@ -115,7 +116,7 @@ export function Wallet() {
       setModalState({
         isOpen: true,
         title: "Insufficient Balance",
-        message: `Your balance is $${balance.toFixed(2)}. Please enter a valid amount.`,
+        message: `Your balance is $${formatUsd(balance)}. Please enter a valid amount.`,
         type: "error"
       });
       return;
@@ -194,7 +195,7 @@ export function Wallet() {
           </div>
 
           <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
-            ${balance.toFixed(2)}
+            ${formatUsd(balance)}
           </div>
 
           <div className="flex items-center justify-end gap-1 text-xs text-emerald-400 font-bold">
@@ -361,7 +362,7 @@ export function Wallet() {
                   />
                   <button
                     type="button"
-                    onClick={() => setAmount(balance.toFixed(2))}
+                    onClick={() => setAmount((Math.floor(balance * 100 + 1e-9) / 100).toFixed(2))}
                     className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[10px] font-bold hover:bg-sky-500/30 active:scale-95 transition"
                   >
                     MAX
@@ -429,7 +430,7 @@ export function Wallet() {
                   rawAmount < 0 ||
                   tx.type === "withdrawal_request" ||
                   tx.type === "withdrawal";
-                const absAmount = Math.abs(rawAmount).toFixed(2);
+                const absAmount = formatUsd(Math.abs(rawAmount));
                 const statusLower = String(tx.status || "completed").toLowerCase();
                 const statusStyle =
                   statusLower === "pending" || statusLower === "processing"

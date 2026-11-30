@@ -6,6 +6,7 @@ import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
+import { formatUsd } from "../lib/utils";
 
 interface TaskRecord {
   id: string;
@@ -431,7 +432,7 @@ export function TaskDetails() {
           </div>
           <div className="text-right shrink-0">
             <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums">
-              +${Number(task.reward || 0).toFixed(2)}
+              +${formatUsd(task.reward || 0)}
             </span>
           </div>
         </div>
@@ -536,7 +537,7 @@ export function TaskDetails() {
                 </h4>
                 <p className="text-xs text-slate-300">
                   {isAutoTelegramJoin
-                    ? `+$${Number(task.reward || 0).toFixed(2)} has been added directly to your wallet balance.`
+                    ? `+$${formatUsd(task.reward || 0)} has been added directly to your wallet balance.`
                     : "Your proof has been received and moved to Pending Review."}
                 </p>
                 <button
@@ -577,9 +578,9 @@ export function TaskDetails() {
                 />
                 <h4 className="text-sm font-bold text-white capitalize">
                   {existingSubmission.status === "approved"
-                    ? `Completed · +$${Number(task.reward || 0).toFixed(2)} Earned`
+                    ? `Completed · +$${formatUsd(task.reward || 0)} Earned`
                     : existingSubmission.status === "pending"
-                    ? `Pending Review · +$${Number(task.reward || 0).toFixed(2)}`
+                    ? `Pending Review · +$${formatUsd(task.reward || 0)}`
                     : "Submission Declined"}
                 </h4>
                 <p className="text-xs text-slate-300">
@@ -669,7 +670,7 @@ export function TaskDetails() {
                     ) : (
                       <>
                         <Zap className="w-4 h-4" />
-                        <span>Verify &amp; Claim +${Number(task.reward || 0).toFixed(2)}</span>
+                        <span>Verify &amp; Claim +${formatUsd(task.reward || 0)}</span>
                       </>
                     )}
                   </button>

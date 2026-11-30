@@ -3,6 +3,7 @@ import { CheckSquare, Layers, Wallet, User as UserIcon, Check, Home } from "luci
 import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
+import { formatUsd } from "../lib/utils";
 
 const navItems = [
   { label: "Home", icon: Home, path: "/" },
@@ -70,7 +71,7 @@ export function Navigation() {
               className="w-5 h-5 object-contain drop-shadow-sm"
             />
             <span className="text-sm font-extrabold text-white tracking-tight tabular-nums">
-              ${balance.toFixed(2)}
+              ${formatUsd(balance)}
             </span>
           </Link>
         </div>

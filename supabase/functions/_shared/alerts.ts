@@ -1,6 +1,8 @@
 // supabase/functions/_shared/alerts.ts
 // Unified non-blocking Referral, Task & Offers Alert Dispatcher (In-App Inbox + Telegram Bot Push)
 
+import { formatUsdAmount } from "./validation.ts";
+
 export type AlertCategory = "referral" | "task" | "offer" | "system";
 
 export interface AlertPrefs {
@@ -175,7 +177,7 @@ export async function sendUserAlert(
 
     const amountVal =
       typeof params.amount === "number" && isFinite(params.amount)
-        ? Math.round(params.amount * 100) / 100
+        ? Math.round(params.amount * 10000) / 10000
         : null;
 
     let notificationId: string | null = null;
@@ -207,7 +209,7 @@ export async function sendUserAlert(
 
     if (shouldPushTelegram && telegramId) {
       const amountLine =
-        amountVal !== null && amountVal > 0 ? `\n💵 Amount: <b>+$${amountVal.toFixed(2)}</b>` : "";
+        amountVal !== null && amountVal > 0 ? `\n💵 Amount: <b>+$${formatUsdAmount(amountVal)}</b>` : "";
       const defaultHtml = `${getCategoryBadge(params.category)}\n\n<b>${escapeHtml(params.title)}</b>\n${escapeHtml(params.message)}${amountLine}`;
       telegramSent = await pushTelegramAlert(
         telegramId,
@@ -242,7 +244,7 @@ export async function notifyReferrerOfCommission(
   sourceLabel: string
 ): Promise<void> {
   try {
-    const commission = Math.round(baseRewardAmount * 0.1 * 100) / 100;
+    const commission = Math.round(baseRewardAmount * 0.1 * 10000) / 10000;
     if (commission <= 0) return;
 
     const { data: refRow } = await supabaseAdmin
@@ -268,7 +270,7 @@ export async function notifyReferrerOfCommission(
       category: "referral",
       eventKey: "referral_commission",
       title: "Referral Commission Earned!",
-      message: `${inviteeName} completed ${sourceLabel} ($${baseRewardAmount.toFixed(2)}). Your 10% lifetime bonus (+$${commission.toFixed(2)}) has been credited.`,
+      message: `${inviteeName} completed ${sourceLabel} ($${formatUsdAmount(baseRewardAmount)}). Your 10% lifetime bonus (+$${formatUsdAmount(commission)}) has been credited.`,
       amount: commission,
       actionUrl: "/referrals",
       ctaLabel: "🤝 View Referrals",
@@ -308,7 +310,7 @@ export async function broadcastNewTaskAlert(
 
     const rewardNum = Number(task.reward || 0);
     const title = `New Task: ${task.title}`;
-    const message = `Earn +$${rewardNum.toFixed(2)} in the ${task.category || "Tasks"} category before available slots fill up.`;
+    const message = `Earn +$${formatUsdAmount(rewardNum)} in the ${task.category || "Tasks"} category before available slots fill up.`;
     const actionUrl = `/tasks/${task.id}`;
 
     // Log notifications in DB
@@ -343,7 +345,7 @@ export async function broadcastNewTaskAlert(
       "📌 <b>New High-Paying Task Live!</b>",
       "",
       `📝 <b>${escapeHtml(task.title)}</b>`,
-      `💵 Reward: <b>+$${rewardNum.toFixed(2)}</b>`,
+      `💵 Reward: <b>+$${formatUsdAmount(rewardNum)}</b>`,
       `🏷 Category: ${escapeHtml(task.category || "General")}`,
       "",
       "⚡ Complete it now before slots run out!",

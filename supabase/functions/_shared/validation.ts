@@ -3,23 +3,49 @@
 
 import { AppError } from './errors.ts';
 
-export function validatePositiveAmount(amount: any, min = 1.0, max = 10000.0): number {
+export function formatUsdAmount(amount: unknown, maxDecimals = 4): string {
+  const num = typeof amount === 'number' ? amount : Number(amount ?? 0);
+  if (!Number.isFinite(num)) return '0.00';
+  const safeDecimals = Math.min(6, Math.max(2, Math.floor(maxDecimals)));
+  const factor = 10 ** safeDecimals;
+  const rounded = Math.round((num + Number.EPSILON * Math.sign(num)) * factor) / factor;
+  const fixed = Math.abs(rounded) < 1e-9 ? (0).toFixed(safeDecimals) : rounded.toFixed(safeDecimals);
+  const [whole, frac = ''] = fixed.split('.');
+  const minTwo = frac.slice(0, 2).padEnd(2, '0');
+  const extra = frac.slice(2).replace(/0+$/, '');
+  return `${whole}.${minTwo}${extra}`;
+}
+
+export function validatePositiveAmount(amount: any, min = 1.0, max = 10000.0, decimals = 2): number {
   const num = typeof amount === 'number' ? amount : parseFloat(amount);
   if (isNaN(num) || !isFinite(num)) {
     throw new AppError('Invalid numerical amount.', 400, 'INVALID_AMOUNT');
   }
+  const safeDecimals = Math.min(6, Math.max(0, Math.floor(decimals)));
   if (num < min) {
-    throw new AppError(`Amount must be at least $${min.toFixed(2)}.`, 400, 'AMOUNT_TOO_LOW');
+    throw new AppError(
+      `Amount must be at least $${formatUsdAmount(min, Math.max(safeDecimals, 2))}.`,
+      400,
+      'AMOUNT_TOO_LOW'
+    );
   }
   if (num > max) {
-    throw new AppError(`Amount exceeds maximum allowable limit of $${max.toFixed(2)}.`, 400, 'AMOUNT_TOO_HIGH');
+    throw new AppError(
+      `Amount exceeds maximum allowable limit of $${formatUsdAmount(max, Math.max(safeDecimals, 2))}.`,
+      400,
+      'AMOUNT_TOO_HIGH'
+    );
   }
-  // Check decimal places (max 2 decimals for fiat/stablecoins)
-  const parts = num.toString().split('.');
-  if (parts.length > 1 && parts[1].length > 2) {
-    return Math.floor(num * 100) / 100;
+  const factor = 10 ** safeDecimals;
+  const truncated = Math.floor(num * factor + 1e-9) / factor;
+  if (truncated < min) {
+    throw new AppError(
+      `Amount must be at least $${formatUsdAmount(min, Math.max(safeDecimals, 2))}.`,
+      400,
+      'AMOUNT_TOO_LOW'
+    );
   }
-  return num;
+  return truncated;
 }
 
 export function validatePayoutAddress(method: string, address: string): string {
