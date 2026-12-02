@@ -1,6 +1,6 @@
 import {
-  Search, Sparkles, ArrowLeft, ExternalLink, RotateCw,
-  Compass, Layers, History, AlertCircle, SlidersHorizontal
+  Search, ArrowLeft, ExternalLink, RotateCw,
+  Layers, History, AlertCircle, Compass, SlidersHorizontal
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -23,10 +23,21 @@ import type {
   PartnerWallInfo,
 } from "../types";
 
-type MarketplaceTab = "explore" | "walls" | "history";
+type MarketplaceTab = "walls" | "history" | "explore";
 type SortOption = "featured" | "highest" | "fastest" | "newest";
 
 const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
+  {
+    provider_key: "mylead",
+    display_name: "MyLead",
+    integration_type: "hosted_wall",
+    status: "active",
+    supports_custom_listing: false,
+    supports_hosted_wall: true,
+    configured_for_wall: true,
+    categories: ["games", "apps", "surveys", "registration"],
+    note: "Games, apps, surveys & multi-reward campaigns.",
+  },
   {
     provider_key: "cpx",
     display_name: "CPX Research",
@@ -34,7 +45,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     status: "active",
     supports_custom_listing: true,
     supports_hosted_wall: true,
-    configured_for_wall: true,
+    configured_for_wall: false,
     categories: ["surveys"],
     note: "Paid market research surveys with instant credit.",
   },
@@ -45,7 +56,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     status: "active",
     supports_custom_listing: false,
     supports_hosted_wall: true,
-    configured_for_wall: true,
+    configured_for_wall: false,
     categories: ["games", "apps"],
     note: "Level-based mobile games and app installs.",
   },
@@ -56,7 +67,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     status: "active",
     supports_custom_listing: false,
     supports_hosted_wall: true,
-    configured_for_wall: true,
+    configured_for_wall: false,
     categories: ["games", "apps", "registration"],
     note: "Multi-stage gaming and registration rewards.",
   },
@@ -67,7 +78,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     status: "active",
     supports_custom_listing: false,
     supports_hosted_wall: true,
-    configured_for_wall: true,
+    configured_for_wall: false,
     categories: ["apps", "games", "surveys"],
     note: "Interactive mobile apps and high-converting offers.",
   },
@@ -78,7 +89,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     status: "active",
     supports_custom_listing: false,
     supports_hosted_wall: true,
-    configured_for_wall: true,
+    configured_for_wall: false,
     categories: ["apps", "games", "trial"],
     note: "Global app discovery and trial offers.",
   },
@@ -93,17 +104,6 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     categories: ["games", "apps"],
     note: "Hosted Partner Wall integration.",
   },
-  {
-    provider_key: "mylead",
-    display_name: "MyLead",
-    integration_type: "hosted_wall",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: true,
-    categories: ["games", "apps", "surveys", "registration"],
-    note: "MyLead OfferWall Rewards hosted wall & S2S postbacks.",
-  },
 ];
 
 const CATEGORY_FILTERS = [
@@ -112,13 +112,12 @@ const CATEGORY_FILTERS = [
   { key: "apps", label: "Apps" },
   { key: "surveys", label: "Surveys" },
   { key: "registration", label: "Sign Up" },
-  { key: "trial", label: "Trials" },
 ];
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
 
-  const [mainTab, setMainTab] = useState<MarketplaceTab>("explore");
+  const [mainTab, setMainTab] = useState<MarketplaceTab>("walls");
   const [category, setCategory] = useState("all");
   const [sort, setSort] = useState<SortOption>("featured");
   const [searchQuery, setSearchQuery] = useState("");
@@ -195,7 +194,7 @@ export function Offerwall() {
         setUserSummary(res.userSummary);
       }
     } catch (err: any) {
-      setMarketplaceError(err?.message || "Unable to load offers marketplace right now.");
+      setMarketplaceError(err?.message || "Unable to load offer partners right now.");
     } finally {
       setLoadingMarketplace(false);
     }
@@ -242,7 +241,8 @@ export function Offerwall() {
     setActiveWallName("");
     setIframeLoading(true);
     refreshUser?.();
-  }, [refreshUser]);
+    loadMarketplace();
+  }, [refreshUser, loadMarketplace]);
 
   useEffect(() => {
     if (activeWallUrl) {
@@ -256,6 +256,30 @@ export function Offerwall() {
     }
     tgBackButton.hide();
   }, [activeWallUrl, selectedOffer, closeWallViewer]);
+
+  const sortedAndFilteredWalls = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = partnerWalls.filter((w) => {
+      if (category !== "all") {
+        const cats = (w.categories || []).map((c) => c.toLowerCase());
+        if (!cats.includes(category)) return false;
+      }
+      if (q) {
+        const hay = `${w.display_name} ${w.provider_key} ${(w.categories || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      const aReady = a.status === "active" && a.configured_for_wall ? 1 : 0;
+      const bReady = b.status === "active" && b.configured_for_wall ? 1 : 0;
+      if (aReady !== bReady) return bReady - aReady;
+      if (a.provider_key === "mylead") return -1;
+      if (b.provider_key === "mylead") return 1;
+      return a.display_name.localeCompare(b.display_name);
+    });
+  }, [partnerWalls, category, searchQuery]);
 
   const filteredOffers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -285,16 +309,18 @@ export function Offerwall() {
     return sorted;
   }, [offers, category, searchQuery, sort]);
 
-  const featuredOffers = useMemo(
-    () => offers.filter((o) => o.is_featured && o.eligible).slice(0, 6),
-    [offers]
-  );
+  const hasDirectOffers = offers.length > 0;
 
-  const visibleCategoryFilters = useMemo(() => {
-    const present = new Set(offers.map((o) => o.category));
-    if (present.size === 0) return CATEGORY_FILTERS.slice(0, 4);
-    return CATEGORY_FILTERS.filter((c) => c.key === "all" || present.has(c.key as any));
-  }, [offers]);
+  const navTabs = useMemo(() => {
+    const base: Array<{ key: MarketplaceTab; label: string; icon: typeof Layers }> = [
+      { key: "walls", label: "Offer Partners", icon: Layers },
+      { key: "history", label: "My Activity", icon: History },
+    ];
+    if (hasDirectOffers) {
+      base.splice(1, 0, { key: "explore", label: "Direct Offers", icon: Compass });
+    }
+    return base;
+  }, [hasDirectOffers]);
 
   const handleStartOffer = async (offer: MarketplaceOffer) => {
     tgHaptics.impact("medium");
@@ -320,7 +346,6 @@ export function Offerwall() {
         throw new Error("Could not generate secure offer tracking link.");
       }
 
-      // Mark as "started" in local UI state ONLY (never "completed" before verified postback!)
       setOffers((prev) =>
         prev.map((o) =>
           o.id === offer.id && o.progress_status === "available"
@@ -367,16 +392,16 @@ export function Offerwall() {
         { providerKey: wall.provider_key }
       );
       if (!res?.trackingUrl) {
-        throw new Error(`${wall.display_name} session URL unavailable.`);
+        throw new Error(`${wall.display_name} session is currently unavailable.`);
       }
       setActiveWallName(res.providerName || wall.display_name);
       setActiveWallUrl(res.trackingUrl);
       setIframeLoading(true);
-    } catch (err: any) {
+    } catch {
       setModalState({
         isOpen: true,
         title: wall.display_name,
-        message: err?.message || `${wall.display_name} is temporarily unavailable.`,
+        message: `${wall.display_name} is temporarily unavailable. Please try again shortly.`,
         type: "info",
       });
     } finally {
@@ -403,39 +428,36 @@ export function Offerwall() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Marketplace Hero Banner */}
-      <div className="hero-balance-card p-4.5 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-36 h-36 bg-cyan-400/20 rounded-full blur-2xl pointer-events-none" />
-
-        <div className="flex items-center justify-between mb-2">
-          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-200">
-            <Sparkles className="w-3.5 h-3.5 text-sky-300" />
-            <span>Verified S2S Postbacks</span>
-          </div>
-          <span className="text-[11px] font-extrabold text-emerald-300 tabular-nums">
+      {/* Marketplace Summary Banner */}
+      <div className="hero-balance-card p-4 relative overflow-hidden">
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="text-xs font-semibold text-sky-200">
+            Partner Offerwalls
+          </span>
+          <span className="text-xs font-extrabold text-emerald-300 tabular-nums whitespace-nowrap">
             Earned: ${formatUsd(userSummary.totalEarned)}
           </span>
         </div>
 
         <h2 className="text-xl font-black text-white tracking-tight">
-          Payvora Offers Marketplace
+          Payvora Offer Partners
         </h2>
-        <p className="text-xs text-sky-100/80 mt-1 max-w-sm">
-          Explore games, mobile apps, and live surveys directly inside Payvora or open full partner walls.
+        <p className="text-xs text-sky-100/85 mt-1 max-w-sm leading-relaxed">
+          Select a partner company below to view available tasks, games, and surveys with automatic S2S credit.
         </p>
 
         {/* Compact Progress Strip */}
         <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-white/15 text-center">
           <div>
-            <div className="text-[10px] font-semibold text-sky-200/80">Started</div>
+            <div className="text-[11px] font-medium text-sky-200/80">Started</div>
             <div className="text-sm font-black text-white tabular-nums">{userSummary.startedCount}</div>
           </div>
           <div>
-            <div className="text-[10px] font-semibold text-sky-200/80">Pending</div>
+            <div className="text-[11px] font-medium text-sky-200/80">Pending</div>
             <div className="text-sm font-black text-amber-300 tabular-nums">{userSummary.pendingCount}</div>
           </div>
           <div>
-            <div className="text-[10px] font-semibold text-sky-200/80">Completed</div>
+            <div className="text-[11px] font-medium text-sky-200/80">Completed</div>
             <div className="text-sm font-black text-emerald-300 tabular-nums">{userSummary.completedCount}</div>
           </div>
         </div>
@@ -446,16 +468,16 @@ export function Offerwall() {
           <div className="flex items-center gap-2.5 text-xs text-rose-200">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             <div>
-              <div className="font-bold text-rose-100">VPN / Proxy Detected</div>
+              <div className="font-bold text-rose-100">VPN or Proxy Detected</div>
               <div className="text-[11px] text-rose-200/80">
-                Please disable your VPN or proxy connection, then tap Retry to start earning.
+                Please disable your VPN or proxy connection, then tap Retry to unlock offers.
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={loadMarketplace}
-            className="px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0"
+            className="px-3 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
           >
             Retry
           </button>
@@ -463,12 +485,12 @@ export function Offerwall() {
       )}
 
       {/* Primary Section Navigation */}
-      <div className="grid grid-cols-3 gap-2 bg-[#0b1329] p-1 rounded-2xl border border-white/10">
-        {[
-          { key: "explore" as const, label: "Explore", icon: Compass },
-          { key: "walls" as const, label: "Partner Walls", icon: Layers },
-          { key: "history" as const, label: "My Activity", icon: History },
-        ].map((tab) => {
+      <div
+        className={`grid gap-1.5 bg-[#0b1329] p-1 rounded-2xl border border-white/10 ${
+          navTabs.length === 3 ? "grid-cols-3" : "grid-cols-2"
+        }`}
+      >
+        {navTabs.map((tab) => {
           const Icon = tab.icon;
           const active = mainTab === tab.key;
           return (
@@ -479,23 +501,78 @@ export function Offerwall() {
                 tgHaptics.selection();
                 setMainTab(tab.key);
               }}
-              className={`min-h-[40px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
                 active
                   ? "bg-[#0284c7] text-white shadow-md shadow-sky-500/25"
                   : "text-slate-400 hover:text-white"
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-4 h-4 shrink-0" />
               <span>{tab.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* TAB 1: EXPLORE UNIFIED MARKETPLACE */}
-      {mainTab === "explore" && (
-        <div className="space-y-4">
-          {/* Search & Sort Controls */}
+      {/* TAB 1 (DEFAULT): PARTNER COMPANIES */}
+      {mainTab === "walls" && (
+        <div className="space-y-3.5">
+          {/* Category Filters */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+            {CATEGORY_FILTERS.map((item) => {
+              const active = category === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => {
+                    tgHaptics.selection();
+                    setCategory(item.key);
+                  }}
+                  className={`px-4 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors active:scale-95 ${
+                    active
+                      ? "bg-[#0284c7] text-white shadow-md shadow-sky-500/30"
+                      : "bg-[#0c162e] text-slate-300 hover:text-white border border-white/10"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {marketplaceError && (
+            <div className="card-glass-dark p-3.5 border-rose-500/30 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-rose-300">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{marketplaceError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={loadMarketplace}
+                className="px-3.5 min-h-[44px] rounded-xl bg-white/10 text-xs font-bold text-white shrink-0 whitespace-nowrap"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          <PartnerWallsSection
+            walls={sortedAndFilteredWalls}
+            loading={loadingMarketplace}
+            launchingProvider={launchingWallKey}
+            onLaunchWall={handleLaunchWall}
+            onResetFilters={() => {
+              setCategory("all");
+              setSearchQuery("");
+            }}
+          />
+        </div>
+      )}
+
+      {/* OPTIONAL TAB: DIRECT SYNCED OFFERS (SHOWN ONLY WHEN ADMIN HAS SYNCED DIRECT OFFERS) */}
+      {mainTab === "explore" && hasDirectOffers && (
+        <div className="space-y-3.5">
           <div className="flex items-center gap-2">
             <div className="flex-1 relative">
               <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -503,7 +580,7 @@ export function Offerwall() {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search games, apps, surveys..."
+                placeholder="Search direct offers..."
                 className="w-full h-11 pl-9 pr-3 rounded-xl bg-[#0b1329] border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
               />
             </div>
@@ -527,152 +604,21 @@ export function Offerwall() {
             </div>
           </div>
 
-          {/* Category Filter Chips */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {visibleCategoryFilters.map((item) => {
-              const active = category === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    tgHaptics.selection();
-                    setCategory(item.key);
-                  }}
-                  className={`px-3.5 min-h-[36px] rounded-xl text-xs font-bold whitespace-nowrap transition-all active:scale-95 ${
-                    active
-                      ? "bg-[#0284c7] text-white shadow-md shadow-sky-500/30"
-                      : "bg-[#0c162e] text-slate-400 hover:text-white border border-white/5"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Error State */}
-          {marketplaceError && (
-            <div className="card-glass-dark p-4 border-rose-500/30 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-rose-300">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{marketplaceError}</span>
+          <div className="space-y-2.5">
+            {filteredOffers.map((offer) => (
+              <div key={offer.id}>
+                <OfferCard
+                  offer={offer}
+                  variant="list"
+                  onSelect={setSelectedOffer}
+                />
               </div>
-              <button
-                type="button"
-                onClick={loadMarketplace}
-                className="px-3 py-1.5 rounded-lg bg-white/10 text-xs font-bold text-white shrink-0"
-              >
-                Retry
-              </button>
-            </div>
-          )}
-
-          {/* Loading Skeletons */}
-          {loadingMarketplace ? (
-            <div className="space-y-2.5">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-[78px] rounded-2xl bg-white/5 animate-pulse" />
-              ))}
-            </div>
-          ) : (
-            <>
-              {/* Featured Carousel */}
-              {category === "all" && !searchQuery && featuredOffers.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Featured Offers
-                    </h3>
-                    <span className="text-[11px] font-semibold text-sky-400">
-                      {featuredOffers.length} spotlight
-                    </span>
-                  </div>
-                  <div className="flex gap-2.5 overflow-x-auto pb-1 no-scrollbar">
-                    {featuredOffers.map((offer) => (
-                      <div key={`feat_${offer.id}`} className="shrink-0">
-                        <OfferCard
-                          offer={offer}
-                          variant="featured"
-                          onSelect={setSelectedOffer}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Unified Offers Feed or Empty Catalog Fallback */}
-              {filteredOffers.length > 0 ? (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between px-1">
-                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Available Offers ({filteredOffers.length})
-                    </h3>
-                  </div>
-                  {filteredOffers.map((offer) => (
-                    <div key={offer.id}>
-                      <OfferCard
-                        offer={offer}
-                        variant="list"
-                        onSelect={setSelectedOffer}
-                      />
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="card-glass-dark p-6 text-center space-y-3">
-                  <Compass className="w-8 h-8 text-sky-400 mx-auto" />
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-white">
-                      {searchQuery || category !== "all"
-                        ? "No Matching Catalog Offers"
-                        : "Direct Offer Feed Awaiting Sync"}
-                    </h3>
-                    <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                      {searchQuery || category !== "all"
-                        ? "Try clearing your search filter or check all categories."
-                        : "Live CPX surveys and partner campaigns can also be launched directly inside Partner Walls right now."}
-                    </p>
-                  </div>
-                  <div className="flex items-center justify-center gap-2 pt-1">
-                    {(searchQuery || category !== "all") && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearchQuery("");
-                          setCategory("all");
-                        }}
-                        className="px-4 min-h-[40px] rounded-xl bg-white/10 text-xs font-bold text-white"
-                      >
-                        Reset Filters
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setMainTab("walls")}
-                      className="btn-cyan-glow px-4 min-h-[40px] rounded-xl text-xs font-extrabold text-white"
-                    >
-                      Open Partner Walls
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
+            ))}
+          </div>
         </div>
       )}
 
-      {/* TAB 2: HOSTED PARTNER WALLS */}
-      {mainTab === "walls" && (
-        <PartnerWallsSection
-          walls={partnerWalls}
-          launchingProvider={launchingWallKey}
-          onLaunchWall={handleLaunchWall}
-        />
-      )}
-
-      {/* TAB 3: USER OFFER ACTIVITY & DISPUTES */}
+      {/* USER OFFER ACTIVITY & DISPUTES */}
       {mainTab === "history" && (
         <OfferHistoryView
           progressItems={historyProgress}
@@ -700,7 +646,7 @@ export function Offerwall() {
           <div className="w-full max-w-md rounded-2xl bg-[#0b1329] border border-white/10 p-4 space-y-3">
             <h3 className="text-sm font-extrabold text-white">Report Missing Offer Reward</h3>
             <p className="text-xs text-slate-400">
-              Include the date and goal/level completed (minimum 10 characters).
+              Include the date and goal or level completed (minimum 10 characters).
             </p>
             <textarea
               value={disputePrompt.reason}
@@ -713,7 +659,7 @@ export function Offerwall() {
               <button
                 type="button"
                 onClick={() => setDisputePrompt((prev) => ({ ...prev, open: false }))}
-                className="px-3 py-2 text-xs font-bold text-slate-400"
+                className="px-4 min-h-[44px] text-xs font-bold text-slate-400"
               >
                 Cancel
               </button>
@@ -739,7 +685,7 @@ export function Offerwall() {
                     });
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-sky-600 text-xs font-bold text-white disabled:opacity-50"
+                className="px-4 min-h-[44px] rounded-xl bg-sky-600 text-xs font-bold text-white disabled:opacity-50"
               >
                 {disputePrompt.submitting ? "Submitting..." : "Submit Review"}
               </button>
@@ -755,24 +701,24 @@ export function Offerwall() {
             initial={{ opacity: 0, scale: 0.96 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: 0.18 }}
             className="fixed inset-0 z-50 bg-[#030712] flex flex-col"
           >
-            <div className="h-12 bg-[#0c162e] border-b border-white/10 px-3 flex items-center justify-between shrink-0">
+            <div className="h-14 bg-[#0c162e] border-b border-white/10 px-3 flex items-center justify-between shrink-0">
               <button
                 type="button"
                 onClick={closeWallViewer}
-                className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70 py-1.5 px-2 rounded-lg"
+                className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70 min-h-[44px] px-2.5 rounded-lg whitespace-nowrap shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back</span>
               </button>
 
-              <div className="text-xs font-bold text-white truncate max-w-[160px]">
+              <div className="text-xs font-bold text-white truncate max-w-[170px]">
                 {activeWallName}
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -781,7 +727,7 @@ export function Offerwall() {
                     const iframe = document.getElementById("offerwall-frame") as HTMLIFrameElement;
                     if (iframe) iframe.src = activeWallUrl;
                   }}
-                  className="p-1.5 text-slate-400 hover:text-white rounded-lg active:scale-95"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-white rounded-lg active:scale-95"
                   title="Reload"
                 >
                   <RotateCw className="w-4 h-4" />
@@ -789,7 +735,7 @@ export function Offerwall() {
                 <button
                   type="button"
                   onClick={() => openTgLink(activeWallUrl)}
-                  className="p-1.5 text-slate-400 hover:text-[#38bdf8] rounded-lg active:scale-95"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-[#38bdf8] rounded-lg active:scale-95"
                   title="Open in Browser"
                 >
                   <ExternalLink className="w-4 h-4" />
@@ -797,7 +743,7 @@ export function Offerwall() {
               </div>
             </div>
 
-            <div className="flex-1 relative bg-white">
+            <div className="flex-1 relative bg-[#030712]">
               {iframeLoading && (
                 <div className="absolute inset-0 bg-[#030712] z-10 flex flex-col items-center justify-center gap-3">
                   <PayvoraSpinner size="lg" />
