@@ -67,27 +67,84 @@ serve(async (req: Request) => {
       throw new AppError("Identity mismatch: Cannot request withdrawal on behalf of another user.", 403, "FORBIDDEN_IDENTITY_MISMATCH");
     }
 
-    // 2. Validate amount (minimum $1.00, maximum $5,000.00, up to 4 decimals to match ledger precision)
-    const cleanAmount = validatePositiveAmount(amount, 1.00, 5000.00, 4);
+    // Load runtime payout & anti-fraud controls from app_settings
+    const { data: cfgRows } = await supabaseAdmin
+      .from("app_settings")
+      .select("key, value")
+      .in("key", ["payout_config", "anti_fraud_config", "maintenance_mode"]);
+
+    const cfgMap = new Map<string, any>();
+    for (const row of cfgRows || []) {
+      cfgMap.set(row.key, row.value);
+    }
+
+    const maintCfg = cfgMap.get("maintenance_mode");
+    if (maintCfg && maintCfg.enabled === true) {
+      throw new AppError(
+        maintCfg.message || "Withdrawals are temporarily paused for scheduled maintenance.",
+        503,
+        "MAINTENANCE_MODE"
+      );
+    }
+
+    const payoutCfg = cfgMap.get("payout_config") || {};
+    if (payoutCfg.withdrawals_enabled === false) {
+      throw new AppError(
+        "Withdrawals are currently paused by administrators. Please check back soon.",
+        403,
+        "WITHDRAWALS_DISABLED"
+      );
+    }
+
+    const minWithdrawal = Math.max(0.01, Number(payoutCfg.min_withdrawal ?? 1.00) || 1.00);
+    const allowedMethodsRaw = Array.isArray(payoutCfg.supported_methods)
+      ? payoutCfg.supported_methods.map((m: unknown) => String(m).toLowerCase())
+      : ["usdt", "usdt_bep20", "trx"];
+    const validSystemMethods = new Set(["usdt", "usdt_bep20", "trx"]);
+    const allowedMethods = allowedMethodsRaw.filter((m: string) => validSystemMethods.has(m));
+
+    const fraudCfg = cfgMap.get("anti_fraud_config") || {};
+    const maxDailyWithdrawals = Math.min(50, Math.max(1, parseInt(String(fraudCfg.max_daily_withdrawals ?? 3), 10) || 3));
+
+    // 2. Validate amount (runtime min_withdrawal up to $5,000.00, 4 decimals)
+    const cleanAmount = validatePositiveAmount(amount, minWithdrawal, 5000.00, 4);
 
     // 3. Validate payment method and address format
-    if (!method || !["usdt", "usdt_bep20", "trx"].includes(method)) {
-      throw new AppError("Invalid payment method. Supported methods: USDT (TRC20), USDT (BEP20), TRX.", 400, "INVALID_METHOD");
+    if (!method || !allowedMethods.includes(String(method).toLowerCase())) {
+      throw new AppError("This payment method is currently unavailable.", 400, "INVALID_METHOD");
     }
     const cleanAddress = validatePayoutAddress(method, wallet_address);
 
-    // 4. Prevent Duplicate Requests: Check for existing pending withdrawal
-    const { data: existingPending, error: pendingErr } = await supabaseAdmin
-      .from("withdrawals")
-      .select("id, amount, requested_at")
-      .eq("user_id", authenticatedUserId)
-      .eq("status", "pending")
-      .maybeSingle();
+    // 4. Prevent Duplicate Requests: Check for existing pending withdrawal & daily cap
+    const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    const [{ data: existingPending, error: pendingErr }, { count: dailyCount, error: dailyErr }] = await Promise.all([
+      supabaseAdmin
+        .from("withdrawals")
+        .select("id, amount, requested_at")
+        .eq("user_id", authenticatedUserId)
+        .eq("status", "pending")
+        .maybeSingle(),
+      supabaseAdmin
+        .from("withdrawals")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", authenticatedUserId)
+        .neq("status", "rejected")
+        .gte("requested_at", since24hIso),
+    ]);
 
     if (pendingErr) throw pendingErr;
+    if (dailyErr) throw dailyErr;
 
     if (existingPending) {
       throw new AppError("You already have an active pending withdrawal in queue. Please wait for it to be processed.", 400, "DUPLICATE_PENDING_WITHDRAWAL");
+    }
+
+    if ((dailyCount || 0) >= maxDailyWithdrawals) {
+      throw new AppError(
+        `Daily limit of ${maxDailyWithdrawals} withdrawal request(s) per 24 hours reached. Please try again tomorrow.`,
+        429,
+        "DAILY_WITHDRAWAL_LIMIT"
+      );
     }
 
     // Validate optional client idempotency key

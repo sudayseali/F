@@ -242,12 +242,27 @@ serve(async (req: Request) => {
                 ? `@${tgUser.username}`
                 : tgUser.first_name || "A new friend";
 
+              let refPct = 10;
+              try {
+                const { data: refCfg } = await supabaseAdmin
+                  .from("app_settings")
+                  .select("value")
+                  .eq("key", "referral_config")
+                  .maybeSingle();
+                const pctNum = Number((refCfg?.value as any)?.commission_percent);
+                if (Number.isFinite(pctNum) && pctNum >= 0 && pctNum <= 50) {
+                  refPct = pctNum;
+                }
+              } catch {
+                // fallback 10%
+              }
+
               await sendUserAlert(supabaseAdmin, {
                 userId: referrer.id,
                 category: "referral",
                 eventKey: "referral_joined",
                 title: "New Referral Joined!",
-                message: `${inviteeLabel} joined Payvora using your link. You earn 10% lifetime commission on their tasks & offers.`,
+                message: `${inviteeLabel} joined Payvora using your link. You earn ${refPct}% lifetime commission on their tasks & offers.`,
                 actionUrl: "/referrals",
                 ctaLabel: "🤝 View Referrals",
                 metadata: { referred_user_id: userRow.id, referred_telegram_id: tgUser.id },
@@ -339,12 +354,50 @@ serve(async (req: Request) => {
       .setExpirationTime("4h")
       .sign(secret);
 
-    // 8. Return Verified Session and Profile
+    // 8. Load public runtime app_settings so User Mini App stays synced with Admin controls
+    const { data: runtimeRows } = await supabaseAdmin
+      .from("app_settings")
+      .select("key, value")
+      .in("key", ["payout_config", "referral_config", "daily_checkin_config", "maintenance_mode"]);
+
+    const rtMap = new Map<string, any>();
+    for (const row of runtimeRows || []) {
+      rtMap.set(row.key, row.value);
+    }
+
+    const rawPayout = rtMap.get("payout_config") || {};
+    const rawReferral = rtMap.get("referral_config") || {};
+    const rawCheckin = rtMap.get("daily_checkin_config") || {};
+    const rawMaint = rtMap.get("maintenance_mode") || {};
+
+    const runtimeConfig = {
+      minWithdrawalUsd: Math.max(0.01, Number(rawPayout.min_withdrawal ?? 1.00) || 1.00),
+      withdrawalsEnabled: rawPayout.withdrawals_enabled !== false,
+      supportedMethods: Array.isArray(rawPayout.supported_methods)
+        ? rawPayout.supported_methods.map((m: unknown) => String(m).toLowerCase())
+        : ["usdt", "usdt_bep20", "trx"],
+      referralBonusPercent: Number.isFinite(Number(rawReferral.commission_percent))
+        ? Number(rawReferral.commission_percent)
+        : 10,
+      referralActive: rawReferral.active !== false,
+      dailyCheckInUsd: Number.isFinite(Number(rawCheckin.reward_usd))
+        ? Number(rawCheckin.reward_usd)
+        : 0.01,
+      dailyCheckInPoints: Number.isFinite(Number(rawCheckin.points))
+        ? Number(rawCheckin.points)
+        : 10,
+      dailyCheckInEnabled: rawCheckin.enabled !== false,
+      maintenanceMode: rawMaint.enabled === true,
+      maintenanceMessage: typeof rawMaint.message === "string" ? rawMaint.message : null,
+    };
+
+    // 9. Return Verified Session and Profile
     return successResponse({
       access_token: jwt,
       user_uuid: userRow.id,
       country_code: resolvedCountryCode,
       vpn_detected: Boolean(vpnCheck.isVpn || vpnCheck.isProxy || vpnCheck.isTor || vpnCheck.isHosting),
+      config: runtimeConfig,
       user: {
         id: userRow.id,
         telegram_id: userRow.telegram_id,

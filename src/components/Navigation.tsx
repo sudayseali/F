@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
-import { CheckSquare, Layers, Wallet, User as UserIcon, Check, Home } from "lucide-react";
+import { CheckSquare, Layers, Wallet, User as UserIcon, Check, Home, Bell } from "lucide-react";
 import { useTelegram } from "../contexts/TelegramContext";
+import { useAlerts } from "../contexts/AlertsContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { formatUsd } from "../lib/utils";
@@ -16,6 +17,7 @@ const navItems = [
 export function Navigation() {
   const location = useLocation();
   const { user } = useTelegram();
+  const { unreadCount, openAlertsDrawer } = useAlerts();
   const displayName = user?.first_name 
     ? `${user.first_name} ${user.last_name || ""}`.trim() 
     : (user?.username ? `@${user.username}` : "Payvora Member");
@@ -36,8 +38,6 @@ export function Navigation() {
             <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-[#0284c7] via-[#0088cc] to-[#38bdf8] flex items-center justify-center text-white font-black text-base shadow-lg shadow-sky-500/30 group-active:scale-95 transition-transform">
               {initial}
             </div>
-            {/* Green Online Dot at bottom-right */}
-            <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#10b981] border-2 border-[#030712] shadow-sm" />
           </Link>
 
           {/* Name & Subtitle */}
@@ -57,13 +57,26 @@ export function Navigation() {
           </div>
         </div>
 
-        {/* Right: Golden 3D Coin Pill ($0.00) */}
+        {/* Right: Alerts Bell & Balance Pill */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openAlertsDrawer("inbox")}
+            aria-label={unreadCount > 0 ? `Open notifications inbox (${unreadCount} unread)` : "Open notifications inbox"}
+            className="relative min-h-[40px] min-w-[40px] rounded-full bg-[#0c162e] border border-white/10 hover:border-sky-400/50 flex items-center justify-center text-slate-200 transition active:scale-95 cursor-pointer"
+          >
+            <Bell className="w-4 h-4" />
+            {unreadCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-white text-[10px] font-extrabold tabular-nums flex items-center justify-center shadow">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
 
           <Link
             to="/wallet"
             onClick={handleTabClick}
-            className="flex items-center gap-1.5 bg-[#0c162e] border border-amber-500/40 pl-1.5 pr-3 py-1 rounded-full shadow-lg hover:border-amber-400 transition active:scale-95"
+            className="flex items-center gap-1.5 bg-[#0c162e] border border-amber-500/40 pl-1.5 pr-3 py-1 rounded-full shadow-lg hover:border-amber-400 transition active:scale-95 min-h-[40px]"
           >
             <img
               src={ASSETS_3D.starCoin}

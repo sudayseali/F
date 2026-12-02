@@ -16,7 +16,6 @@ export const APP_CONFIG = {
     botUsername: "PayvoraBot", // e.g. @PayvoraBot
     botUrl: "https://t.me/PayvoraBot",
     communityUrl: "https://t.me/PayvoraCommunity",
-    supportUrl: "https://t.me/PayvoraSupport",
   },
 
   // Daily Check-In Rewards

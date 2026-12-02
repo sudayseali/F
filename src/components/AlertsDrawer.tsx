@@ -1,5 +1,6 @@
 import React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useNavigate } from "react-router-dom";
 import {
   X,
   Users,
@@ -7,21 +8,59 @@ import {
   Gift,
   Send,
   ExternalLink,
-  Sparkles,
+  Bell,
+  CheckCheck,
+  ChevronRight,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   useAlerts,
+  type AlertCategory,
   type AlertPreferences,
+  type UserNotification,
 } from "../contexts/AlertsContext";
 import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
+import { formatUsd } from "../lib/utils";
+import { PayvoraLoadingState } from "./PayvoraSpinner";
+
+function formatAlertDate(iso: string): string {
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "";
+  const diffMin = Math.floor((Date.now() - ts) / 60000);
+  if (diffMin < 1) return "Just now";
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+function getCategoryStyle(category: AlertCategory) {
+  switch (category) {
+    case "referral":
+      return { icon: Users, box: "bg-purple-500/15 text-purple-300 border-purple-500/25", label: "Referral" };
+    case "task":
+      return { icon: CheckSquare, box: "bg-amber-500/15 text-amber-300 border-amber-500/25", label: "Task" };
+    case "offer":
+      return { icon: Gift, box: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25", label: "Offer" };
+    default:
+      return { icon: Bell, box: "bg-sky-500/15 text-sky-300 border-sky-500/25", label: "System" };
+  }
+}
 
 export function AlertsDrawer() {
+  const navigate = useNavigate();
   const {
+    notifications,
+    unreadCount,
     prefs,
+    loading,
     savingPrefs,
     isDrawerOpen,
+    drawerTab,
+    setDrawerTab,
     closeAlertsDrawer,
+    markAsRead,
     updatePrefs,
   } = useAlerts();
   const prefersReducedMotion = useReducedMotion();
@@ -43,7 +82,7 @@ export function AlertsDrawer() {
     {
       key: "referral",
       title: "Referral Alerts",
-      desc: "Bot chat alert when friends join or earn 10% commission",
+      desc: "Bot chat alert when friends join or earn commission",
       icon: Users,
       accent: "bg-purple-500/15 text-purple-300 border-purple-500/25",
     },
@@ -62,6 +101,17 @@ export function AlertsDrawer() {
       accent: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
     },
   ];
+
+  const handleNotificationClick = async (item: UserNotification) => {
+    tgHaptics.impact("light");
+    if (!item.is_read) {
+      await markAsRead(item.id);
+    }
+    if (item.action_url && item.action_url.startsWith("/")) {
+      closeAlertsDrawer();
+      navigate(item.action_url);
+    }
+  };
 
   return (
     <AnimatePresence>
@@ -85,106 +135,220 @@ export function AlertsDrawer() {
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
             role="dialog"
             aria-modal="true"
-            aria-label="Bot Chat Notifications Settings"
-            className="relative z-10 w-full max-w-md max-h-[84dvh] bg-[#060c1a] border-t sm:border border-white/[0.1] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
+            aria-label="Notifications Inbox & Preferences"
+            className="relative z-10 w-full max-w-md max-h-[85dvh] bg-[#060c1a] border-t sm:border border-white/[0.1] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
           >
             {/* Header */}
-            <div className="px-5 pt-4 pb-3 border-b border-white/[0.07] flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-[#38bdf8]">
-                  <Send className="w-4 h-4" />
+            <div className="px-5 pt-4 pb-3 border-b border-white/[0.07] space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-[#38bdf8]">
+                    <Bell className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2
+                      className="text-base font-extrabold text-white tracking-tight"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
+                      Notifications
+                    </h2>
+                    <p className="text-[11px] text-slate-400">
+                      {unreadCount > 0 ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}` : `Synced with @${APP_CONFIG.telegram.botUsername}`}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2
-                    className="text-base font-extrabold text-white tracking-tight"
-                    style={{ fontFamily: "var(--font-display)" }}
-                  >
-                    Bot Chat Notifications
-                  </h2>
-                  <p className="text-[11px] text-slate-400">
-                    Delivered directly inside @{APP_CONFIG.telegram.botUsername}
-                  </p>
-                </div>
+
+                <button
+                  type="button"
+                  onClick={closeAlertsDrawer}
+                  aria-label="Close notifications drawer"
+                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-slate-300 cursor-pointer transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <button
-                type="button"
-                onClick={closeAlertsDrawer}
-                aria-label="Close bot notification settings"
-                className="min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-slate-300 cursor-pointer transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              {/* Segmented Tabs: Inbox | Preferences */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0c162e] border border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    tgHaptics.selection();
+                    setDrawerTab("inbox");
+                  }}
+                  className={`min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    drawerTab === "inbox"
+                      ? "bg-[#0284c7] text-white shadow-sm"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>Inbox</span>
+                  {unreadCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold tabular-nums">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    tgHaptics.selection();
+                    setDrawerTab("prefs");
+                  }}
+                  className={`min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                    drawerTab === "prefs"
+                      ? "bg-[#0284c7] text-white shadow-sm"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>Preferences</span>
+                </button>
+              </div>
             </div>
 
-            {/* Settings Content */}
-            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-              <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-[#38bdf8] shrink-0 mt-0.5" />
-                <p className="text-xs text-slate-300 leading-relaxed">
-                  All Payvora notifications (tasks, offers, referrals, daily check-in, and withdrawals) are delivered directly in your <span className="font-semibold text-white">@{APP_CONFIG.telegram.botUsername}</span> Telegram chat.
-                </p>
-              </div>
-
-              {prefRows.map((row) => {
-                const Icon = row.icon;
-                const enabled = prefs[row.key];
-                return (
-                  <div
-                    key={row.key}
-                    className="card-glass-dark p-4 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${row.accent}`}
-                      >
-                        <Icon className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-white truncate">{row.title}</p>
-                        <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                          {row.desc}
-                        </p>
-                      </div>
-                    </div>
-
+            {/* Body */}
+            {drawerTab === "inbox" ? (
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5">
+                {unreadCount > 0 && (
+                  <div className="flex justify-end">
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={enabled}
-                      aria-label={row.title}
-                      disabled={savingPrefs}
-                      onClick={() => updatePrefs({ [row.key]: !enabled })}
-                      className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-                        enabled
-                          ? "bg-[#0284c7] border-sky-400/50"
-                          : "bg-slate-800 border-white/10"
-                      }`}
+                      onClick={() => {
+                        tgHaptics.selection();
+                        markAsRead();
+                      }}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-sky-300 cursor-pointer transition"
                     >
-                      <span
-                        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                          enabled ? "translate-x-6" : "translate-x-1"
-                        }`}
-                      />
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>Mark all read</span>
                     </button>
                   </div>
-                );
-              })}
+                )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  tgHaptics.impact("light");
-                  closeAlertsDrawer();
-                  openTgLink(APP_CONFIG.telegram.botUrl);
-                }}
-                className="w-full py-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-extrabold text-[#38bdf8] flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>Open @{APP_CONFIG.telegram.botUsername} Chat</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-            </div>
+                {loading && notifications.length === 0 ? (
+                  <PayvoraLoadingState message="Loading notifications..." size="md" className="py-10" />
+                ) : notifications.length === 0 ? (
+                  <div className="py-12 text-center space-y-2">
+                    <Bell className="w-8 h-8 text-slate-500 mx-auto" />
+                    <p className="text-xs font-bold text-white">No notifications yet</p>
+                    <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                      Task approvals, referral bonuses, withdrawal updates, and admin support replies will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  notifications.map((item) => {
+                    const meta = getCategoryStyle(item.category);
+                    const Icon = meta.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => void handleNotificationClick(item)}
+                        className={`w-full text-left p-3.5 rounded-2xl border transition flex items-start gap-3 cursor-pointer ${
+                          item.is_read
+                            ? "bg-[#0c162e]/70 border-white/5 hover:border-white/15"
+                            : "bg-sky-500/10 border-sky-400/30 hover:border-sky-400/50"
+                        }`}
+                      >
+                        <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${meta.box}`}>
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-white truncate">
+                              {item.title}
+                            </span>
+                            {typeof item.amount === "number" && item.amount > 0 && (
+                              <span className="text-[11px] font-extrabold text-emerald-400 tabular-nums shrink-0">
+                                +${formatUsd(item.amount)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-300 mt-0.5 leading-snug line-clamp-2">
+                            {item.message}
+                          </p>
+                          <div className="flex items-center justify-between mt-1.5 text-[10px] text-slate-400">
+                            <span>
+                              {meta.label} · {formatAlertDate(item.created_at)}
+                              {!item.is_read ? " · Unread" : ""}
+                            </span>
+                            {item.action_url && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+                <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-xs text-slate-300 leading-relaxed">
+                  Alerts are delivered inside this inbox and directly in your{" "}
+                  <span className="font-semibold text-white">@{APP_CONFIG.telegram.botUsername}</span> Telegram chat.
+                </div>
+
+                {prefRows.map((row) => {
+                  const Icon = row.icon;
+                  const enabled = prefs[row.key];
+                  return (
+                    <div
+                      key={row.key}
+                      className="card-glass-dark p-4 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${row.accent}`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{row.title}</p>
+                          <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                            {row.desc}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={enabled}
+                        aria-label={row.title}
+                        disabled={savingPrefs}
+                        onClick={() => updatePrefs({ [row.key]: !enabled })}
+                        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                          enabled
+                            ? "bg-[#0284c7] border-sky-400/50"
+                            : "bg-slate-800 border-white/10"
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                            enabled ? "translate-x-6" : "translate-x-1"
+                          }`}
+                        />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    tgHaptics.impact("light");
+                    closeAlertsDrawer();
+                    openTgLink(APP_CONFIG.telegram.botUrl);
+                  }}
+                  className="w-full min-h-[44px] py-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-extrabold text-[#38bdf8] flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Open @{APP_CONFIG.telegram.botUsername} Chat</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </motion.div>
         </div>
       )}

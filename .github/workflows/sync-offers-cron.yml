@@ -1,0 +1,41 @@
+name: Scheduled Offerwall Sync
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+jobs:
+  sync_offers:
+    name: Sync Enabled Offerwall Providers
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Supabase sync_offers Edge Function
+        run: |
+          PROJECT_ID="${{ secrets.SUPABASE_PROJECT_ID }}"
+          API_URL="${{ secrets.SUPABASE_URL }}"
+          SYNC_SECRET="${{ secrets.SYNC_CRON_SECRET }}"
+
+          if [ -z "$API_URL" ] && [ -n "$PROJECT_ID" ]; then
+            API_URL="https://${PROJECT_ID}.supabase.co"
+          fi
+
+          if [ -z "$API_URL" ] || [ -z "$SYNC_SECRET" ]; then
+            echo "Skipping scheduled sync: SUPABASE_URL/PROJECT_ID or SYNC_CRON_SECRET is not configured."
+            exit 0
+          fi
+
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "${API_URL%/}/functions/v1/sync_offers" \
+            -H "Content-Type: application/json" \
+            -H "x-sync-secret: ${SYNC_SECRET}" \
+            -d '{}')
+
+          HTTP_CODE=$(printf '%s' "$RESPONSE" | tail -n1)
+          BODY=$(printf '%s' "$RESPONSE" | sed '$d')
+          echo "HTTP $HTTP_CODE"
+          echo "$BODY"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "Offerwall sync failed with HTTP $HTTP_CODE"
+            exit 1
+          fi

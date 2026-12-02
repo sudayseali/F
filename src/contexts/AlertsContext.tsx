@@ -135,6 +135,9 @@ export function AlertsProvider({ children }: { children: React.ReactNode }) {
 
           setNotifications((prev) => {
             if (prev.some((n) => n.id === incoming.id)) return prev;
+            if (!incoming.is_read) {
+              setUnreadCount((c) => c + 1);
+            }
             return [incoming, ...prev].slice(0, 40);
           });
 

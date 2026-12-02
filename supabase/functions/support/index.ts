@@ -33,7 +33,7 @@ serve(async (req: Request) => {
   const cors = handleCors(req);
   if (cors) return cors;
 
-  if (req.method !== "POST") {
+  if (req.method !== "POST" && req.method !== "GET") {
     return errorResponse(new AppError("Method not allowed", 405, "METHOD_NOT_ALLOWED"), req);
   }
 
@@ -41,6 +41,38 @@ serve(async (req: Request) => {
     const user = await verifyUserRequest(req);
     const supabaseAdmin = getSupabaseAdmin();
     const clientIp = getClientIp(req);
+
+    const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+    const isListRequest = req.method === "GET" || body?.action === "list";
+
+    if (isListRequest) {
+      const { data: rows, error: listErr } = await supabaseAdmin
+        .from("support_messages")
+        .select("id, category, subject, message, status, admin_reply, replied_at, created_at, updated_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(30);
+
+      if (listErr) {
+        console.error("[SUPPORT_LIST_ERROR]", listErr);
+        throw new AppError("Unable to load support tickets right now.", 500, "SUPPORT_LIST_FAILED");
+      }
+
+      const tickets = (rows || []).map((row: any) => ({
+        id: row.id,
+        reference: `SUP-${String(row.id || "").slice(0, 8).toUpperCase()}`,
+        category: row.category,
+        subject: row.subject,
+        message: row.message,
+        status: row.status,
+        admin_reply: row.admin_reply || null,
+        replied_at: row.replied_at || null,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      }));
+
+      return successResponse({ tickets }, 200, req);
+    }
 
     // Distributed anti-spam rate limiting (IP + per-user window)
     const ipLimit = await checkDistributedRateLimit(supabaseAdmin, `support_ip_${clientIp}`, 15, 60);
@@ -57,7 +89,6 @@ serve(async (req: Request) => {
       );
     }
 
-    const body = await req.json().catch(() => ({}));
     const rawCategory = sanitizeString(body.category || "general", 24).toLowerCase();
     const category = ALLOWED_CATEGORIES.has(rawCategory) ? rawCategory : "general";
 

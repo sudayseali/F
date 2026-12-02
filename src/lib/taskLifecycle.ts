@@ -135,10 +135,9 @@ export interface SubmittedTaskLookupEntry {
 /**
  * Filters the "Available" task feed according to standard micro-task marketplace rules:
  *   1. Automatically remove any task with 0 remaining slots (`available <= 0`) or non-active status.
- *   2. Exclude tasks where the user already has a `pending` or `approved` submission.
- *   3. Surface `rejected` tasks back into Available so the user can fix & resubmit them
- *      as long as `attempt_count < 3`, the task is `active`, and slots remain (`available > 0`).
- *   4. Apply category tab & search query filters.
+ *   2. Exclude tasks where the user already has a submission (`pending`, `approved`, or `rejected` —
+ *      declined tasks stay consolidated in the Declined tab so cards never duplicate across tabs).
+ *   3. Apply category tab & search query filters.
  */
 export function filterAvailableTasks(
   jobs: TaskItem[],
@@ -154,13 +153,7 @@ export function filterAvailableTasks(
     if (remainingSlots <= 0) return false;
 
     if (submittedTasks instanceof Map) {
-      const existing = submittedTasks.get(job.id);
-      if (existing) {
-        if (existing.submission_status !== "rejected") return false;
-        if (!canResubmitDeclinedTask("rejected", job.status || "active", remainingSlots, existing.attempt_count)) {
-          return false;
-        }
-      }
+      if (submittedTasks.has(job.id)) return false;
     } else if (submittedTasks.has(job.id)) {
       return false;
     }

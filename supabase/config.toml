@@ -50,3 +50,6 @@ verify_jwt = false
 
 [functions.sync_offers]
 verify_jwt = false
+
+[functions.support]
+verify_jwt = false

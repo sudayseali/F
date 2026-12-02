@@ -7,7 +7,13 @@ import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState } from "../components";
-import { filterAvailableTasks, isCountryEligibleForTask, TASK_CATEGORY_TABS } from "../lib/taskLifecycle";
+import {
+  canResubmitDeclinedTask,
+  filterAvailableTasks,
+  isCountryEligibleForTask,
+  MAX_TASK_RESUBMISSION_ATTEMPTS,
+  TASK_CATEGORY_TABS,
+} from "../lib/taskLifecycle";
 import { formatUsd } from "../lib/utils";
 import type { TaskItem, UserTaskSubmissionItem } from "../types";
 
@@ -223,6 +229,26 @@ export function Tasks() {
   const totalAvailableCount = useMemo(
     () => filterAvailableTasks(jobs, submissionByTaskId, "All", "").length,
     [jobs, submissionByTaskId]
+  );
+
+  const jobsById = useMemo(() => {
+    const map = new Map<string, TaskItem>();
+    for (const job of jobs) map.set(job.id, job);
+    return map;
+  }, [jobs]);
+
+  const resubmittableRejected = useMemo(
+    () =>
+      rejectedSubmissions.filter((sub) => {
+        const job = jobsById.get(sub.task_id);
+        return canResubmitDeclinedTask(
+          sub.submission_status,
+          sub.task_status,
+          job ? job.available : 1,
+          sub.attempt_count
+        );
+      }),
+    [rejectedSubmissions, jobsById]
   );
 
   const filteredJobs = useMemo(
@@ -448,6 +474,28 @@ export function Tasks() {
         )}
       </div>
 
+      {/* Resubmittable Declined Tasks Alert inside Available view */}
+      {viewMode === "available" && resubmittableRejected.length > 0 && (
+        <button
+          type="button"
+          onClick={() => selectViewMode("rejected", true)}
+          className="w-full min-h-[48px] rounded-2xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-rose-500/15 transition active:scale-98"
+        >
+          <div className="flex items-center gap-2.5 min-w-0 pr-2">
+            <RotateCcw className="w-4 h-4 text-rose-400 shrink-0" />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-rose-200">
+                {resubmittableRejected.length} Declined {resubmittableRejected.length === 1 ? "Task" : "Tasks"} Ready to Resubmit
+              </div>
+              <div className="text-[10px] text-rose-300/80 truncate">
+                Tap here to review feedback and upload updated proof
+              </div>
+            </div>
+          </div>
+          <ChevronRight className="w-4 h-4 text-rose-300 shrink-0" />
+        </button>
+      )}
+
       {/* Task List / Submission History Content */}
       <div className="space-y-2.5">
         {loading ? (
@@ -464,7 +512,7 @@ export function Tasks() {
                       setActiveTab("All");
                       setSearchQuery("");
                     }}
-                    className="px-3.5 py-1.5 rounded-xl bg-sky-500/20 text-[#38bdf8] border border-sky-500/30 text-xs font-bold"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-sky-500/20 text-[#38bdf8] border border-sky-500/30 text-xs font-bold"
                   >
                     Reset Filters
                   </button>
@@ -476,15 +524,26 @@ export function Tasks() {
                   <p className="text-[11px] text-slate-400">
                     All currently available tasks have already been submitted. Track your progress in Pending or Completed.
                   </p>
-                  {taskStats.pending > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => selectViewMode("pending")}
-                      className="px-3.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold"
-                    >
-                      View {taskStats.pending} Pending {taskStats.pending === 1 ? "Task" : "Tasks"}
-                    </button>
-                  )}
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {taskStats.pending > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => selectViewMode("pending")}
+                        className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold"
+                      >
+                        View {taskStats.pending} Pending
+                      </button>
+                    )}
+                    {resubmittableRejected.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => selectViewMode("rejected")}
+                        className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold"
+                      >
+                        Resubmit {resubmittableRejected.length} Declined
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
                 <p className="text-xs text-slate-400">No active tasks available right now. Check back soon!</p>
@@ -682,36 +741,56 @@ export function Tasks() {
             )}
           </>
         ) : (
-          rejectedSubmissions.map((sub) => (
-            <motion.div
-              key={sub.submission_id}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => {
-                tgHaptics.impact("light");
-                navigate(`/tasks/${sub.task_id}`);
-              }}
-              className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-rose-500/20 hover:border-rose-400/40 transition-all"
-            >
-              <div className="flex-1 min-w-0 pr-3">
-                <div className="flex items-center gap-1.5 mb-1">
-                  <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                    {sub.task_category}
-                  </span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                    Declined
-                  </span>
+          rejectedSubmissions.map((sub) => {
+            const job = jobsById.get(sub.task_id);
+            const attemptCount = Number(sub.attempt_count || 1);
+            const canResubmit = canResubmitDeclinedTask(
+              sub.submission_status,
+              sub.task_status,
+              job ? job.available : 1,
+              attemptCount
+            );
+            const maxReached = attemptCount >= MAX_TASK_RESUBMISSION_ATTEMPTS;
+
+            return (
+              <motion.div
+                key={sub.submission_id}
+                whileTap={{ scale: 0.98 }}
+                onClick={() => {
+                  tgHaptics.impact("light");
+                  navigate(`/tasks/${sub.task_id}`);
+                }}
+                className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-rose-500/20 hover:border-rose-400/40 transition-all"
+              >
+                <div className="flex-1 min-w-0 pr-3">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                      {sub.task_category}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                      Declined
+                    </span>
+                  </div>
+                  <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
+                  <div className="text-[10px] text-rose-300/90 mt-1 truncate">
+                    {sub.admin_comment || `Reviewed ${new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString()}`}
+                  </div>
+                  <div
+                    className={`text-[10px] font-semibold mt-1 ${
+                      canResubmit ? "text-sky-300" : "text-slate-400"
+                    }`}
+                  >
+                    {canResubmit
+                      ? "Tap to fix & resubmit proof"
+                      : maxReached
+                      ? `Maximum resubmission limit (${MAX_TASK_RESUBMISSION_ATTEMPTS}) reached`
+                      : "Task is no longer accepting submissions"}
+                  </div>
                 </div>
-                <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
-                <div className="text-[10px] text-rose-300/90 mt-1 truncate">
-                  {sub.admin_comment || `Reviewed ${new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString()}`}
-                </div>
-                <div className="text-[10px] text-sky-300 font-semibold mt-1">
-                  Tap to fix &amp; resubmit proof
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
-            </motion.div>
-          ))
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+              </motion.div>
+            );
+          })
         )}
       </div>
     </div>

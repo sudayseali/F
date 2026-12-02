@@ -1,4 +1,4 @@
-import { Copy, Users, Gift, Share2, CheckCircle2, ChevronLeft, ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { Copy, Share2, CheckCircle2, ArrowLeft } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { supabase } from "../lib/supabase";
@@ -9,13 +9,16 @@ import { PayvoraLoadingState } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatUsd } from "../lib/utils";
 
+const REFERRALS_PAGE_SIZE = 15;
+
 export function Referrals() {
   const navigate = useNavigate();
-  const { user } = useTelegram();
+  const { user, runtimeConfig } = useTelegram();
   const [copied, setCopied] = useState(false);
   const [referrals, setReferrals] = useState<any[]>([]);
   const [totalEarned, setTotalEarned] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [visibleCount, setVisibleCount] = useState(REFERRALS_PAGE_SIZE);
 
   const refCode = user?.id ? `ref_${user.id}` : "ref_user";
   const refLink = `${APP_CONFIG.telegram.botUrl}?start=${refCode}`;
@@ -71,21 +74,25 @@ export function Referrals() {
     openTgLink(shareUrl);
   };
 
+  const visibleReferrals = referrals.slice(0, visibleCount);
+  const hasMoreReferrals = referrals.length > visibleCount;
+
   return (
     <div className="space-y-4 pb-6">
       {/* Top Back Nav */}
       <button
+        type="button"
         onClick={() => {
           tgHaptics.impact("light");
           navigate(-1);
         }}
-        className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+        className="min-h-[44px] flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
       >
         <ArrowLeft className="w-4 h-4" />
         <span>Back</span>
       </button>
 
-      {/* Hero Invite Card matching Screen 6 */}
+      {/* Hero Invite Card */}
       <div className="relative rounded-3xl bg-gradient-to-r from-[#4c1d95] via-[#3b0764] to-[#1e1b4b] border border-purple-500/40 p-5 text-center shadow-2xl overflow-hidden">
         <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/20 rounded-full blur-2xl pointer-events-none" />
 
@@ -103,22 +110,34 @@ export function Referrals() {
           Invite Friends & Earn
         </h2>
         <p className="text-xs text-purple-200/90 max-w-xs mx-auto mb-4 leading-relaxed">
-          Receive a <span className="text-white font-extrabold">10% bonus</span> on every offer and task your invited friends complete.
+          {runtimeConfig.referralActive ? (
+            <>
+              Receive a{" "}
+              <span className="text-white font-extrabold tabular-nums">
+                {runtimeConfig.referralBonusPercent}% bonus
+              </span>{" "}
+              on every offer and task your invited friends complete.
+            </>
+          ) : (
+            "Referral commission bonuses are temporarily paused by administrators."
+          )}
         </p>
 
         {/* Share buttons */}
         <div className="flex gap-2">
           <button
+            type="button"
             onClick={shareToTelegram}
-            className="flex-1 py-3 px-4 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98 flex items-center justify-center gap-2"
+            className="flex-1 min-h-[44px] py-3 px-4 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98 flex items-center justify-center gap-2"
           >
             <Share2 className="w-4 h-4" />
             <span>Invite Friends</span>
           </button>
 
           <button
+            type="button"
             onClick={copyToClipboard}
-            className="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/15 transition active:scale-98 flex items-center justify-center gap-1.5"
+            className="min-h-[44px] py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/15 transition active:scale-98 flex items-center justify-center gap-1.5"
           >
             {copied ? (
               <>
@@ -135,7 +154,7 @@ export function Referrals() {
         </div>
       </div>
 
-      {/* Referral Stats matching Screen 6 */}
+      {/* Referral Stats */}
       <div className="grid grid-cols-2 gap-2.5">
         <div className="card-glass-dark p-3.5 rounded-2xl">
           <div className="text-[11px] text-slate-400 font-medium mb-0.5">Friends Invited</div>
@@ -150,7 +169,7 @@ export function Referrals() {
         </div>
       </div>
 
-      {/* Friends List matching Screen 6 */}
+      {/* Friends List */}
       <div className="card-glass-dark p-4 space-y-3 rounded-2xl">
         <h3 className="text-xs font-bold text-white tracking-tight">
           My Referrals ({referrals.length})
@@ -171,7 +190,7 @@ export function Referrals() {
           </div>
         ) : (
           <div className="space-y-2">
-            {referrals.map((ref) => (
+            {visibleReferrals.map((ref) => (
               <div
                 key={ref.id}
                 className="p-3 rounded-xl bg-[#0c162e] border border-white/5 flex items-center justify-between"
@@ -189,11 +208,24 @@ export function Referrals() {
                     </div>
                   </div>
                 </div>
-                <div className="badge-green-pill text-xs font-bold px-2 py-0.5 rounded-full">
+                <div className="badge-green-pill text-xs font-bold px-2 py-0.5 rounded-md tabular-nums">
                   +${formatUsd(ref.total_commission_earned || 0)}
                 </div>
               </div>
             ))}
+
+            {hasMoreReferrals && (
+              <button
+                type="button"
+                onClick={() => {
+                  tgHaptics.selection();
+                  setVisibleCount((prev) => prev + REFERRALS_PAGE_SIZE);
+                }}
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-[#38bdf8] transition"
+              >
+                Show More ({referrals.length - visibleCount} remaining)
+              </button>
+            )}
           </div>
         )}
       </div>

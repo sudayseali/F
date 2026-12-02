@@ -40,6 +40,56 @@ function extractProofObjectPath(rawProof: unknown): string | null {
   return null;
 }
 
+function parseAllowedCountries(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    const cleaned = raw
+      .map((item) => String(item || "").trim())
+      .filter(Boolean);
+    if (cleaned.length === 0 || cleaned.some((c) => /^international$/i.test(c))) {
+      return ["International"];
+    }
+    const isoList = Array.from(
+      new Set(
+        cleaned
+          .map((c) => c.toUpperCase())
+          .filter((c) => /^[A-Z]{2}$/.test(c))
+      )
+    );
+    return isoList.length > 0 ? isoList : ["International"];
+  }
+
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed || /^international$/i.test(trimmed)) {
+      return ["International"];
+    }
+    const tokens = trimmed
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tokens.some((t) => /^international$/i.test(t))) {
+      return ["International"];
+    }
+    const isoList = Array.from(
+      new Set(
+        tokens
+          .map((t) => t.toUpperCase())
+          .filter((t) => /^[A-Z]{2}$/.test(t))
+      )
+    );
+    if (tokens.length > 0 && isoList.length !== tokens.length) {
+      throw new AppError(
+        "allowedCountries must be 'International' or 2-letter ISO codes (e.g. US, GB, CA).",
+        400,
+        "INVALID_ALLOWED_COUNTRIES"
+      );
+    }
+    return isoList.length > 0 ? isoList : ["International"];
+  }
+
+  return ["International"];
+}
+
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -79,17 +129,67 @@ serve(async (req: Request) => {
     // ========================================================================
     if (action === "get_admin_data" || action === "get_dashboard_stats") {
       const admin = await verifyAdminRequest(req, "view_dashboard");
+      const fourteenDaysAgoIso = new Date(Date.now() - 13 * 86400 * 1000).toISOString();
 
-      const [{ data: aggData, error: aggErr }, { data: recentTransactions }] = await Promise.all([
+      const [
+        { data: aggData, error: aggErr },
+        { data: recentTransactions },
+        { count: openSupportMessages },
+        { count: openDisputes },
+        { data: periodTxRows },
+      ] = await Promise.all([
         supabaseAdmin.rpc("get_admin_dashboard_aggregates"),
         supabaseAdmin
           .from("transactions")
           .select("*, user:users(telegram_id, username, first_name)")
           .order("created_at", { ascending: false })
-          .limit(10)
+          .limit(10),
+        supabaseAdmin
+          .from("support_messages")
+          .select("id", { count: "exact", head: true })
+          .in("status", ["open", "in_progress"]),
+        supabaseAdmin
+          .from("offer_disputes")
+          .select("id", { count: "exact", head: true })
+          .in("status", ["open", "investigating"]),
+        supabaseAdmin
+          .from("transactions")
+          .select("amount, type, status, created_at")
+          .gte("created_at", fourteenDaysAgoIso)
+          .order("created_at", { ascending: true })
+          .limit(2000),
       ]);
 
       if (aggErr) throw aggErr;
+
+      // Build complete 14-day UTC series for dashboard chart
+      const dayBuckets = new Map<string, { date: string; credits: number; payouts: number; volume: number; count: number }>();
+      for (let i = 13; i >= 0; i--) {
+        const d = new Date(Date.now() - i * 86400 * 1000);
+        const key = d.toISOString().slice(0, 10);
+        dayBuckets.set(key, { date: key, credits: 0, payouts: 0, volume: 0, count: 0 });
+      }
+      for (const tx of periodTxRows || []) {
+        const dayKey = String(tx.created_at || "").slice(0, 10);
+        const bucket = dayBuckets.get(dayKey);
+        if (!bucket) continue;
+        const amt = Number(tx.amount || 0);
+        if (!Number.isFinite(amt)) continue;
+        bucket.count += 1;
+        bucket.volume += Math.abs(amt);
+        if (amt > 0 && tx.type !== "withdrawal_refund") {
+          bucket.credits += amt;
+        } else if (tx.type === "withdrawal_request" || tx.type === "withdrawal") {
+          bucket.payouts += Math.abs(amt);
+        }
+      }
+      const dailySeries = Array.from(dayBuckets.values()).map((b) => ({
+        date: b.date,
+        credits: Math.round(b.credits * 10000) / 10000,
+        payouts: Math.round(b.payouts * 10000) / 10000,
+        volume: Math.round(b.volume * 10000) / 10000,
+        count: b.count,
+      }));
 
       return successResponse({
         admin: { email: admin.email, role: admin.role, fullName: admin.fullName },
@@ -98,11 +198,14 @@ serve(async (req: Request) => {
           activeTasks: Number(aggData?.activeTasks || 0),
           pendingWithdrawals: Number(aggData?.pendingWithdrawals || 0),
           pendingSubmissions: Number(aggData?.pendingSubmissions || 0),
+          openSupportMessages: Number(openSupportMessages || 0),
+          openDisputes: Number(openDisputes || 0),
           totalTreasuryBalance: Number(aggData?.totalTreasuryBalance || 0),
           totalPlatformEarned: Number(aggData?.totalPlatformEarned || 0),
           totalPaidOut: Number(aggData?.totalPaidOut || 0),
         },
-        recentTransactions: recentTransactions || []
+        recentTransactions: recentTransactions || [],
+        dailySeries,
       }, 200, req);
     }
 
@@ -115,9 +218,13 @@ serve(async (req: Request) => {
       const limit = Math.min(100, Math.max(1, parseInt(body.limit || url.searchParams.get("limit") || "20")));
       const rawSearch = body.search || url.searchParams.get("search");
       const cleanSearch = sanitizePostgrestSearch(rawSearch);
+      const statusFilter = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
       const offset = (page - 1) * limit;
 
       let query = supabaseAdmin.from("users").select("*", { count: "exact" });
+      if (statusFilter === "active" || statusFilter === "suspended") {
+        query = query.eq("status", statusFilter);
+      }
       if (cleanSearch) {
         const filters = [`username.ilike.%${cleanSearch}%`, `first_name.ilike.%${cleanSearch}%`];
         if (/^\d+$/.test(cleanSearch)) {
@@ -132,6 +239,114 @@ serve(async (req: Request) => {
 
       if (error) throw error;
       return successResponse({ users, total: count, page, limit }, 200, req);
+    }
+
+    if (action === "get_user_details") {
+      await verifyAdminRequest(req, "manage_users");
+      const userId = body.userId || url.searchParams.get("userId");
+      if (!userId || !isValidUuid(userId)) {
+        throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
+      }
+
+      const [
+        { data: userRow, error: userErr },
+        { data: transactions },
+        { data: withdrawals },
+        { data: submissions },
+        { data: offerCompletions },
+        { data: referrals, count: referralsCount },
+      ] = await Promise.all([
+        supabaseAdmin.from("users").select("*").eq("id", userId).maybeSingle(),
+        supabaseAdmin
+          .from("transactions")
+          .select("*")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(30),
+        supabaseAdmin
+          .from("withdrawals")
+          .select("*")
+          .eq("user_id", userId)
+          .order("requested_at", { ascending: false })
+          .limit(20),
+        supabaseAdmin
+          .from("submissions")
+          .select("id, task_id, status, admin_comment, submitted_at, reviewed_at, attempt_count, task:tasks(title, reward)")
+          .eq("user_id", userId)
+          .order("submitted_at", { ascending: false })
+          .limit(20),
+        supabaseAdmin
+          .from("offer_completions")
+          .select("id, provider_key, offer_id, user_reward, status, created_at, offer:offers(title)")
+          .eq("user_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabaseAdmin
+          .from("referrals")
+          .select("id, referred_user_id, total_commission_earned, created_at, referred:users!referrals_referred_user_id_fkey(id, telegram_id, username, first_name)", { count: "exact" })
+          .eq("referrer_id", userId)
+          .order("created_at", { ascending: false })
+          .limit(25),
+      ]);
+
+      if (userErr) throw userErr;
+      if (!userRow) throw new AppError("User not found.", 404, "USER_NOT_FOUND");
+
+      return successResponse({
+        user: userRow,
+        transactions: transactions || [],
+        withdrawals: withdrawals || [],
+        submissions: submissions || [],
+        offerCompletions: offerCompletions || [],
+        referrals: referrals || [],
+        referralsCount: referralsCount || 0,
+      }, 200, req);
+    }
+
+    if (action === "get_transactions") {
+      await verifyAdminRequest(req, "view_transactions");
+      const page = Math.max(1, parseInt(body.page || url.searchParams.get("page") || "1"));
+      const limit = Math.min(100, Math.max(1, parseInt(body.limit || url.searchParams.get("limit") || "30")));
+      const offset = (page - 1) * limit;
+      const typeFilter = sanitizeString(body.type || url.searchParams.get("type") || "all", 32).toLowerCase();
+      const statusFilter = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
+      const userIdFilter = body.userId || url.searchParams.get("userId");
+      const cleanSearch = sanitizePostgrestSearch(body.search || url.searchParams.get("search") || "");
+
+      let query = supabaseAdmin
+        .from("transactions")
+        .select("*, user:users(id, telegram_id, username, first_name)", { count: "exact" });
+
+      if (typeFilter !== "all") query = query.eq("type", typeFilter);
+      if (statusFilter !== "all") query = query.eq("status", statusFilter);
+      if (userIdFilter && isValidUuid(String(userIdFilter))) query = query.eq("user_id", userIdFilter);
+
+      if (cleanSearch) {
+        const txFilters = [`description.ilike.%${cleanSearch}%`, `reference_id.ilike.%${cleanSearch}%`];
+        const userFilters = [`username.ilike.%${cleanSearch}%`, `first_name.ilike.%${cleanSearch}%`];
+        if (/^\d+$/.test(cleanSearch)) userFilters.push(`telegram_id.eq.${cleanSearch}`);
+
+        const { data: matchedUsers } = await supabaseAdmin
+          .from("users")
+          .select("id")
+          .or(userFilters.join(","))
+          .limit(40);
+        const ids = (matchedUsers || []).map((u: { id: string }) => u.id).filter(isValidUuid);
+        if (ids.length > 0) txFilters.push(`user_id.in.(${ids.join(",")})`);
+        query = query.or(txFilters.join(","));
+      }
+
+      const { data: transactions, count, error } = await query
+        .order("created_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (error) throw error;
+      return successResponse({
+        transactions: transactions || [],
+        total: count || 0,
+        page,
+        limit,
+      }, 200, req);
     }
 
     if (action === "update_user_status") {
@@ -334,6 +549,8 @@ serve(async (req: Request) => {
         targetUrl,
         jobLength,
         proofInstructions,
+        allowedCountries,
+        allowed_countries,
         verificationType,
         verification_type,
         verificationChatId,
@@ -343,6 +560,7 @@ serve(async (req: Request) => {
       if (!title || !description) throw new AppError("Task title and description are required.", 400, "MISSING_FIELDS");
       const cleanReward = validatePositiveAmount(reward, 0.001, 100.0, 3);
       const safeTargetUrl = validateOptionalHttpUrl(targetUrl);
+      const parsedCountries = parseAllowedCountries(allowedCountries ?? allowed_countries);
 
       const rawVerType = String(verificationType || verification_type || "manual_screenshot").trim();
       if (!["manual_screenshot", "auto_telegram_join"].includes(rawVerType)) {
@@ -373,6 +591,7 @@ serve(async (req: Request) => {
           target_url: safeTargetUrl,
           job_length: Math.max(1, parseInt(jobLength) || (rawVerType === "auto_telegram_join" ? 1 : 5)),
           proof_instructions: sanitizeString(proofInstructions || "", 500),
+          allowed_countries: parsedCountries,
           verification_type: rawVerType,
           verification_chat_id: normalizedChatId,
           status: "active"
@@ -388,7 +607,7 @@ serve(async (req: Request) => {
         action: "task_created",
         targetType: "task",
         targetId: newTask.id,
-        details: { title, reward: cleanReward, verificationType: rawVerType, chatId: normalizedChatId },
+        details: { title, reward: cleanReward, allowedCountries: parsedCountries, verificationType: rawVerType, chatId: normalizedChatId },
         ipAddress: clientIp,
       });
 
@@ -400,6 +619,115 @@ serve(async (req: Request) => {
       });
 
       return successResponse({ task: newTask, alertedUsers: broadcastResult.notified }, 200, req);
+    }
+
+    if (action === "update_task" || action === "edit_task") {
+      const admin = await verifyAdminRequest(req, "manage_tasks");
+      const taskId = body.taskId ?? body.task_id ?? body.id;
+      if (!taskId || !isValidUuid(taskId)) {
+        throw new AppError("Valid taskId required.", 400, "INVALID_TASK_ID");
+      }
+
+      const { data: existingTask, error: fetchErr } = await supabaseAdmin
+        .from("tasks")
+        .select("*")
+        .eq("id", taskId)
+        .maybeSingle();
+
+      if (fetchErr) throw fetchErr;
+      if (!existingTask) throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
+
+      const updates: Record<string, unknown> = {};
+      if (body.title !== undefined) {
+        const cleanTitle = sanitizeString(body.title, 120);
+        if (!cleanTitle) throw new AppError("Task title cannot be empty.", 400, "INVALID_TITLE");
+        updates.title = cleanTitle;
+      }
+      if (body.description !== undefined) {
+        const cleanDesc = sanitizeString(body.description, 1000);
+        if (!cleanDesc) throw new AppError("Task description cannot be empty.", 400, "INVALID_DESCRIPTION");
+        updates.description = cleanDesc;
+      }
+      if (body.category !== undefined) {
+        updates.category = sanitizeString(body.category || "Other", 40);
+      }
+      if (body.reward !== undefined) {
+        updates.reward = validatePositiveAmount(body.reward, 0.001, 100.0, 3);
+      }
+      if (body.maxCompletions !== undefined || body.max_completions !== undefined) {
+        const maxVal = parseInt(String(body.maxCompletions ?? body.max_completions), 10);
+        if (!Number.isFinite(maxVal) || maxVal < 1) {
+          throw new AppError("maxCompletions must be at least 1.", 400, "INVALID_MAX_COMPLETIONS");
+        }
+        updates.max_completions = maxVal;
+      }
+      if (body.targetUrl !== undefined || body.target_url !== undefined) {
+        updates.target_url = validateOptionalHttpUrl(body.targetUrl ?? body.target_url);
+      }
+      if (body.jobLength !== undefined || body.job_length !== undefined) {
+        updates.job_length = Math.max(1, parseInt(String(body.jobLength ?? body.job_length), 10) || 5);
+      }
+      if (body.proofInstructions !== undefined || body.proof_instructions !== undefined) {
+        updates.proof_instructions = sanitizeString(body.proofInstructions ?? body.proof_instructions ?? "", 500);
+      }
+      if (body.allowedCountries !== undefined || body.allowed_countries !== undefined) {
+        updates.allowed_countries = parseAllowedCountries(body.allowedCountries ?? body.allowed_countries);
+      }
+      if (body.status !== undefined) {
+        if (!["active", "paused", "completed", "archived"].includes(body.status)) {
+          throw new AppError("Invalid task status.", 400, "INVALID_STATUS");
+        }
+        updates.status = body.status;
+      }
+
+      const nextVerType = String(
+        body.verificationType ?? body.verification_type ?? existingTask.verification_type ?? "manual_screenshot"
+      ).trim();
+      if (!["manual_screenshot", "auto_telegram_join"].includes(nextVerType)) {
+        throw new AppError("Invalid verificationType.", 400, "INVALID_VERIFICATION_TYPE");
+      }
+      updates.verification_type = nextVerType;
+
+      if (nextVerType === "auto_telegram_join") {
+        const rawChat =
+          body.verificationChatId ??
+          body.verification_chat_id ??
+          existingTask.verification_chat_id ??
+          updates.target_url ??
+          existingTask.target_url;
+        const normalizedChatId = normalizeTelegramChatId(String(rawChat || ""));
+        if (!normalizedChatId) {
+          throw new AppError(
+            "Auto Telegram Join tasks require a valid @channel username, public t.me link, or -100... chat ID.",
+            400,
+            "INVALID_CHAT_ID"
+          );
+        }
+        updates.verification_chat_id = normalizedChatId;
+      } else if (body.verificationType !== undefined || body.verification_type !== undefined) {
+        updates.verification_chat_id = null;
+      }
+
+      const { data: updatedTask, error: updErr } = await supabaseAdmin
+        .from("tasks")
+        .update(updates)
+        .eq("id", taskId)
+        .select()
+        .single();
+
+      if (updErr) throw updErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "task_updated",
+        targetType: "task",
+        targetId: taskId,
+        details: updates,
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ task: updatedTask, message: "Task updated successfully." }, 200, req);
     }
 
     if (action === "update_task_status") {
@@ -625,12 +953,24 @@ serve(async (req: Request) => {
 
     if (action === "update_setting") {
       const admin = await verifyAdminRequest(req, "manage_settings");
-      const { key, value } = body;
-      if (!key || typeof value !== "object" || value === null) throw new AppError("Key and JSON object value required.", 400, "INVALID_SETTINGS");
+      const { key, value, description } = body;
+      const cleanKey = sanitizeString(key || "", 64);
+      if (!cleanKey || value === undefined) {
+        throw new AppError("Setting key and value are required.", 400, "INVALID_SETTINGS");
+      }
+
+      const payload: Record<string, unknown> = {
+        key: cleanKey,
+        value,
+        updated_at: new Date().toISOString(),
+      };
+      if (typeof description === "string" && description.trim()) {
+        payload.description = sanitizeString(description, 250);
+      }
 
       const { error } = await supabaseAdmin
         .from("app_settings")
-        .upsert({ key: sanitizeString(key, 64), value, updated_at: new Date().toISOString() });
+        .upsert(payload, { onConflict: "key" });
 
       if (error) throw error;
 
@@ -639,12 +979,12 @@ serve(async (req: Request) => {
         actorType: "admin",
         action: "app_setting_updated",
         targetType: "setting",
-        targetId: key,
+        targetId: cleanKey,
         details: { value },
         ipAddress: clientIp,
       });
 
-      return successResponse({ message: `Setting '${key}' updated successfully.` }, 200, req);
+      return successResponse({ message: `Setting '${cleanKey}' updated successfully.` }, 200, req);
     }
 
     if (action === "get_audit_logs") {
@@ -652,15 +992,57 @@ serve(async (req: Request) => {
       const page = Math.max(1, parseInt(body.page || url.searchParams.get("page") || "1"));
       const limit = Math.min(100, Math.max(1, parseInt(body.limit || url.searchParams.get("limit") || "50")));
       const offset = (page - 1) * limit;
+      const actionFilter = sanitizeString(body.filterAction || body.logAction || url.searchParams.get("filterAction") || "", 64);
+      const actorIdFilter = body.actorId || url.searchParams.get("actorId");
+      const dateFrom = body.dateFrom || url.searchParams.get("dateFrom");
+      const dateTo = body.dateTo || url.searchParams.get("dateTo");
+      const cleanSearch = sanitizePostgrestSearch(body.search || url.searchParams.get("search") || "");
 
-      const { data: logs, count, error } = await supabaseAdmin
+      let query = supabaseAdmin
         .from("audit_logs")
-        .select("*", { count: "exact" })
-        .order("created_at", { ascending: false })
-        .range(offset, offset + limit - 1);
+        .select("*", { count: "exact" });
+
+      if (actionFilter && actionFilter !== "all") {
+        query = query.ilike("action", `%${sanitizePostgrestSearch(actionFilter)}%`);
+      }
+      if (actorIdFilter && isValidUuid(String(actorIdFilter))) {
+        query = query.eq("actor_id", actorIdFilter);
+      }
+      if (dateFrom && typeof dateFrom === "string") {
+        query = query.gte("created_at", dateFrom);
+      }
+      if (dateTo && typeof dateTo === "string") {
+        query = query.lte("created_at", dateTo);
+      }
+      if (cleanSearch) {
+        query = query.or(`action.ilike.%${cleanSearch}%,target_type.ilike.%${cleanSearch}%,target_id.ilike.%${cleanSearch}%`);
+      }
+
+      const [{ data: logs, count, error }, { data: adminRows }] = await Promise.all([
+        query.order("created_at", { ascending: false }).range(offset, offset + limit - 1),
+        supabaseAdmin.from("admin_users").select("id, auth_user_id, email, full_name, role"),
+      ]);
 
       if (error) throw error;
-      return successResponse({ logs, total: count, page, limit }, 200, req);
+
+      const adminLookup = new Map<string, { email: string; role: string; full_name?: string }>();
+      for (const a of adminRows || []) {
+        if (a.id) adminLookup.set(a.id, a);
+        if (a.auth_user_id) adminLookup.set(a.auth_user_id, a);
+      }
+
+      const enrichedLogs = (logs || []).map((log: any) => {
+        const matchedAdmin = log.actor_id ? adminLookup.get(log.actor_id) : undefined;
+        return {
+          ...log,
+          admin_id: matchedAdmin?.id || (log.actor_type === "admin" ? log.actor_id : undefined),
+          admin_email: matchedAdmin?.email || undefined,
+          admin_role: matchedAdmin?.role || (log.actor_type && log.actor_type !== "admin" ? log.actor_type : undefined),
+          admin_name: matchedAdmin?.full_name || undefined,
+        };
+      });
+
+      return successResponse({ logs: enrichedLogs, total: count, page, limit }, 200, req);
     }
 
     // ========================================================================
@@ -675,6 +1057,95 @@ serve(async (req: Request) => {
 
       if (error) throw error;
       return successResponse({ admins }, 200, req);
+    }
+
+    if (action === "create_admin") {
+      const admin = await verifyAdminRequest(req, "manage_admins");
+      const cleanEmail = sanitizeString(body.email || "", 120).toLowerCase();
+      const fullName = sanitizeString(body.fullName || body.full_name || "", 120);
+      const role = sanitizeString(body.role || "moderator", 32) as AdminRole;
+      const password = typeof body.password === "string" ? body.password : "";
+
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        throw new AppError("A valid administrator email address is required.", 400, "INVALID_EMAIL");
+      }
+
+      const allowedRoles: AdminRole[] = ["super_admin", "admin", "finance_admin", "finance", "moderator", "support"];
+      if (!allowedRoles.includes(role)) {
+        throw new AppError("Invalid administrator role specified.", 400, "INVALID_ROLE");
+      }
+
+      const { data: existingAdmin } = await supabaseAdmin
+        .from("admin_users")
+        .select("id")
+        .eq("email", cleanEmail)
+        .maybeSingle();
+
+      if (existingAdmin) {
+        throw new AppError("An administrator with this email already exists.", 409, "ADMIN_EXISTS");
+      }
+
+      if (password && password.length < 8) {
+        throw new AppError("Temporary password must be at least 8 characters.", 400, "WEAK_PASSWORD");
+      }
+
+      const generatedPassword = password || `${crypto.randomUUID()}Aa1!`;
+      let authUserId: string | null = null;
+
+      const { data: createdAuth, error: createAuthErr } = await supabaseAdmin.auth.admin.createUser({
+        email: cleanEmail,
+        password: generatedPassword,
+        email_confirm: true,
+        user_metadata: fullName ? { full_name: fullName } : undefined,
+      });
+
+      if (createAuthErr) {
+        // Fallback if Auth account already exists for that email
+        const { data: listed } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
+        const existingAuthUser = (listed?.users || []).find(
+          (u: any) => String(u.email || "").toLowerCase() === cleanEmail
+        );
+        if (!existingAuthUser) {
+          throw new AppError(createAuthErr.message || "Failed to create Supabase Auth user.", 400, "AUTH_CREATE_FAILED");
+        }
+        authUserId = existingAuthUser.id;
+      } else {
+        authUserId = createdAuth.user?.id || null;
+      }
+
+      if (!authUserId) {
+        throw new AppError("Could not resolve Supabase Auth user ID.", 500, "AUTH_CREATE_FAILED");
+      }
+
+      const { data: newAdmin, error: insertAdminErr } = await supabaseAdmin
+        .from("admin_users")
+        .insert({
+          id: authUserId,
+          auth_user_id: authUserId,
+          email: cleanEmail,
+          full_name: fullName || null,
+          role,
+          status: "active",
+        })
+        .select("id, auth_user_id, email, full_name, role, status, created_at, updated_at")
+        .single();
+
+      if (insertAdminErr) throw insertAdminErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "admin_created",
+        targetType: "admin_user",
+        targetId: newAdmin.id,
+        details: { email: cleanEmail, role, fullName },
+        ipAddress: clientIp,
+      });
+
+      return successResponse({
+        admin: newAdmin,
+        message: "Administrator created successfully.",
+      }, 201, req);
     }
 
     if (action === "update_admin_role") {
@@ -1197,7 +1668,7 @@ serve(async (req: Request) => {
     // 9. HELP & SUPPORT MESSAGES (ADMIN-ONLY PRIVATE INBOX)
     // ========================================================================
     if (action === "get_support_messages") {
-      await verifyAdminRequest(req, "review_submissions");
+      await verifyAdminRequest(req, "manage_support");
       const rawPage = parseInt(String(body.page ?? url.searchParams.get("page") ?? "1"), 10);
       const rawLimit = parseInt(String(body.limit ?? url.searchParams.get("limit") ?? "30"), 10);
       const page = Math.max(1, Number.isFinite(rawPage) ? rawPage : 1);
@@ -1277,7 +1748,7 @@ serve(async (req: Request) => {
     }
 
     if (action === "reply_support_message" || action === "update_support_message") {
-      const admin = await verifyAdminRequest(req, "review_submissions");
+      const admin = await verifyAdminRequest(req, "manage_support");
       const { messageId, status, adminReply } = body;
 
       if (!messageId || !isValidUuid(messageId)) {
@@ -1359,7 +1830,7 @@ serve(async (req: Request) => {
     }
 
     if (action === "delete_support_message") {
-      const admin = await verifyAdminRequest(req, "manage_users");
+      const admin = await verifyAdminRequest(req, "manage_support");
       const { messageId } = body;
       if (!messageId || !isValidUuid(messageId)) {
         throw new AppError("Valid messageId required.", 400, "INVALID_MESSAGE_ID");

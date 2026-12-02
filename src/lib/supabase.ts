@@ -89,6 +89,39 @@ export function isTokenExpired(token: string | null, bufferSeconds = 30): boolea
   return payload.exp * 1000 <= Date.now() + bufferSeconds * 1000;
 }
 
+type TokenRefreshHandler = () => Promise<string | null>;
+
+let tokenRefreshHandler: TokenRefreshHandler | null = null;
+let inFlightTokenRefresh: Promise<string | null> | null = null;
+
+export function registerTokenRefreshHandler(handler: TokenRefreshHandler | null) {
+  tokenRefreshHandler = handler;
+}
+
+async function ensureFreshToken(): Promise<string | null> {
+  const current = getSupabaseToken();
+  if (current && !isTokenExpired(current, 90)) {
+    return current;
+  }
+
+  if (tokenRefreshHandler) {
+    if (!inFlightTokenRefresh) {
+      inFlightTokenRefresh = tokenRefreshHandler().finally(() => {
+        inFlightTokenRefresh = null;
+      });
+    }
+    const refreshed = await inFlightTokenRefresh;
+    if (refreshed && !isTokenExpired(refreshed, 0)) {
+      return refreshed;
+    }
+  }
+
+  if (current && !isTokenExpired(current, 0)) {
+    return current;
+  }
+  return null;
+}
+
 export const supabase = createClient(
   supabaseUrl || 'https://placeholder.supabase.co',
   supabaseAnonKey || 'placeholder-key',
@@ -97,8 +130,11 @@ export const supabase = createClient(
       fetch: async (url, options) => {
         const _options = options || {};
         const headers = new Headers(_options.headers);
-        const token = getSupabaseToken();
-        if (token && !isTokenExpired(token, 0)) {
+        const urlStr = typeof url === 'string' ? url : url instanceof URL ? url.toString() : '';
+        const isAuthEndpoint = urlStr.includes('/functions/v1/auth');
+
+        const token = isAuthEndpoint ? null : await ensureFreshToken();
+        if (token) {
           headers.set('Authorization', `Bearer ${token}`);
         }
         return fetch(url, { ..._options, headers });

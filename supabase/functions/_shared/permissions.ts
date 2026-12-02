@@ -19,7 +19,8 @@ export type AdminPermission =
   | 'view_transactions'
   | 'manage_settings'
   | 'view_audit_logs'
-  | 'manage_admins';
+  | 'manage_admins'
+  | 'manage_support';
 
 export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
   super_admin: [
@@ -33,6 +34,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'manage_settings',
     'view_audit_logs',
     'manage_admins',
+    'manage_support',
   ],
   admin: [
     'view_dashboard',
@@ -44,6 +46,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'view_transactions',
     'manage_settings',
     'view_audit_logs',
+    'manage_support',
   ],
   finance_admin: [
     'view_dashboard',
@@ -64,12 +67,14 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'manage_tasks',
     'review_submissions',
     'manage_users',
+    'manage_support',
   ],
   support: [
     'view_dashboard',
     'manage_users',
     'review_submissions',
     'manage_tasks',
+    'manage_support',
   ],
 };
 

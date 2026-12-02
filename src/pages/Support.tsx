@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Lock, Send } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, CheckCircle2, Lock, MessageSquareText, RefreshCw, Send } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgBackButton, tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
-import { TelegramModal } from "../components";
+import { PayvoraLoadingState, TelegramModal } from "../components";
 
 type SupportCategory = "general" | "tasks" | "offers" | "withdrawal" | "account" | "bug";
 
@@ -23,6 +23,31 @@ interface SubmittedTicket {
   createdAt: string;
 }
 
+interface SupportTicketItem {
+  id: string;
+  reference: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: string;
+  admin_reply: string | null;
+  replied_at: string | null;
+  created_at: string;
+}
+
+function getStatusBadgeClass(status: string): string {
+  switch (status) {
+    case "resolved":
+      return "text-emerald-300 bg-emerald-500/15 border-emerald-500/30";
+    case "in_progress":
+      return "text-amber-300 bg-amber-500/15 border-amber-500/30";
+    case "closed":
+      return "text-slate-300 bg-slate-500/15 border-slate-500/30";
+    default:
+      return "text-sky-300 bg-sky-500/15 border-sky-500/30";
+  }
+}
+
 export function Support() {
   const navigate = useNavigate();
 
@@ -32,11 +57,28 @@ export function Support() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState<SubmittedTicket | null>(null);
   const [modalError, setModalError] = useState<string | null>(null);
+  const [tickets, setTickets] = useState<SupportTicketItem[]>([]);
+  const [loadingTickets, setLoadingTickets] = useState(true);
+
+  const loadMyTickets = useCallback(async () => {
+    setLoadingTickets(true);
+    try {
+      const res = await invokeEdgeFunction<{ tickets: SupportTicketItem[] }>("support", {
+        action: "list",
+      });
+      setTickets(Array.isArray(res?.tickets) ? res.tickets : []);
+    } catch {
+      // Fail softly so users can still submit tickets even if history fails to load
+    } finally {
+      setLoadingTickets(false);
+    }
+  }, []);
 
   useEffect(() => {
     tgBackButton.show(() => navigate(-1));
+    void loadMyTickets();
     return () => tgBackButton.hide();
-  }, [navigate]);
+  }, [navigate, loadMyTickets]);
 
   const trimmedSubject = subject.trim();
   const trimmedMessage = message.trim();
@@ -82,6 +124,7 @@ export function Support() {
       });
       setSubject("");
       setMessage("");
+      void loadMyTickets();
     } catch (err: any) {
       tgHaptics.notification("error");
       setModalError(err?.message || "Failed to send your message. Please try again.");
@@ -116,7 +159,7 @@ export function Support() {
         </div>
 
         <h1 className="text-lg font-extrabold text-white tracking-tight">
-          Help & Support
+          Help &amp; Support
         </h1>
         <p className="text-xs text-slate-300 mt-1 leading-relaxed max-w-xs mx-auto">
           Send a private message directly to Payvora administrators. Only admins can read your message.
@@ -139,7 +182,7 @@ export function Support() {
               Message Sent to Admin
             </h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Your support request has been saved securely. Only Payvora administrators can view your message, and any reply will arrive privately via @PayvoraBot notifications.
+              Your support request has been saved securely. Any admin reply will appear below and in your @PayvoraBot notifications.
             </p>
           </div>
 
@@ -267,6 +310,82 @@ export function Support() {
           </button>
         </form>
       )}
+
+      {/* My Support Tickets & Admin Replies */}
+      <div className="card-glass-dark p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <MessageSquareText className="w-4 h-4 text-[#38bdf8]" />
+            <h2 className="text-sm font-bold text-white">My Support Tickets</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              tgHaptics.impact("light");
+              void loadMyTickets();
+            }}
+            disabled={loadingTickets}
+            aria-label="Refresh support tickets"
+            className="min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-slate-300 cursor-pointer transition disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingTickets ? "animate-spin" : ""}`} />
+          </button>
+        </div>
+
+        {loadingTickets && tickets.length === 0 ? (
+          <PayvoraLoadingState message="Loading your tickets..." size="sm" className="py-6" />
+        ) : tickets.length === 0 ? (
+          <p className="py-4 text-center text-xs text-slate-400">
+            No support tickets submitted yet. Any message you send to Payvora admins will appear here along with replies.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {tickets.map((ticket) => (
+              <div
+                key={ticket.id}
+                className="p-3.5 rounded-2xl bg-[#050b18] border border-white/[0.08] space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-xs font-bold text-white truncate">{ticket.subject}</h3>
+                    <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                      {ticket.reference} · <span className="capitalize">{ticket.category}</span> ·{" "}
+                      {new Date(ticket.created_at).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold capitalize ${getStatusBadgeClass(
+                      ticket.status
+                    )}`}
+                  >
+                    {ticket.status.replace(/_/g, " ")}
+                  </span>
+                </div>
+
+                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                  {ticket.message}
+                </p>
+
+                {ticket.admin_reply && (
+                  <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/25 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-[#38bdf8]">Admin Reply</span>
+                      {ticket.replied_at && (
+                        <span className="text-slate-400 font-mono tabular-nums">
+                          {new Date(ticket.replied_at).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                      {ticket.admin_reply}
+                    </p>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <TelegramModal
         isOpen={Boolean(modalError)}

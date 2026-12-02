@@ -6,6 +6,7 @@ import {
   clearSupabaseToken,
   decodeJwtPayload,
   isTokenExpired,
+  registerTokenRefreshHandler,
 } from '../lib/supabase';
 import {
   classifyAuthResponse,
@@ -24,7 +25,35 @@ interface TelegramUser {
   last_name?: string;
   uuid?: string;
   balance?: number;
+  status?: string;
+  channel_joined?: boolean;
 }
+
+export interface RuntimeAppConfig {
+  minWithdrawalUsd: number;
+  withdrawalsEnabled: boolean;
+  supportedMethods: string[];
+  referralBonusPercent: number;
+  referralActive: boolean;
+  dailyCheckInUsd: number;
+  dailyCheckInPoints: number;
+  dailyCheckInEnabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage: string | null;
+}
+
+export const DEFAULT_RUNTIME_CONFIG: RuntimeAppConfig = {
+  minWithdrawalUsd: APP_CONFIG.payouts.minWithdrawalUsd,
+  withdrawalsEnabled: true,
+  supportedMethods: APP_CONFIG.payouts.supportedMethods.map((m) => m.id),
+  referralBonusPercent: APP_CONFIG.rewards.referralBonusPercent,
+  referralActive: true,
+  dailyCheckInUsd: APP_CONFIG.rewards.dailyCheckInPoints / APP_CONFIG.pointsRatio,
+  dailyCheckInPoints: APP_CONFIG.rewards.dailyCheckInPoints,
+  dailyCheckInEnabled: true,
+  maintenanceMode: false,
+  maintenanceMessage: null,
+};
 
 export interface LocationData {
   ip: string;
@@ -44,6 +73,7 @@ interface ChannelGateState {
 interface TelegramContextType {
   user: TelegramUser | null;
   location: LocationData | null;
+  runtimeConfig: RuntimeAppConfig;
   authError: string | null;
   refreshUser: () => Promise<void>;
 }
@@ -51,6 +81,7 @@ interface TelegramContextType {
 const TelegramContext = createContext<TelegramContextType>({
   user: null,
   location: null,
+  runtimeConfig: DEFAULT_RUNTIME_CONFIG,
   authError: null,
   refreshUser: async () => {}
 });
@@ -133,6 +164,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
       return null;
     }
   });
+  const [runtimeConfig, setRuntimeConfig] = useState<RuntimeAppConfig>(DEFAULT_RUNTIME_CONFIG);
   const [authError, setAuthError] = useState<string | null>(null);
   const [channelGate, setChannelGate] = useState<ChannelGateState | null>(null);
   const [isVerifyingChannel, setIsVerifyingChannel] = useState(false);
@@ -148,7 +180,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
     try {
       const { data, error } = await supabase
         .from('users')
-        .select('id, telegram_id, username, first_name, last_name, wallet_balance, status')
+        .select('id, telegram_id, username, first_name, last_name, wallet_balance, status, channel_joined')
         .eq('id', userUuid)
         .maybeSingle();
 
@@ -160,6 +192,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
           first_name: data.first_name || undefined,
           last_name: data.last_name || undefined,
           balance: Number(data.wallet_balance || 0),
+          status: data.status || 'active',
+          channel_joined: Boolean(data.channel_joined ?? true),
         };
         setUser(mapped);
         return mapped;
@@ -315,6 +349,30 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
               setSupabaseToken(token);
             }
 
+            if (payloadData?.config && typeof payloadData.config === 'object') {
+              const cfg = payloadData.config;
+              setRuntimeConfig({
+                minWithdrawalUsd: Number(cfg.minWithdrawalUsd) || DEFAULT_RUNTIME_CONFIG.minWithdrawalUsd,
+                withdrawalsEnabled: cfg.withdrawalsEnabled !== false,
+                supportedMethods: Array.isArray(cfg.supportedMethods) && cfg.supportedMethods.length > 0
+                  ? cfg.supportedMethods
+                  : DEFAULT_RUNTIME_CONFIG.supportedMethods,
+                referralBonusPercent: Number.isFinite(Number(cfg.referralBonusPercent))
+                  ? Number(cfg.referralBonusPercent)
+                  : DEFAULT_RUNTIME_CONFIG.referralBonusPercent,
+                referralActive: cfg.referralActive !== false,
+                dailyCheckInUsd: Number.isFinite(Number(cfg.dailyCheckInUsd))
+                  ? Number(cfg.dailyCheckInUsd)
+                  : DEFAULT_RUNTIME_CONFIG.dailyCheckInUsd,
+                dailyCheckInPoints: Number.isFinite(Number(cfg.dailyCheckInPoints))
+                  ? Number(cfg.dailyCheckInPoints)
+                  : DEFAULT_RUNTIME_CONFIG.dailyCheckInPoints,
+                dailyCheckInEnabled: cfg.dailyCheckInEnabled !== false,
+                maintenanceMode: Boolean(cfg.maintenanceMode),
+                maintenanceMessage: typeof cfg.maintenanceMessage === 'string' ? cfg.maintenanceMessage : null,
+              });
+            }
+
             if (verifiedProfile) {
               setUser({
                 id: verifiedProfile.telegram_id,
@@ -322,7 +380,9 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
                 username: verifiedProfile.username,
                 first_name: verifiedProfile.first_name,
                 last_name: verifiedProfile.last_name,
-                balance: Number(verifiedProfile.wallet_balance || 0)
+                balance: Number(verifiedProfile.wallet_balance || 0),
+                status: verifiedProfile.status || 'active',
+                channel_joined: Boolean(verifiedProfile.channel_joined ?? true),
               });
             } else if (verifiedUuid) {
               await fetchUserData(verifiedUuid);
@@ -375,6 +435,24 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
     inFlightInitRef.current = promise;
     return promise;
   }, [executeAuthOnce, fetchUserData]);
+
+  useEffect(() => {
+    registerTokenRefreshHandler(async () => {
+      const tg = (window as any).Telegram?.WebApp;
+      if (!tg?.initData) return null;
+      try {
+        const outcome = await executeAuthOnce(tg);
+        if (outcome.kind === 'success' && outcome.data?.access_token) {
+          setSupabaseToken(outcome.data.access_token);
+          return outcome.data.access_token;
+        }
+      } catch {
+        // Silent fallback if refresh fails
+      }
+      return null;
+    });
+    return () => registerTokenRefreshHandler(null);
+  }, [executeAuthOnce]);
 
   useEffect(() => {
     initTelegram();
@@ -460,7 +538,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <TelegramContext.Provider value={{ user, location, authError, refreshUser }}>
+    <TelegramContext.Provider value={{ user, location, runtimeConfig, authError, refreshUser }}>
       {children}
     </TelegramContext.Provider>
   );

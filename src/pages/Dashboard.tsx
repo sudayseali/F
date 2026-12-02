@@ -1,5 +1,5 @@
 import {
-  Clock, Wallet, CheckCircle, TrendingUp, ArrowRight, ChevronRight
+  Clock, Wallet, CheckCircle, TrendingUp, ArrowRight, ChevronRight, AlertTriangle
 } from "lucide-react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { useState, useEffect } from "react";
@@ -13,8 +13,12 @@ import { PayvoraSpinner } from "../components";
 import { formatUsd } from "../lib/utils";
 
 export function Dashboard() {
-  const { user, refreshUser } = useTelegram();
+  const { user, runtimeConfig, refreshUser } = useTelegram();
   const balance = user?.balance || 0;
+  const dailyPts = runtimeConfig.dailyCheckInPoints;
+  const dailyUsd = runtimeConfig.dailyCheckInUsd;
+  const dailyEnabled = runtimeConfig.dailyCheckInEnabled;
+  const referralPct = runtimeConfig.referralBonusPercent;
 
   const [stats, setStats] = useState({
     completed: 0,
@@ -109,7 +113,7 @@ export function Dashboard() {
   }, [user?.uuid]);
 
   const handleClaimDaily = async () => {
-    if (isClaiming || dailyClaimed) return;
+    if (isClaiming || dailyClaimed || !dailyEnabled) return;
 
     if (!user?.uuid) {
       setModalState({
@@ -129,9 +133,9 @@ export function Dashboard() {
       setDailyClaimed(true);
       await refreshUser();
       tgHaptics.notification("success");
-      const claimedPts = Number(resData?.points ?? APP_CONFIG.rewards.dailyCheckInPoints);
+      const claimedPts = Number(resData?.points ?? dailyPts);
       const claimedUsd = Number(
-        resData?.reward_amount ?? claimedPts / APP_CONFIG.pointsRatio
+        resData?.reward_amount ?? dailyUsd
       );
       setModalState({
         isOpen: true,
@@ -177,6 +181,15 @@ export function Dashboard() {
 
   return (
     <div className="space-y-4 pb-6">
+      {runtimeConfig.maintenanceMode && (
+        <div className="rounded-2xl bg-amber-500/15 border border-amber-500/30 px-4 py-3 flex items-start gap-2.5 text-amber-200">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <p className="text-xs leading-snug">
+            {runtimeConfig.maintenanceMessage || "Payvora is undergoing scheduled maintenance. Withdrawals are temporarily paused."}
+          </p>
+        </div>
+      )}
+
       {/* Hero Balance Card */}
       <div className="hero-balance-card p-5 relative overflow-hidden flex items-center justify-between">
         <div className="absolute top-0 right-0 w-44 h-44 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
@@ -293,21 +306,24 @@ export function Dashboard() {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-white">Daily Check-In</h3>
-              <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-extrabold px-1.5 py-0.2 rounded-md">
-                +{APP_CONFIG.rewards.dailyCheckInPoints} PTS
+              <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-extrabold px-1.5 py-0.2 rounded-md tabular-nums">
+                +{dailyPts} PTS
               </span>
             </div>
-            <p className="text-[11px] text-sky-100/80 mt-0.5">
-              Claim ${formatUsd(APP_CONFIG.rewards.dailyCheckInPoints / APP_CONFIG.pointsRatio)} every 24 hours
+            <p className="text-[11px] text-sky-100/80 mt-0.5 tabular-nums">
+              {dailyEnabled
+                ? `Claim $${formatUsd(dailyUsd)} every 24 hours`
+                : "Daily check-in rewards are temporarily paused"}
             </p>
           </div>
         </div>
 
         <button
+          type="button"
           onClick={handleClaimDaily}
-          disabled={dailyClaimed || isClaiming}
-          className={`btn-cyan-glow px-5 py-2 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-lg flex items-center justify-center gap-1.5 ${
-            dailyClaimed || isClaiming ? "opacity-60 cursor-not-allowed" : "hover:brightness-110 active:scale-95"
+          disabled={!dailyEnabled || dailyClaimed || isClaiming}
+          className={`btn-cyan-glow min-h-[40px] px-5 py-2 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-lg flex items-center justify-center gap-1.5 ${
+            !dailyEnabled || dailyClaimed || isClaiming ? "opacity-60 cursor-not-allowed" : "hover:brightness-110 active:scale-95"
           }`}
         >
           {isClaiming ? (
@@ -315,7 +331,7 @@ export function Dashboard() {
               <PayvoraSpinner size="xs" />
               <span>Claiming...</span>
             </>
-          ) : dailyClaimed ? "Claimed" : "Claim"}
+          ) : !dailyEnabled ? "Paused" : dailyClaimed ? "Claimed" : "Claim"}
         </button>
       </div>
 
@@ -461,7 +477,9 @@ export function Dashboard() {
               Invite Friends & Earn
             </h3>
             <p className="text-[11px] text-purple-200/80 mt-0.5">
-              Receive a {APP_CONFIG.rewards.referralBonusPercent}% bonus on every offer!
+              {runtimeConfig.referralActive
+                ? `Receive a ${referralPct}% bonus on every offer!`
+                : "Share your invite link and track referrals"}
             </p>
           </div>
         </div>

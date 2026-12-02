@@ -244,7 +244,28 @@ export async function notifyReferrerOfCommission(
   sourceLabel: string
 ): Promise<void> {
   try {
-    const commission = Math.round(baseRewardAmount * 0.1 * 10000) / 10000;
+    let pct = 10;
+    let active = true;
+    try {
+      const { data: cfgRow } = await supabaseAdmin
+        .from("app_settings")
+        .select("value")
+        .eq("key", "referral_config")
+        .maybeSingle();
+      if (cfgRow?.value && typeof cfgRow.value === "object") {
+        active = (cfgRow.value as any).active !== false;
+        const parsedPct = Number((cfgRow.value as any).commission_percent);
+        if (Number.isFinite(parsedPct) && parsedPct >= 0 && parsedPct <= 50) {
+          pct = parsedPct;
+        }
+      }
+    } catch {
+      // fallback to 10%
+    }
+
+    if (!active || pct <= 0) return;
+
+    const commission = Math.round(baseRewardAmount * (pct / 100) * 10000) / 10000;
     if (commission <= 0) return;
 
     const { data: refRow } = await supabaseAdmin
@@ -270,7 +291,7 @@ export async function notifyReferrerOfCommission(
       category: "referral",
       eventKey: "referral_commission",
       title: "Referral Commission Earned!",
-      message: `${inviteeName} completed ${sourceLabel} ($${formatUsdAmount(baseRewardAmount)}). Your 10% lifetime bonus (+$${formatUsdAmount(commission)}) has been credited.`,
+      message: `${inviteeName} completed ${sourceLabel} ($${formatUsdAmount(baseRewardAmount)}). Your ${pct}% lifetime bonus (+$${formatUsdAmount(commission)}) has been credited.`,
       amount: commission,
       actionUrl: "/referrals",
       ctaLabel: "🤝 View Referrals",
@@ -278,6 +299,7 @@ export async function notifyReferrerOfCommission(
         referred_user_id: referredUserId,
         source: sourceLabel,
         base_reward: baseRewardAmount,
+        commission_percent: pct,
       },
     });
   } catch (err: any) {
