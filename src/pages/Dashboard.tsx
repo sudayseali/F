@@ -24,13 +24,6 @@ export function Dashboard() {
     completed: 0,
     pending: 0,
   });
-  const [offerHighlights, setOfferHighlights] = useState<{
-    maxSurveyReward: number | null;
-    maxPartnerReward: number | null;
-  }>({
-    maxSurveyReward: null,
-    maxPartnerReward: null,
-  });
 
   const [loading, setLoading] = useState(true);
   const [isClaiming, setIsClaiming] = useState(false);
@@ -56,7 +49,7 @@ export function Dashboard() {
       }
 
       try {
-        const [subsRes, userRes, offersRes] = await Promise.all([
+        const [subsRes, userRes] = await Promise.all([
           supabase
             .from("submissions")
             .select("status")
@@ -66,10 +59,6 @@ export function Dashboard() {
             .select("last_daily_claim_at")
             .eq("id", user.uuid)
             .maybeSingle(),
-          supabase
-            .from("offers")
-            .select("category, user_reward")
-            .eq("is_active", true),
         ]);
 
         if (subsRes.data) {
@@ -84,24 +73,6 @@ export function Dashboard() {
           if (Number.isFinite(lastClaimMs) && Date.now() - lastClaimMs < 24 * 3600 * 1000) {
             setDailyClaimed(true);
           }
-        }
-
-        if (Array.isArray(offersRes.data) && offersRes.data.length > 0) {
-          let maxSurvey = 0;
-          let maxPartner = 0;
-          for (const row of offersRes.data as Array<{ category?: string; user_reward?: number }>) {
-            const reward = Number(row.user_reward || 0);
-            if (!Number.isFinite(reward) || reward <= 0) continue;
-            if (row.category === "surveys") {
-              if (reward > maxSurvey) maxSurvey = reward;
-            } else if (reward > maxPartner) {
-              maxPartner = reward;
-            }
-          }
-          setOfferHighlights({
-            maxSurveyReward: maxSurvey > 0 ? maxSurvey : null,
-            maxPartnerReward: maxPartner > 0 ? maxPartner : null,
-          });
         }
       } catch (err) {
         console.error("Error fetching dashboard data:", err);
@@ -335,26 +306,26 @@ export function Dashboard() {
         </button>
       </div>
 
-      {/* Featured Offers Section */}
+      {/* Featured Partner Offerwalls Section */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5">
             <span className="text-[#38bdf8] text-base">⭐</span>
-            <span className="text-base font-bold text-white tracking-tight">Offers Marketplace</span>
+            <span className="text-base font-bold text-white tracking-tight">Partner Offerwalls</span>
           </div>
           <Link
             to="/offerwall"
             onClick={() => tgHaptics.selection()}
-            className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5"
+            className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5 min-h-[36px]"
           >
-            <span>Explore All</span>
+            <span>View Partners</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <Link
-            to="/offerwall"
+            to="/offerwall?category=surveys"
             onClick={() => tgHaptics.selection()}
             className="card-glow-blue p-4 rounded-2xl relative overflow-hidden flex flex-col justify-between cursor-pointer group hover:border-sky-400/50 transition-all active:scale-98"
           >
@@ -376,22 +347,18 @@ export function Dashboard() {
                 Paid Surveys
               </h4>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Live research & instant credit
+                Answer partner surveys & earn
               </p>
             </div>
 
-            <div className="text-xs font-extrabold text-emerald-400 tabular-nums flex items-center gap-1 mt-3">
-              <span>
-                {offerHighlights.maxSurveyReward !== null
-                  ? `Up to $${formatUsd(offerHighlights.maxSurveyReward)}`
-                  : "Explore Live Surveys"}
-              </span>
+            <div className="text-xs font-extrabold text-emerald-400 flex items-center gap-1 mt-3">
+              <span>Open Survey Walls</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </div>
           </Link>
 
           <Link
-            to="/offerwall"
+            to="/offerwall?category=games"
             onClick={() => tgHaptics.selection()}
             className="card-glow-purple p-4 rounded-2xl relative overflow-hidden flex flex-col justify-between cursor-pointer group hover:border-purple-400/50 transition-all active:scale-98"
           >
@@ -410,19 +377,15 @@ export function Dashboard() {
               </div>
 
               <h4 className="text-sm font-bold text-white group-hover:text-[#c084fc] transition-colors">
-                Partner Offers
+                Offer Partners
               </h4>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Play games, apps & earn
+                MyLead & partner game tasks
               </p>
             </div>
 
-            <div className="text-xs font-extrabold text-emerald-400 tabular-nums flex items-center gap-1 mt-3">
-              <span>
-                {offerHighlights.maxPartnerReward !== null
-                  ? `Up to $${formatUsd(offerHighlights.maxPartnerReward)}`
-                  : "Explore Partner Offers"}
-              </span>
+            <div className="text-xs font-extrabold text-emerald-400 flex items-center gap-1 mt-3">
+              <span>Open Offerwalls</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </div>
           </Link>

@@ -1,30 +1,27 @@
 import {
-  Search, ArrowLeft, ExternalLink, RotateCw,
-  Layers, History, AlertCircle, Compass, SlidersHorizontal
+  ArrowLeft, ExternalLink, RotateCw,
+  Layers, History, AlertCircle
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
-import { OfferCard } from "../components/offers/OfferCard";
-import { OfferDetailsSheet } from "../components/offers/OfferDetailsSheet";
 import { OfferHistoryView } from "../components/offers/OfferHistoryView";
 import { PartnerWallsSection } from "../components/offers/PartnerWallsSection";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatUsd } from "../lib/utils";
 import type {
-  MarketplaceOffer,
   OfferDisputeItem,
   OfferHistoryProgressItem,
   OfferUserSummary,
   PartnerWallInfo,
 } from "../types";
 
-type MarketplaceTab = "walls" | "history" | "explore";
-type SortOption = "featured" | "highest" | "fastest" | "newest";
+type OfferwallTab = "partners" | "history";
 
 const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
   {
@@ -43,7 +40,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     display_name: "CPX Research",
     integration_type: "survey_api",
     status: "active",
-    supports_custom_listing: true,
+    supports_custom_listing: false,
     supports_hosted_wall: true,
     configured_for_wall: false,
     categories: ["surveys"],
@@ -116,13 +113,16 @@ const CATEGORY_FILTERS = [
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
+  const [searchParams] = useSearchParams();
 
-  const [mainTab, setMainTab] = useState<MarketplaceTab>("walls");
-  const [category, setCategory] = useState("all");
-  const [sort, setSort] = useState<SortOption>("featured");
-  const [searchQuery, setSearchQuery] = useState("");
+  const initialCategory = searchParams.get("category")?.toLowerCase() || "all";
+  const validInitialCategory = CATEGORY_FILTERS.some((c) => c.key === initialCategory)
+    ? initialCategory
+    : "all";
 
-  const [offers, setOffers] = useState<MarketplaceOffer[]>([]);
+  const [mainTab, setMainTab] = useState<OfferwallTab>("partners");
+  const [category, setCategory] = useState(validInitialCategory);
+
   const [partnerWalls, setPartnerWalls] = useState<PartnerWallInfo[]>(FALLBACK_PARTNER_WALLS);
   const [userSummary, setUserSummary] = useState<OfferUserSummary>({
     startedCount: 0,
@@ -131,12 +131,9 @@ export function Offerwall() {
     totalEarned: 0,
   });
 
-  const [loadingMarketplace, setLoadingMarketplace] = useState(true);
-  const [marketplaceError, setMarketplaceError] = useState<string | null>(null);
+  const [loadingPartners, setLoadingPartners] = useState(true);
+  const [partnersError, setPartnersError] = useState<string | null>(null);
   const [vpnBlockedReason, setVpnBlockedReason] = useState<string | null>(null);
-
-  const [selectedOffer, setSelectedOffer] = useState<MarketplaceOffer | null>(null);
-  const [startingOfferId, setStartingOfferId] = useState<string | null>(null);
   const [launchingWallKey, setLaunchingWallKey] = useState<string | null>(null);
 
   const [activeWallUrl, setActiveWallUrl] = useState<string | null>(null);
@@ -163,27 +160,32 @@ export function Offerwall() {
     type: "info" | "error" | "success";
   }>({ isOpen: false, title: "", message: "", type: "info" });
 
-  const loadMarketplace = useCallback(async () => {
+  useEffect(() => {
+    const paramCat = searchParams.get("category")?.toLowerCase();
+    if (paramCat && CATEGORY_FILTERS.some((c) => c.key === paramCat)) {
+      setCategory(paramCat);
+      setMainTab("partners");
+    }
+  }, [searchParams]);
+
+  const loadPartnerWalls = useCallback(async () => {
     if (!user?.uuid) {
-      setLoadingMarketplace(false);
+      setLoadingPartners(false);
       return;
     }
-    setLoadingMarketplace(true);
-    setMarketplaceError(null);
+    setLoadingPartners(true);
+    setPartnersError(null);
     try {
       const res = await invokeEdgeFunction<{
-        offers?: MarketplaceOffer[];
         partnerWalls?: PartnerWallInfo[];
         userSummary?: OfferUserSummary;
         vpnBlocked?: boolean;
         vpnReason?: string | null;
       }>("offers_api", {
         action: "list_marketplace",
-        category: "all",
-        sort: "featured",
+        includeCpxLive: false,
       });
 
-      setOffers(Array.isArray(res?.offers) ? res.offers : []);
       setVpnBlockedReason(
         res?.vpnBlocked ? res.vpnReason || "VPN or Proxy detected. Turn off your VPN to unlock offers." : null
       );
@@ -194,9 +196,9 @@ export function Offerwall() {
         setUserSummary(res.userSummary);
       }
     } catch (err: any) {
-      setMarketplaceError(err?.message || "Unable to load offer partners right now.");
+      setPartnersError(err?.message || "Unable to load offer partners right now.");
     } finally {
-      setLoadingMarketplace(false);
+      setLoadingPartners(false);
     }
   }, [user?.uuid]);
 
@@ -226,8 +228,8 @@ export function Offerwall() {
   }, [user?.uuid]);
 
   useEffect(() => {
-    loadMarketplace();
-  }, [loadMarketplace]);
+    loadPartnerWalls();
+  }, [loadPartnerWalls]);
 
   useEffect(() => {
     if (mainTab === "history") {
@@ -241,34 +243,22 @@ export function Offerwall() {
     setActiveWallName("");
     setIframeLoading(true);
     refreshUser?.();
-    loadMarketplace();
-  }, [refreshUser, loadMarketplace]);
+    loadPartnerWalls();
+  }, [refreshUser, loadPartnerWalls]);
 
   useEffect(() => {
     if (activeWallUrl) {
       tgBackButton.show(closeWallViewer);
       return () => tgBackButton.hide(closeWallViewer);
     }
-    if (selectedOffer) {
-      const closeDetail = () => setSelectedOffer(null);
-      tgBackButton.show(closeDetail);
-      return () => tgBackButton.hide(closeDetail);
-    }
     tgBackButton.hide();
-  }, [activeWallUrl, selectedOffer, closeWallViewer]);
+  }, [activeWallUrl, closeWallViewer]);
 
   const sortedAndFilteredWalls = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     const filtered = partnerWalls.filter((w) => {
-      if (category !== "all") {
-        const cats = (w.categories || []).map((c) => c.toLowerCase());
-        if (!cats.includes(category)) return false;
-      }
-      if (q) {
-        const hay = `${w.display_name} ${w.provider_key} ${(w.categories || []).join(" ")}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
+      if (category === "all") return true;
+      const cats = (w.categories || []).map((c) => c.toLowerCase());
+      return cats.includes(category);
     });
 
     return [...filtered].sort((a, b) => {
@@ -279,98 +269,7 @@ export function Offerwall() {
       if (b.provider_key === "mylead") return 1;
       return a.display_name.localeCompare(b.display_name);
     });
-  }, [partnerWalls, category, searchQuery]);
-
-  const filteredOffers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = offers.filter((o) => {
-      if (category !== "all" && o.category !== category) return false;
-      if (q) {
-        const hay = `${o.title} ${o.description} ${o.provider_name}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-
-    const sorted = [...list];
-    if (sort === "highest") {
-      sorted.sort((a, b) => b.user_reward - a.user_reward);
-    } else if (sort === "fastest") {
-      sorted.sort((a, b) => (a.estimated_time ?? 999) - (b.estimated_time ?? 999));
-    } else if (sort === "newest") {
-      sorted.sort((a, b) => new Date(b.synced_at || 0).getTime() - new Date(a.synced_at || 0).getTime());
-    } else {
-      sorted.sort((a, b) => {
-        if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
-        if (a.is_featured !== b.is_featured) return a.is_featured ? -1 : 1;
-        return b.user_reward - a.user_reward;
-      });
-    }
-    return sorted;
-  }, [offers, category, searchQuery, sort]);
-
-  const hasDirectOffers = offers.length > 0;
-
-  const navTabs = useMemo(() => {
-    const base: Array<{ key: MarketplaceTab; label: string; icon: typeof Layers }> = [
-      { key: "walls", label: "Offer Partners", icon: Layers },
-      { key: "history", label: "My Activity", icon: History },
-    ];
-    if (hasDirectOffers) {
-      base.splice(1, 0, { key: "explore", label: "Direct Offers", icon: Compass });
-    }
-    return base;
-  }, [hasDirectOffers]);
-
-  const handleStartOffer = async (offer: MarketplaceOffer) => {
-    tgHaptics.impact("medium");
-
-    if (!user?.uuid) {
-      setModalState({
-        isOpen: true,
-        title: "Authentication Required",
-        message: `Please open Payvora via @${APP_CONFIG.telegram.botUsername} so your rewards track accurately to your wallet.`,
-        type: "error",
-      });
-      return;
-    }
-
-    setStartingOfferId(offer.id);
-    try {
-      const res = await invokeEdgeFunction<{ trackingUrl?: string; providerName?: string }>(
-        "offer_click",
-        { offerId: offer.id }
-      );
-
-      if (!res?.trackingUrl) {
-        throw new Error("Could not generate secure offer tracking link.");
-      }
-
-      setOffers((prev) =>
-        prev.map((o) =>
-          o.id === offer.id && o.progress_status === "available"
-            ? { ...o, progress_status: "started" }
-            : o
-        )
-      );
-      setSelectedOffer((prev) =>
-        prev && prev.id === offer.id && prev.progress_status === "available"
-          ? { ...prev, progress_status: "started" }
-          : prev
-      );
-
-      openTgLink(res.trackingUrl);
-    } catch (err: any) {
-      setModalState({
-        isOpen: true,
-        title: offer.title,
-        message: err?.message || "This offer could not be launched right now.",
-        type: "error",
-      });
-    } finally {
-      setStartingOfferId(null);
-    }
-  };
+  }, [partnerWalls, category]);
 
   const handleLaunchWall = async (wall: PartnerWallInfo) => {
     tgHaptics.impact("medium");
@@ -379,7 +278,7 @@ export function Offerwall() {
       setModalState({
         isOpen: true,
         title: "Authentication Required",
-        message: `Please open Payvora via @${APP_CONFIG.telegram.botUsername} before launching partner offerwalls.`,
+        message: `Please open Payvora via @${APP_CONFIG.telegram.botUsername} before opening partner offerwalls.`,
         type: "error",
       });
       return;
@@ -428,7 +327,7 @@ export function Offerwall() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Marketplace Summary Banner */}
+      {/* Offerwall Partner Hub Header */}
       <div className="hero-balance-card p-4 relative overflow-hidden">
         <div className="flex items-center justify-between gap-2 mb-1.5">
           <span className="text-xs font-semibold text-sky-200">
@@ -443,10 +342,9 @@ export function Offerwall() {
           Payvora Offer Partners
         </h2>
         <p className="text-xs text-sky-100/85 mt-1 max-w-sm leading-relaxed">
-          Select a partner company below to view available tasks, games, and surveys with automatic S2S credit.
+          Tap any partner company below to open its tasks, games, and surveys directly inside Payvora.
         </p>
 
-        {/* Compact Progress Strip */}
         <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-white/15 text-center">
           <div>
             <div className="text-[11px] font-medium text-sky-200/80">Started</div>
@@ -476,7 +374,7 @@ export function Offerwall() {
           </div>
           <button
             type="button"
-            onClick={loadMarketplace}
+            onClick={loadPartnerWalls}
             className="px-3 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
           >
             Retry
@@ -484,13 +382,12 @@ export function Offerwall() {
         </div>
       )}
 
-      {/* Primary Section Navigation */}
-      <div
-        className={`grid gap-1.5 bg-[#0b1329] p-1 rounded-2xl border border-white/10 ${
-          navTabs.length === 3 ? "grid-cols-3" : "grid-cols-2"
-        }`}
-      >
-        {navTabs.map((tab) => {
+      {/* Primary 2-Tab Navigation */}
+      <div className="grid grid-cols-2 gap-1.5 bg-[#0b1329] p-1 rounded-2xl border border-white/10">
+        {[
+          { key: "partners" as const, label: "Offer Partners", icon: Layers },
+          { key: "history" as const, label: "My Activity", icon: History },
+        ].map((tab) => {
           const Icon = tab.icon;
           const active = mainTab === tab.key;
           return (
@@ -514,10 +411,9 @@ export function Offerwall() {
         })}
       </div>
 
-      {/* TAB 1 (DEFAULT): PARTNER COMPANIES */}
-      {mainTab === "walls" && (
+      {/* PARTNER COMPANIES VIEW */}
+      {mainTab === "partners" && (
         <div className="space-y-3.5">
-          {/* Category Filters */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             {CATEGORY_FILTERS.map((item) => {
               const active = category === item.key;
@@ -541,15 +437,15 @@ export function Offerwall() {
             })}
           </div>
 
-          {marketplaceError && (
+          {partnersError && (
             <div className="card-glass-dark p-3.5 border-rose-500/30 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs text-rose-300">
                 <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{marketplaceError}</span>
+                <span>{partnersError}</span>
               </div>
               <button
                 type="button"
-                onClick={loadMarketplace}
+                onClick={loadPartnerWalls}
                 className="px-3.5 min-h-[44px] rounded-xl bg-white/10 text-xs font-bold text-white shrink-0 whitespace-nowrap"
               >
                 Retry
@@ -559,62 +455,11 @@ export function Offerwall() {
 
           <PartnerWallsSection
             walls={sortedAndFilteredWalls}
-            loading={loadingMarketplace}
+            loading={loadingPartners}
             launchingProvider={launchingWallKey}
             onLaunchWall={handleLaunchWall}
-            onResetFilters={() => {
-              setCategory("all");
-              setSearchQuery("");
-            }}
+            onResetFilters={() => setCategory("all")}
           />
-        </div>
-      )}
-
-      {/* OPTIONAL TAB: DIRECT SYNCED OFFERS (SHOWN ONLY WHEN ADMIN HAS SYNCED DIRECT OFFERS) */}
-      {mainTab === "explore" && hasDirectOffers && (
-        <div className="space-y-3.5">
-          <div className="flex items-center gap-2">
-            <div className="flex-1 relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search direct offers..."
-                className="w-full h-11 pl-9 pr-3 rounded-xl bg-[#0b1329] border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
-              />
-            </div>
-
-            <div className="relative shrink-0">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <select
-                value={sort}
-                onChange={(e) => {
-                  tgHaptics.selection();
-                  setSort(e.target.value as SortOption);
-                }}
-                aria-label="Sort offers"
-                className="h-11 pl-8 pr-3 rounded-xl bg-[#0b1329] border border-white/10 text-xs font-bold text-slate-200 focus:outline-none focus:border-sky-500"
-              >
-                <option value="featured">Featured</option>
-                <option value="highest">Highest Pay</option>
-                <option value="fastest">Fastest</option>
-                <option value="newest">Newest</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-2.5">
-            {filteredOffers.map((offer) => (
-              <div key={offer.id}>
-                <OfferCard
-                  offer={offer}
-                  variant="list"
-                  onSelect={setSelectedOffer}
-                />
-              </div>
-            ))}
-          </div>
         </div>
       )}
 
@@ -630,15 +475,6 @@ export function Offerwall() {
           }
         />
       )}
-
-      {/* Offer Detail Sheet */}
-      <OfferDetailsSheet
-        offer={selectedOffer}
-        onClose={() => setSelectedOffer(null)}
-        onStartOffer={handleStartOffer}
-        onSubmitDispute={handleSubmitDispute}
-        startingOfferId={startingOfferId}
-      />
 
       {/* History Dispute Modal */}
       {disputePrompt.open && (
@@ -694,7 +530,7 @@ export function Offerwall() {
         </div>
       )}
 
-      {/* Hosted Partner Wall Viewer Modal */}
+      {/* Embedded Partner Wall Viewer Modal */}
       <AnimatePresence>
         {activeWallUrl && (
           <motion.div

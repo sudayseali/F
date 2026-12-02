@@ -48,7 +48,7 @@ export function OfferHistoryView({
     return (
       <div className="space-y-2.5">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="h-20 rounded-2xl bg-white/5 animate-pulse" />
+          <div key={i} className="h-20 rounded-2xl bg-white/5 border border-white/5" />
         ))}
       </div>
     );
@@ -60,9 +60,9 @@ export function OfferHistoryView({
     return (
       <div className="card-glass-dark p-6 text-center space-y-2">
         <Clock className="w-8 h-8 text-slate-500 mx-auto" />
-        <h3 className="text-sm font-bold text-white">No Offer Activity Yet</h3>
+        <h3 className="text-sm font-bold text-white">No Partner Activity Yet</h3>
         <p className="text-xs text-slate-400 max-w-xs mx-auto">
-          Start an offer or survey from the marketplace to track clicks, pending credits, and completed payouts here.
+          Open any partner company to complete games, apps, or surveys. Your automatic credits will appear here.
         </p>
       </div>
     );
@@ -70,9 +70,48 @@ export function OfferHistoryView({
 
   return (
     <div className="space-y-4">
+      {legacyLogs.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold text-slate-400 px-1">
+            Partner Offer Completions
+          </h3>
+          {legacyLogs.map((log) => {
+            const meta = getStatusBadge(log.status);
+            const Icon = meta.icon;
+            return (
+              <div
+                key={log.id}
+                className="card-glass-dark p-3.5 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Icon className={`w-4 h-4 shrink-0 ${meta.cls}`} />
+                    <span className="text-xs font-bold text-white uppercase">
+                      {log.provider}
+                    </span>
+                    <span className="text-[11px] text-slate-500 truncate">
+                      · #{log.external_transaction_id}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    {new Date(log.created_at).toLocaleString()}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-xs font-black text-emerald-400 tabular-nums">
+                    {log.status === "reversed" ? "-" : "+"}${formatUsd(log.amount)}
+                  </div>
+                  <div className={`text-[10px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {progressItems.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
+          <h3 className="text-xs font-bold text-slate-400 px-1">
             Offer Progress & Completions
           </h3>
           {progressItems.map((item) => {
@@ -110,7 +149,7 @@ export function OfferHistoryView({
                     <button
                       type="button"
                       onClick={() => onReportMissing(item.offer_id, item.click_id)}
-                      className="text-[10px] font-bold text-sky-400 hover:underline mt-0.5"
+                      className="text-[10px] font-bold text-sky-400 hover:underline mt-0.5 min-h-[32px]"
                     >
                       Missing Reward?
                     </button>
@@ -122,48 +161,9 @@ export function OfferHistoryView({
         </div>
       )}
 
-      {legacyLogs.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
-            Partner Wall Postbacks
-          </h3>
-          {legacyLogs.map((log) => {
-            const meta = getStatusBadge(log.status);
-            const Icon = meta.icon;
-            return (
-              <div
-                key={log.id}
-                className="card-glass-dark p-3 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <Icon className={`w-4 h-4 shrink-0 ${meta.cls}`} />
-                    <span className="text-xs font-bold text-white uppercase">
-                      {log.provider}
-                    </span>
-                    <span className="text-[11px] text-slate-500 truncate">
-                      #{log.external_transaction_id}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    {new Date(log.created_at).toLocaleString()}
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-xs font-black text-emerald-400 tabular-nums">
-                    {log.status === "reversed" ? "-" : "+"}${formatUsd(log.amount)}
-                  </div>
-                  <div className={`text-[10px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       {disputes.length > 0 && (
         <div className="space-y-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 px-1">
+          <h3 className="text-xs font-bold text-slate-400 px-1">
             Reward Support Tickets
           </h3>
           {disputes.map((d) => {
