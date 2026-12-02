@@ -1,6 +1,6 @@
 import {
   ArrowLeft, ExternalLink, RotateCw,
-  Layers, History, AlertCircle
+  Layers, History, AlertCircle, Star
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
+import { ASSETS_3D } from "../lib/assets";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
 import { OfferHistoryView } from "../components/offers/OfferHistoryView";
@@ -33,18 +34,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     supports_hosted_wall: true,
     configured_for_wall: true,
     categories: ["games", "apps", "surveys", "registration"],
-    note: "Games, apps, surveys & multi-reward campaigns.",
-  },
-  {
-    provider_key: "cpx",
-    display_name: "CPX Research",
-    integration_type: "survey_api",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["surveys"],
-    note: "Paid market research surveys with instant credit.",
+    note: "Install apps, complete surveys and more.",
   },
   {
     provider_key: "ayet",
@@ -55,18 +45,7 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     supports_hosted_wall: true,
     configured_for_wall: false,
     categories: ["games", "apps"],
-    note: "Level-based mobile games and app installs.",
-  },
-  {
-    provider_key: "torox",
-    display_name: "Torox",
-    integration_type: "hybrid",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["games", "apps", "registration"],
-    note: "Multi-stage gaming and registration rewards.",
+    note: "Play games, complete tasks and earn rewards.",
   },
   {
     provider_key: "lootably",
@@ -77,7 +56,18 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     supports_hosted_wall: true,
     configured_for_wall: false,
     categories: ["apps", "games", "surveys"],
-    note: "Interactive mobile apps and high-converting offers.",
+    note: "Install apps, play games and get rewarded.",
+  },
+  {
+    provider_key: "torox",
+    display_name: "Torox",
+    integration_type: "hybrid",
+    status: "active",
+    supports_custom_listing: false,
+    supports_hosted_wall: true,
+    configured_for_wall: false,
+    categories: ["games", "apps", "registration"],
+    note: "Complete offers and boost your earnings.",
   },
   {
     provider_key: "adgate",
@@ -88,40 +78,30 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     supports_hosted_wall: true,
     configured_for_wall: false,
     categories: ["apps", "games", "trial"],
-    note: "Global app discovery and trial offers.",
+    note: "Complete offers and earn rewards.",
   },
   {
-    provider_key: "tapjoy",
-    display_name: "Tapjoy",
-    integration_type: "hosted_wall",
+    provider_key: "cpx",
+    display_name: "CPX Research",
+    integration_type: "survey_api",
     status: "active",
     supports_custom_listing: false,
     supports_hosted_wall: true,
     configured_for_wall: false,
-    categories: ["games", "apps"],
-    note: "Hosted Partner Wall integration.",
+    categories: ["surveys"],
+    note: "Answer paid market surveys with instant credit.",
   },
 ];
 
-const CATEGORY_FILTERS = [
-  { key: "all", label: "All" },
-  { key: "games", label: "Games" },
-  { key: "apps", label: "Apps" },
-  { key: "surveys", label: "Surveys" },
-  { key: "registration", label: "Sign Up" },
-];
+const PARTNER_DISPLAY_ORDER = ["mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
   const [searchParams] = useSearchParams();
 
   const initialCategory = searchParams.get("category")?.toLowerCase() || "all";
-  const validInitialCategory = CATEGORY_FILTERS.some((c) => c.key === initialCategory)
-    ? initialCategory
-    : "all";
-
   const [mainTab, setMainTab] = useState<OfferwallTab>("partners");
-  const [category, setCategory] = useState(validInitialCategory);
+  const [category, setCategory] = useState(initialCategory);
 
   const [partnerWalls, setPartnerWalls] = useState<PartnerWallInfo[]>(FALLBACK_PARTNER_WALLS);
   const [userSummary, setUserSummary] = useState<OfferUserSummary>({
@@ -162,7 +142,7 @@ export function Offerwall() {
 
   useEffect(() => {
     const paramCat = searchParams.get("category")?.toLowerCase();
-    if (paramCat && CATEGORY_FILTERS.some((c) => c.key === paramCat)) {
+    if (paramCat) {
       setCategory(paramCat);
       setMainTab("partners");
     }
@@ -196,7 +176,7 @@ export function Offerwall() {
         setUserSummary(res.userSummary);
       }
     } catch (err: any) {
-      setPartnersError(err?.message || "Unable to load offer partners right now.");
+      setPartnersError(err?.message || "Unable to load offerwall partners right now.");
     } finally {
       setLoadingPartners(false);
     }
@@ -219,7 +199,7 @@ export function Offerwall() {
       setModalState({
         isOpen: true,
         title: "History Unavailable",
-        message: err?.message || "Could not load your offer history.",
+        message: err?.message || "Could not load your offer activity.",
         type: "error",
       });
     } finally {
@@ -254,7 +234,7 @@ export function Offerwall() {
     tgBackButton.hide();
   }, [activeWallUrl, closeWallViewer]);
 
-  const sortedAndFilteredWalls = useMemo(() => {
+  const orderedWalls = useMemo(() => {
     const filtered = partnerWalls.filter((w) => {
       if (category === "all") return true;
       const cats = (w.categories || []).map((c) => c.toLowerCase());
@@ -262,11 +242,15 @@ export function Offerwall() {
     });
 
     return [...filtered].sort((a, b) => {
-      const aReady = a.status === "active" && a.configured_for_wall ? 1 : 0;
-      const bReady = b.status === "active" && b.configured_for_wall ? 1 : 0;
-      if (aReady !== bReady) return bReady - aReady;
-      if (a.provider_key === "mylead") return -1;
-      if (b.provider_key === "mylead") return 1;
+      const aLive = a.status === "active" && a.configured_for_wall ? 1 : 0;
+      const bLive = b.status === "active" && b.configured_for_wall ? 1 : 0;
+      if (aLive !== bLive) return bLive - aLive;
+
+      const idxA = PARTNER_DISPLAY_ORDER.indexOf(a.provider_key);
+      const idxB = PARTNER_DISPLAY_ORDER.indexOf(b.provider_key);
+      if (idxA !== -1 || idxB !== -1) {
+        return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+      }
       return a.display_name.localeCompare(b.display_name);
     });
   }, [partnerWalls, category]);
@@ -327,37 +311,37 @@ export function Offerwall() {
 
   return (
     <div className="space-y-4 pb-6">
-      {/* Offerwall Partner Hub Header */}
-      <div className="hero-balance-card p-4 relative overflow-hidden">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <span className="text-xs font-semibold text-sky-200">
-            Partner Offerwalls
-          </span>
-          <span className="text-xs font-extrabold text-emerald-300 tabular-nums whitespace-nowrap">
+      {/* Choose an Offerwall Hero Banner matching mockup layout in Payvora dark colors */}
+      <div className="hero-balance-card p-5 relative overflow-hidden flex items-center justify-between gap-3">
+        <div className="absolute -right-6 -bottom-6 w-36 h-36 bg-sky-400/20 rounded-full blur-2xl pointer-events-none" />
+
+        <div className="flex-1 min-w-0 relative z-10">
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 mb-1.5">
+            <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
+            <span>Earn More</span>
+          </div>
+
+          <h2 className="text-2xl font-black text-white tracking-tight leading-tight">
+            Choose an Offerwall
+          </h2>
+          <p className="text-xs text-sky-100/85 mt-1 leading-relaxed max-w-[215px]">
+            Select a partner below to start earning rewards.
+          </p>
+
+          <div className="mt-2.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
             Earned: ${formatUsd(userSummary.totalEarned)}
-          </span>
+            <span className="text-sky-200/70 font-normal"> · </span>
+            <span className="text-sky-100/90">{userSummary.completedCount} completed</span>
+          </div>
         </div>
 
-        <h2 className="text-xl font-black text-white tracking-tight">
-          Payvora Offer Partners
-        </h2>
-        <p className="text-xs text-sky-100/85 mt-1 max-w-sm leading-relaxed">
-          Tap any partner company below to open its tasks, games, and surveys directly inside Payvora.
-        </p>
-
-        <div className="grid grid-cols-3 gap-2 mt-3 pt-3 border-t border-white/15 text-center">
-          <div>
-            <div className="text-[11px] font-medium text-sky-200/80">Started</div>
-            <div className="text-sm font-black text-white tabular-nums">{userSummary.startedCount}</div>
-          </div>
-          <div>
-            <div className="text-[11px] font-medium text-sky-200/80">Pending</div>
-            <div className="text-sm font-black text-amber-300 tabular-nums">{userSummary.pendingCount}</div>
-          </div>
-          <div>
-            <div className="text-[11px] font-medium text-sky-200/80">Completed</div>
-            <div className="text-sm font-black text-emerald-300 tabular-nums">{userSummary.completedCount}</div>
-          </div>
+        <div className="relative shrink-0 w-24 h-24 flex items-center justify-center">
+          <img
+            src={ASSETS_3D.giftBox}
+            alt="Offerwall Rewards"
+            referrerPolicy="no-referrer"
+            className="w-24 h-24 object-contain drop-shadow-[0_12px_24px_rgba(2,132,199,0.6)]"
+          />
         </div>
       </div>
 
@@ -368,74 +352,73 @@ export function Offerwall() {
             <div>
               <div className="font-bold text-rose-100">VPN or Proxy Detected</div>
               <div className="text-[11px] text-rose-200/80">
-                Please disable your VPN or proxy connection, then tap Retry to unlock offers.
+                Please disable your VPN or proxy connection, then tap Retry.
               </div>
             </div>
           </div>
           <button
             type="button"
             onClick={loadPartnerWalls}
-            className="px-3 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
+            className="px-3.5 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Primary 2-Tab Navigation */}
-      <div className="grid grid-cols-2 gap-1.5 bg-[#0b1329] p-1 rounded-2xl border border-white/10">
-        {[
-          { key: "partners" as const, label: "Offer Partners", icon: Layers },
-          { key: "history" as const, label: "My Activity", icon: History },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = mainTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => {
-                tgHaptics.selection();
-                setMainTab(tab.key);
-              }}
-              className={`min-h-[44px] rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? "bg-[#0284c7] text-white shadow-md shadow-sky-500/25"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
+      {/* Clean Section Header & Activity Switcher */}
+      <div className="flex items-center justify-between gap-2 px-1">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[#38bdf8] shrink-0" />
+            <h3 className="text-base font-extrabold text-white tracking-tight truncate">
+              {mainTab === "partners" ? "Offerwall Partners" : "My Offer Activity"}
+            </h3>
+          </div>
+          <p className="text-xs text-slate-400 mt-0.5 truncate">
+            {mainTab === "partners"
+              ? "Complete offers from our trusted partners and earn rewards."
+              : "Track completed postbacks and pending rewards."}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            tgHaptics.selection();
+            setMainTab((prev) => (prev === "partners" ? "history" : "partners"));
+          }}
+          className="px-3.5 min-h-[44px] rounded-xl bg-[#0b1329] border border-white/10 text-xs font-bold text-sky-300 hover:text-white flex items-center gap-1.5 shrink-0 whitespace-nowrap active:scale-95 transition-transform"
+        >
+          {mainTab === "partners" ? (
+            <>
+              <History className="w-3.5 h-3.5" />
+              <span>Activity</span>
+            </>
+          ) : (
+            <>
+              <Layers className="w-3.5 h-3.5" />
+              <span>Partners</span>
+            </>
+          )}
+        </button>
       </div>
 
       {/* PARTNER COMPANIES VIEW */}
       {mainTab === "partners" && (
-        <div className="space-y-3.5">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-            {CATEGORY_FILTERS.map((item) => {
-              const active = category === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    tgHaptics.selection();
-                    setCategory(item.key);
-                  }}
-                  className={`px-4 min-h-[44px] rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors active:scale-95 ${
-                    active
-                      ? "bg-[#0284c7] text-white shadow-md shadow-sky-500/30"
-                      : "bg-[#0c162e] text-slate-300 hover:text-white border border-white/10"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
+        <div className="space-y-3">
+          {category !== "all" && (
+            <div className="flex items-center justify-between px-1 text-xs text-slate-400">
+              <span>Showing partners for {category}</span>
+              <button
+                type="button"
+                onClick={() => setCategory("all")}
+                className="text-sky-400 font-bold min-h-[36px] px-2"
+              >
+                Show All
+              </button>
+            </div>
+          )}
 
           {partnersError && (
             <div className="card-glass-dark p-3.5 border-rose-500/30 flex items-center justify-between gap-3">
@@ -454,7 +437,7 @@ export function Offerwall() {
           )}
 
           <PartnerWallsSection
-            walls={sortedAndFilteredWalls}
+            walls={orderedWalls}
             loading={loadingPartners}
             launchingProvider={launchingWallKey}
             onLaunchWall={handleLaunchWall}
