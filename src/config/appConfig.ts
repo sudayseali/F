@@ -21,7 +21,7 @@ export const APP_CONFIG = {
 
   // Daily Check-In Rewards
   rewards: {
-    dailyCheckInPoints: 50, // +50 PTS every 24 hours
+    dailyCheckInPoints: 10, // +10 PTS ($0.01) every 24 hours
     referralBonusPercent: 10, // 10% lifetime commission on referrals
   },
 

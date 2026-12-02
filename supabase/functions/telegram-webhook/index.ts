@@ -69,7 +69,7 @@ function buildWelcomeMessage(appUrl: string, startParam: string | null = null) {
     "",
     "<b>What can you do?</b>",
     "✅ Complete daily tasks &amp; high-paying offerwalls.",
-    "✅ Claim +50 PTS Daily Check-In every 24 hours.",
+    "✅ Claim +10 PTS ($0.01) Daily Check-In every 24 hours.",
     "✅ Invite friends &amp; earn 10% lifetime commission.",
     "✅ Withdraw directly to USDT (TRC20 / BEP20) or TRX.",
     "",

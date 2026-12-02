@@ -53,7 +53,7 @@ Bogga **`Offerwall.tsx`** iyo nidaamka offers-ka ee backend-ku (`offers_api`, `o
 
 ### 4. Wallet, Lacag-bixinta (Withdrawals) & Daily Rewards
 - **Qiyaasta Dhibcaha:** `1 USD = 1,000 PTS`.
-- **Daily Check-In (`daily_checkin`):** User-ku wuxuu 24-kii saacba mar qaadan karaa **`+50 PTS`** isagoo leh ilaalinta VPN & rate limiting.
+- **Daily Check-In (`daily_checkin`):** User-ku wuxuu 24-kii saacba mar qaadan karaa **`+10 PTS` (`$0.01`)** isagoo leh ilaalinta VPN & rate limiting.
 - **Hababka Lacag-bixinta (`Wallet.tsx` & `withdraw`):**
   - **USDT (TRC20)** — ugu yaraan `$1.00`
   - **USDT (BEP20)** — ugu yaraan `$1.00`
@@ -115,7 +115,7 @@ Bogga **`Referrals.tsx`** wuxuu user kasta siiyaa link u gaar ah (`https://t.me/
 │   │   ├── submit_task/         # Manual proof SHA-256 verification + Auto Telegram Join verification
 │   │   ├── admin_api/           # Admin Console RBAC endpoints
 │   │   ├── verify_task_submission/ # Legacy/admin task review hook
-│   │   ├── daily_checkin/       # 24h +50 PTS claim endpoint
+│   │   ├── daily_checkin/       # 24h +10 PTS ($0.01) claim endpoint
 │   │   ├── withdraw/            # Atomic crypto payout requests
 │   │   ├── offers_api/          # Custom offers catalog, user offer history & disputes
 │   │   ├── offer_click/         # Opaque pv_ click tracking & partner redirect

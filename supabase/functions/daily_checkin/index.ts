@@ -64,8 +64,8 @@ serve(async (req: Request) => {
       return errorResponse(new AppError(result?.error || "Daily reward already claimed.", 400, "ALREADY_CLAIMED"), req);
     }
 
-    const rewardAmount = Number(result.reward_amount ?? 0.05);
-    const ptsAmount = Number(result.points ?? 50);
+    const rewardAmount = Number(result.reward_amount ?? 0.01);
+    const ptsAmount = Number(result.points ?? 10);
     const formattedReward = formatUsdAmount(rewardAmount);
 
     await sendUserAlert(supabaseAdmin, {

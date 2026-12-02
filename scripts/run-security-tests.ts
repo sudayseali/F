@@ -631,12 +631,22 @@ async function runAllSecurityTests() {
     recordTest("AUDIT-09", "Frontend refresh and session restoration from storage", "Session Resilience", restored, "RESTORED_AFTER_REFRESH", restored ? "RESTORED_AFTER_REFRESH" : "Session Lost On Refresh");
   }
 
-  // AUDIT-10: Daily Check-In with valid authenticated session
+  // AUDIT-10: Daily Check-In with valid authenticated session ($0.01 = 10 PTS)
   {
+    const fs = await import("fs");
+    const path = await import("path");
+    const { APP_CONFIG } = await import("../src/config/appConfig.ts");
+    const dailyMigrationSql = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260529000000_daily_checkin_reward_001.sql"),
+      "utf8"
+    );
     const userSession = { uuid: "user-1234-uuid", balance: 1.00 };
-    const checkinRpc = (uId: string) => uId ? { success: true, reward_amount: 0.05, new_balance: 1.05 } : { success: false, error: "UNAUTHORIZED" };
+    const checkinRpc = (uId: string) => uId ? { success: true, reward_amount: 0.01, points: 10, new_balance: 1.01 } : { success: false, error: "UNAUTHORIZED" };
     const checkinResult = checkinRpc(userSession.uuid);
-    recordTest("AUDIT-10", "Daily Check-In with valid authenticated user", "Daily Reward Security", Boolean(checkinResult.success && checkinResult.new_balance === 1.05), "REWARD_CLAIMED ($0.05)", checkinResult.success ? "REWARD_CLAIMED ($0.05)" : "Claim Failed");
+    const sqlHas001 = dailyMigrationSql.includes("0.0100") && dailyMigrationSql.includes("v_points INTEGER := 10");
+    const configHas10Pts = APP_CONFIG.rewards.dailyCheckInPoints === 10;
+    const ok = Boolean(checkinResult.success && checkinResult.new_balance === 1.01 && sqlHas001 && configHas10Pts);
+    recordTest("AUDIT-10", "Daily Check-In with valid authenticated user ($0.01 / 10 PTS)", "Daily Reward Security", ok, "REWARD_CLAIMED ($0.01, SQL+Config=true)", ok ? "REWARD_CLAIMED ($0.01)" : `Failed (sql=${sqlHas001}, cfg=${configHas10Pts})`);
   }
 
   // AUDIT-11: Daily Check-In without authentication rejection

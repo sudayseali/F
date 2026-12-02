@@ -297,7 +297,9 @@ export function Dashboard() {
                 +{APP_CONFIG.rewards.dailyCheckInPoints} PTS
               </span>
             </div>
-            <p className="text-[11px] text-sky-100/80 mt-0.5">Claim daily rewards every 24 hours</p>
+            <p className="text-[11px] text-sky-100/80 mt-0.5">
+              Claim ${formatUsd(APP_CONFIG.rewards.dailyCheckInPoints / APP_CONFIG.pointsRatio)} every 24 hours
+            </p>
           </div>
         </div>
 
