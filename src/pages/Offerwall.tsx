@@ -93,6 +93,17 @@ const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
     categories: ["games", "apps"],
     note: "Hosted Partner Wall integration.",
   },
+  {
+    provider_key: "mylead",
+    display_name: "MyLead",
+    integration_type: "hosted_wall",
+    status: "active",
+    supports_custom_listing: false,
+    supports_hosted_wall: true,
+    configured_for_wall: true,
+    categories: ["games", "apps", "surveys", "registration"],
+    note: "MyLead OfferWall Rewards hosted wall & S2S postbacks.",
+  },
 ];
 
 const CATEGORY_FILTERS = [

@@ -8,6 +8,7 @@ import { AdGemAdapter } from "./adgem.ts";
 import { AdscendAdapter } from "./adscend.ts";
 import { CpxAdapter } from "./cpx.ts";
 import { TapjoyAdapter } from "./tapjoy.ts";
+import { MyLeadAdapter } from "./mylead.ts";
 import { md5Hex } from "../crypto.ts";
 
 const ADAPTER_INSTANCES: OfferProviderAdapter[] = [
@@ -19,6 +20,7 @@ const ADAPTER_INSTANCES: OfferProviderAdapter[] = [
   new AdscendAdapter(),
   new CpxAdapter(),
   new TapjoyAdapter(),
+  new MyLeadAdapter(),
 ];
 
 const ADAPTER_MAP = new Map<string, OfferProviderAdapter>(
@@ -133,6 +135,46 @@ export function buildHostedWallLaunchUrl(
       return { url: hostedUrl.replace(/\{user_id\}/g, safeUser) };
     }
     return { url: hostedUrl };
+  }
+
+  if (key === "mylead") {
+    const wallUrlEnv = (Deno.env.get("MYLEAD_WALL_URL") || "").trim();
+    const lockerId = (Deno.env.get("MYLEAD_LOCKER_ID") || "").trim();
+    const cleanTemplate = (templateOverride || "").trim();
+    const usableTemplate =
+      cleanTemplate && !cleanTemplate.includes("{locker_id}") ? cleanTemplate : "";
+
+    const baseUrl =
+      wallUrlEnv ||
+      (lockerId ? `https://reward-me.eu/${encodeURIComponent(lockerId)}` : usableTemplate);
+
+    if (!baseUrl) {
+      return {
+        url: null,
+        reason: "MyLead Partner Wall awaits MYLEAD_LOCKER_ID (or MYLEAD_WALL_URL) configuration.",
+      };
+    }
+
+    try {
+      const normalized = baseUrl
+        .replace(/\{user_id\}/g, safeUser)
+        .replace(/\{player_id\}/g, safeUser);
+      const parsed = new URL(normalized);
+      const host = parsed.hostname.toLowerCase();
+      const allowedHosts = ["reward-me.eu", "mylead.global", "mylead.eu"];
+      if (!allowedHosts.some((d) => host === d || host.endsWith(`.${d}`))) {
+        return { url: null, reason: "Invalid MyLead wall domain." };
+      }
+      if (!parsed.searchParams.has("player_id")) {
+        parsed.searchParams.set("player_id", userRef);
+      }
+      if (!parsed.searchParams.has("ml_sub1")) {
+        parsed.searchParams.set("ml_sub1", userRef);
+      }
+      return { url: parsed.toString() };
+    } catch {
+      return { url: null, reason: "Invalid MyLead Hosted Wall URL format." };
+    }
   }
 
   return { url: null, reason: `Unknown provider '${providerKey}'` };

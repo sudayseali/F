@@ -12,6 +12,7 @@ const PROVIDER_ICON_MAP: Record<string, string> = {
   adgem: ASSETS_3D.rocket,
   adscend: ASSETS_3D.giftBox,
   tapjoy: ASSETS_3D.starCoin,
+  mylead: ASSETS_3D.walletCoins,
 };
 
 interface PartnerWallsSectionProps {
