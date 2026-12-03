@@ -21,7 +21,7 @@ import {
 } from "../contexts/AlertsContext";
 import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatUsd } from "../lib/utils";
+import { formatCoins, formatUsd } from "../lib/utils";
 import { PayvoraLoadingState } from "./PayvoraSpinner";
 
 function formatAlertDate(iso: string): string {
@@ -262,7 +262,9 @@ export function AlertsDrawer() {
                             </span>
                             {typeof item.amount === "number" && item.amount > 0 && (
                               <span className="text-[11px] font-extrabold text-emerald-400 tabular-nums shrink-0">
-                                +${formatUsd(item.amount)}
+                                {item.event_key?.startsWith("withdrawal")
+                                  ? `-$${formatUsd(item.amount)}`
+                                  : `+${formatCoins(item.amount)}`}
                               </span>
                             )}
                           </div>

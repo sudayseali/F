@@ -1,7 +1,7 @@
 import { ChevronRight, Clock, AlertCircle, CheckCircle2, Flame } from "lucide-react";
 import { useState } from "react";
 import { ASSETS_3D } from "../../lib/assets";
-import { formatUsd } from "../../lib/utils";
+import { formatCoins } from "../../lib/utils";
 import type { MarketplaceOffer, OfferCategory } from "../../types";
 
 function getCategoryFallbackIcon(category: OfferCategory): string {
@@ -99,7 +99,7 @@ export function OfferCard({ offer, onSelect, variant = "list" }: OfferCardProps)
 
         <div className="flex items-center justify-between mt-3 pt-2.5 border-t border-white/5">
           <div className="text-sm font-black text-emerald-400 tabular-nums">
-            {offer.is_estimated_reward ? "Est. " : "+"}${formatUsd(offer.user_reward)}
+            {offer.is_estimated_reward ? "Est. " : "+"}{formatCoins(offer.user_reward)}
           </div>
           <span className="text-[11px] font-bold text-sky-300 flex items-center gap-0.5">
             <span>View</span>
@@ -159,7 +159,7 @@ export function OfferCard({ offer, onSelect, variant = "list" }: OfferCardProps)
 
       <div className="shrink-0 text-right flex flex-col items-end justify-center gap-1">
         <div className="text-sm font-black text-emerald-400 tabular-nums">
-          {offer.is_estimated_reward ? "~" : "+"}${formatUsd(offer.user_reward)}
+          {offer.is_estimated_reward ? "~" : "+"}{formatCoins(offer.user_reward)}
         </div>
         {offer.progress_status !== "available" ? (
           <span

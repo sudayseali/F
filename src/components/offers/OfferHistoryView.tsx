@@ -1,5 +1,5 @@
 import { CheckCircle2, Clock, XCircle, AlertTriangle, PlayCircle, MessageSquare } from "lucide-react";
-import { formatUsd } from "../../lib/utils";
+import { formatCoins } from "../../lib/utils";
 import type { OfferDisputeItem, OfferHistoryProgressItem } from "../../types";
 
 interface OfferHistoryViewProps {
@@ -99,7 +99,7 @@ export function OfferHistoryView({
                 </div>
                 <div className="text-right shrink-0">
                   <div className="text-xs font-black text-emerald-400 tabular-nums">
-                    {log.status === "reversed" ? "-" : "+"}${formatUsd(log.amount)}
+                    {log.status === "reversed" ? "-" : "+"}{formatCoins(log.amount)}
                   </div>
                   <div className={`text-[10px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
                 </div>
@@ -142,7 +142,7 @@ export function OfferHistoryView({
 
                 <div className="text-right shrink-0">
                   <div className="text-sm font-black text-emerald-400 tabular-nums">
-                    {item.progress_status === "reversed" ? "-" : "+"}${formatUsd(displayAmount)}
+                    {item.progress_status === "reversed" ? "-" : "+"}{formatCoins(displayAmount)}
                   </div>
                   <div className={`text-[10px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
                   {item.progress_status === "started" && (

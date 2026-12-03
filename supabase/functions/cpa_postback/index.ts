@@ -7,7 +7,7 @@ import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { getClientIp } from "../_shared/rate-limit.ts";
-import { formatUsdAmount, isValidUuid } from "../_shared/validation.ts";
+import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
 
 serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -168,7 +168,7 @@ serve(async (req) => {
       category: "offer",
       eventKey: "offer_credited",
       title: `${network.toUpperCase()} Offer Reward Credited!`,
-      message: `Your ${network.toUpperCase()} offer conversion was verified and +$${formatUsdAmount(roundedPayout)} has been added to your wallet.`,
+      message: `Your ${network.toUpperCase()} offer conversion was verified and +${formatCoinsAmount(roundedPayout)} has been added to your wallet.`,
       amount: roundedPayout,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",

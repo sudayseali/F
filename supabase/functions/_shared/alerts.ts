@@ -1,7 +1,7 @@
 // supabase/functions/_shared/alerts.ts
 // Unified non-blocking Referral, Task & Offers Alert Dispatcher (In-App Inbox + Telegram Bot Push)
 
-import { formatUsdAmount } from "./validation.ts";
+import { formatCoinsAmount, formatUsdAmount } from "./validation.ts";
 
 export type AlertCategory = "referral" | "task" | "offer" | "system";
 
@@ -209,7 +209,11 @@ export async function sendUserAlert(
 
     if (shouldPushTelegram && telegramId) {
       const amountLine =
-        amountVal !== null && amountVal > 0 ? `\n💵 Amount: <b>+$${formatUsdAmount(amountVal)}</b>` : "";
+        amountVal !== null && amountVal > 0
+          ? params.eventKey.startsWith("withdrawal")
+            ? `\n💵 Amount: <b>$${formatUsdAmount(amountVal)}</b>`
+            : `\n🪙 Reward: <b>+${formatCoinsAmount(amountVal)}</b>`
+          : "";
       const defaultHtml = `${getCategoryBadge(params.category)}\n\n<b>${escapeHtml(params.title)}</b>\n${escapeHtml(params.message)}${amountLine}`;
       telegramSent = await pushTelegramAlert(
         telegramId,
@@ -291,7 +295,7 @@ export async function notifyReferrerOfCommission(
       category: "referral",
       eventKey: "referral_commission",
       title: "Referral Commission Earned!",
-      message: `${inviteeName} completed ${sourceLabel} ($${formatUsdAmount(baseRewardAmount)}). Your ${pct}% lifetime bonus (+$${formatUsdAmount(commission)}) has been credited.`,
+      message: `${inviteeName} completed ${sourceLabel} (${formatCoinsAmount(baseRewardAmount)}). Your ${pct}% lifetime bonus (+${formatCoinsAmount(commission)}) has been credited.`,
       amount: commission,
       actionUrl: "/referrals",
       ctaLabel: "🤝 View Referrals",
@@ -332,7 +336,7 @@ export async function broadcastNewTaskAlert(
 
     const rewardNum = Number(task.reward || 0);
     const title = `New Task: ${task.title}`;
-    const message = `Earn +$${formatUsdAmount(rewardNum)} in the ${task.category || "Tasks"} category before available slots fill up.`;
+    const message = `Earn +${formatCoinsAmount(rewardNum)} in the ${task.category || "Tasks"} category before available slots fill up.`;
     const actionUrl = `/tasks/${task.id}`;
 
     // Log notifications in DB
@@ -367,7 +371,7 @@ export async function broadcastNewTaskAlert(
       "📌 <b>New High-Paying Task Live!</b>",
       "",
       `📝 <b>${escapeHtml(task.title)}</b>`,
-      `💵 Reward: <b>+$${formatUsdAmount(rewardNum)}</b>`,
+      `🪙 Reward: <b>+${formatCoinsAmount(rewardNum)}</b>`,
       `🏷 Category: ${escapeHtml(task.category || "General")}`,
       "",
       "⚡ Complete it now before slots run out!",

@@ -12,7 +12,7 @@ import {
   processProviderPostback,
 } from "../_shared/offers/postback-processor.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
-import { formatUsdAmount, isValidUuid } from "../_shared/validation.ts";
+import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -131,7 +131,7 @@ serve(async (req) => {
           category: "offer",
           eventKey: "offer_credited",
           title: "Offer Reward Credited!",
-          message: `Your partner offer completed and +$${formatUsdAmount(roundedReward)} has been credited to your wallet.`,
+          message: `Your partner offer completed and +${formatCoinsAmount(roundedReward)} has been credited to your wallet.`,
           amount: roundedReward,
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",

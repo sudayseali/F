@@ -7,7 +7,7 @@ import { sendUserAlert, notifyReferrerOfCommission } from "../alerts.ts";
 import { getProviderAdapter } from "../providers/registry.ts";
 import type { PostbackRequestContext } from "../providers/types.ts";
 import { buildRewardCalculator, loadCommissionConfig } from "./reward-engine.ts";
-import { isValidUuid, formatUsdAmount } from "../validation.ts";
+import { isValidUuid, formatCoinsAmount } from "../validation.ts";
 
 export interface PostbackProcessOptions {
   req: Request;
@@ -358,7 +358,7 @@ export async function processProviderPostback(
         category: "offer",
         eventKey: "offer_chargeback",
         title: `${adapter.displayName} Reward Reversed`,
-        message: `A conversion (${reversal.externalTransactionId}) was reversed by ${adapter.displayName}. Adjusted amount: -$${formatUsdAmount(revRes.deducted || 0)}.`,
+        message: `A conversion (${reversal.externalTransactionId}) was reversed by ${adapter.displayName}. Adjusted amount: -${formatCoinsAmount(revRes.deducted || 0)}.`,
         actionUrl: "/offerwall",
         ctaLabel: "🎁 View Offers",
         metadata: {
@@ -552,7 +552,7 @@ export async function processProviderPostback(
     category: "offer",
     eventKey: "offer_credited",
     title: `${adapter.displayName} Reward Credited!`,
-    message: `${attr.offerTitle ? `"${attr.offerTitle}"` : `Your ${adapter.displayName} offer`} completed and +$${formatUsdAmount(split.userReward)} has been credited to your wallet.`,
+    message: `${attr.offerTitle ? `"${attr.offerTitle}"` : `Your ${adapter.displayName} offer`} completed and +${formatCoinsAmount(split.userReward)} has been credited to your wallet.`,
     amount: split.userReward,
     actionUrl: "/wallet",
     ctaLabel: "💰 View Wallet",

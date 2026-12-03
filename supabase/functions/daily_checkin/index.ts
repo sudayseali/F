@@ -9,7 +9,7 @@ import { verifyUserRequest } from "../_shared/auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
-import { formatUsdAmount } from "../_shared/validation.ts";
+import { formatCoinsAmount, formatUsdAmount } from "../_shared/validation.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -66,22 +66,23 @@ serve(async (req: Request) => {
 
     const rewardAmount = Number(result.reward_amount ?? 0.01);
     const ptsAmount = Number(result.points ?? 10);
-    const formattedReward = formatUsdAmount(rewardAmount);
+    const newBal = Number(result.new_balance || 0);
+    const coinsRewardText = formatCoinsAmount(rewardAmount);
 
     await sendUserAlert(supabaseAdmin, {
       userId,
       category: "system",
       eventKey: "daily_checkin_claimed",
       title: "Daily Check-In Claimed!",
-      message: `You received +${ptsAmount} PTS (+$${formattedReward}). New wallet balance: $${formatUsdAmount(Number(result.new_balance || 0))}.`,
+      message: `You received +${coinsRewardText}. New wallet balance: ${formatCoinsAmount(newBal)} ($${formatUsdAmount(newBal)}).`,
       amount: rewardAmount,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",
-      metadata: { points: ptsAmount, claimed_at: result.claimed_at },
+      metadata: { points: ptsAmount, coins: ptsAmount, claimed_at: result.claimed_at },
     });
 
     return successResponse({
-      message: `Daily reward claimed successfully! +${ptsAmount} PTS ($${formattedReward}) added to your wallet balance.`,
+      message: `Daily reward claimed successfully! +${coinsRewardText} added to your wallet balance.`,
       reward_amount: rewardAmount,
       points: ptsAmount,
       new_balance: result.new_balance,

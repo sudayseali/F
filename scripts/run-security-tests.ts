@@ -1711,6 +1711,38 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 44 (REMED-33): Coin Display Conversion (1,000 Coins = $1 USD) & Coin Task Input Support
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const { formatCoins, usdToCoins, coinsToUsd, COINS_PER_USD } = await import("../src/lib/utils.ts");
+    const validationSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/_shared/validation.ts"), "utf8");
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+
+    const ratioOk = COINS_PER_USD === 1000;
+    const fmt1 = formatCoins(0.001) === "1 Coin";
+    const fmt250 = formatCoins(0.25) === "250 Coins";
+    const fmt1000 = formatCoins(1) === "1,000 Coins";
+    const roundTripOk = usdToCoins(coinsToUsd(250)) === 250 && coinsToUsd(10) === 0.01;
+
+    const backendCoinsOk =
+      validationSrc.includes("export function parseTaskRewardToUsd") &&
+      validationSrc.includes("export function formatCoinsAmount") &&
+      adminApiSrc.includes("parseTaskRewardToUsd") &&
+      adminApiSrc.includes("reward_coins: usdToCoins");
+
+    const passed = ratioOk && fmt1 && fmt250 && fmt1000 && roundTripOk && backendCoinsOk;
+
+    recordTest(
+      "REMED-33",
+      "Platform Coins conversion (1,000 Coins = $1 USD) & Admin Coin task reward parser",
+      "Data & Currency Consistency",
+      passed,
+      "1,000 Coins/$1 ratio, Coin formatting, and Coin task parser intact",
+      `Ratio=${COINS_PER_USD}, 1=${formatCoins(0.001)}, 250=${formatCoins(0.25)}, 1000=${formatCoins(1)}, Backend=${backendCoinsOk}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

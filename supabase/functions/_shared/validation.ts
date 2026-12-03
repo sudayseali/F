@@ -3,6 +3,30 @@
 
 import { AppError } from './errors.ts';
 
+export const COINS_PER_USD = 1000;
+
+export function usdToCoins(usdAmount: unknown): number {
+  const num = typeof usdAmount === 'number' ? usdAmount : Number(usdAmount ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  const scaled = Math.round((num * COINS_PER_USD + Number.EPSILON * Math.sign(num)) * 100) / 100;
+  return Math.abs(scaled) < 1e-6 ? 0 : scaled;
+}
+
+export function coinsToUsd(coinsAmount: unknown): number {
+  const num = typeof coinsAmount === 'number' ? coinsAmount : Number(coinsAmount ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num / COINS_PER_USD + Number.EPSILON * Math.sign(num)) * 10000) / 10000;
+}
+
+export function formatCoinsAmount(usdAmount: unknown, withUnit = true): string {
+  const coins = usdToCoins(usdAmount);
+  const formatted = Number.isInteger(coins)
+    ? coins.toLocaleString('en-US')
+    : coins.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  if (!withUnit) return formatted;
+  return `${formatted} ${Math.abs(coins) === 1 ? 'Coin' : 'Coins'}`;
+}
+
 export function formatUsdAmount(amount: unknown, maxDecimals = 4): string {
   const num = typeof amount === 'number' ? amount : Number(amount ?? 0);
   if (!Number.isFinite(num)) return '0.00';
@@ -14,6 +38,39 @@ export function formatUsdAmount(amount: unknown, maxDecimals = 4): string {
   const minTwo = frac.slice(0, 2).padEnd(2, '0');
   const extra = frac.slice(2).replace(/0+$/, '');
   return `${whole}.${minTwo}${extra}`;
+}
+
+export function parseTaskRewardToUsd(input: {
+  reward?: unknown;
+  rewardCoins?: unknown;
+  reward_coins?: unknown;
+  rewardUnit?: unknown;
+}): number {
+  const explicitCoins = input.rewardCoins ?? input.reward_coins;
+  const hasExplicitCoins =
+    explicitCoins !== undefined && explicitCoins !== null && String(explicitCoins).trim() !== '';
+  const unitIsCoins = String(input.rewardUnit || '').trim().toLowerCase() === 'coins';
+
+  if (hasExplicitCoins || unitIsCoins) {
+    const rawCoins = hasExplicitCoins ? explicitCoins : input.reward;
+    const coinVal = typeof rawCoins === 'number' ? rawCoins : parseFloat(String(rawCoins));
+    if (!Number.isFinite(coinVal)) {
+      throw new AppError('Invalid coin reward amount.', 400, 'INVALID_AMOUNT');
+    }
+    if (coinVal < 1) {
+      throw new AppError('Task reward must be at least 1 Coin.', 400, 'AMOUNT_TOO_LOW');
+    }
+    if (coinVal > 100000) {
+      throw new AppError('Task reward exceeds maximum limit of 100,000 Coins.', 400, 'AMOUNT_TOO_HIGH');
+    }
+    const wholeCoins = Math.floor(coinVal + 1e-9);
+    if (wholeCoins < 1) {
+      throw new AppError('Task reward must be at least 1 Coin.', 400, 'AMOUNT_TOO_LOW');
+    }
+    return Math.round((wholeCoins / COINS_PER_USD) * 1000) / 1000;
+  }
+
+  return validatePositiveAmount(input.reward, 0.001, 100.0, 3);
 }
 
 export function validatePositiveAmount(amount: any, min = 1.0, max = 10000.0, decimals = 2): number {

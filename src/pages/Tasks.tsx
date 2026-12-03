@@ -14,7 +14,7 @@ import {
   MAX_TASK_RESUBMISSION_ATTEMPTS,
   TASK_CATEGORY_TABS,
 } from "../lib/taskLifecycle";
-import { formatUsd } from "../lib/utils";
+import { formatCoins } from "../lib/utils";
 import type { TaskItem, UserTaskSubmissionItem } from "../types";
 
 type TaskViewMode = "available" | "pending" | "completed" | "rejected";
@@ -62,7 +62,7 @@ export function Tasks() {
             id: task.id,
             category: task.category || "Other",
             title: task.title,
-            pay: `$${formatUsd(task.reward)}`,
+            pay: `+${formatCoins(task.reward)}`,
             timeToComplete: task.job_length ? `${task.job_length}m` : "5m",
             available,
             pendingCount: pending,
@@ -397,7 +397,7 @@ export function Tasks() {
             </div>
             <span className="text-[10px] text-slate-400 font-medium">Task Earned</span>
             <span className="text-sm font-black text-emerald-400 tabular-nums mt-0.5">
-              +${formatUsd(taskStats.earned)}
+              +{formatCoins(taskStats.earned)}
             </span>
           </button>
 
@@ -633,7 +633,7 @@ export function Tasks() {
                   {pendingSubmissions.length} {pendingSubmissions.length === 1 ? "task" : "tasks"} awaiting review
                 </span>
                 <span className="text-amber-300 font-extrabold tabular-nums">
-                  +${formatUsd(taskStats.pendingAmount)} pending
+                  +{formatCoins(taskStats.pendingAmount)} pending
                 </span>
               </div>
             )}
@@ -673,7 +673,7 @@ export function Tasks() {
                   </div>
                   <div className="text-right shrink-0 flex items-center gap-1.5">
                     <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
-                      +${formatUsd(sub.task_reward)}
+                      +{formatCoins(sub.task_reward)}
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                   </div>
@@ -689,7 +689,7 @@ export function Tasks() {
                   {completedSubmissions.length} {completedSubmissions.length === 1 ? "task" : "tasks"} completed
                 </span>
                 <span className="text-emerald-300 font-extrabold tabular-nums">
-                  Total Earned: +${formatUsd(taskStats.earned)}
+                  Total Earned: +{formatCoins(taskStats.earned)}
                 </span>
               </div>
             )}
@@ -731,7 +731,7 @@ export function Tasks() {
                     </div>
                     <div className="text-right shrink-0 flex items-center gap-1.5">
                       <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums">
-                        +${formatUsd(earnedAmt)}
+                        +{formatCoins(earnedAmt)}
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
                     </div>

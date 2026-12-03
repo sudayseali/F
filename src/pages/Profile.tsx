@@ -7,7 +7,7 @@ import { tgHaptics, openTgLink } from "../lib/telegram";
 
 import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatUsd } from "../lib/utils";
+import { formatUsd, formatCoins } from "../lib/utils";
 
 export function Profile() {
   const { user, runtimeConfig } = useTelegram();
@@ -119,6 +119,9 @@ export function Profile() {
           <div className="text-[11px] text-slate-400 font-medium mb-0.5">Wallet Balance</div>
           <div className="text-sm font-bold text-emerald-400 tabular-nums">
             ${formatUsd(user?.balance || 0)}
+          </div>
+          <div className="text-[11px] font-semibold text-amber-300/90 tabular-nums mt-0.5">
+            ≈ {formatCoins(user?.balance || 0)}
           </div>
         </div>
       </div>

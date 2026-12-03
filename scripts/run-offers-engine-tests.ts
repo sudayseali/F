@@ -621,14 +621,14 @@ async function runOffersEngineTests() {
       clientIp: "1.2.3.4",
     });
 
-    // ayeT sorted query HMAC-SHA256
+    // ayeT sorted query HMAC-SHA256 (supports both clean params and ?provider=ayet URL params)
     const ayetParams = { currency_amount: "4.00", transaction_id: "tx_a1", uid: clickId };
     const ayetSorted = Object.keys(ayetParams)
       .sort()
       .map((k) => `${k}=${(ayetParams as any)[k]}`)
       .join("&");
     const ayetSig = await hmacSha256Hex(TEST_ENV.AYET_SECRET, ayetSorted);
-    const ayetOk = await ayet.verifyPostback({
+    const ayetOkRaw = await ayet.verifyPostback({
       method: "GET",
       url: new URL("https://x.test"),
       params: ayetParams,
@@ -636,6 +636,28 @@ async function runOffersEngineTests() {
       rawBody: "",
       clientIp: "1.2.3.4",
     });
+    const ayetFullParams = { ...ayetParams, provider: "ayet" };
+    const ayetFullSorted = new URLSearchParams(
+      Object.keys(ayetFullParams)
+        .sort()
+        .map((k) => [k, (ayetFullParams as any)[k]])
+    ).toString();
+    const ayetFullSig = await hmacSha256Hex(TEST_ENV.AYET_SECRET, ayetFullSorted);
+    const ayetOkFull = await ayet.verifyPostback({
+      method: "GET",
+      url: new URL("https://x.test/postback?provider=ayet"),
+      params: ayetFullParams,
+      headers: new Headers({ "X-Ayetstudios-Security-Hash": ayetFullSig }),
+      rawBody: "",
+      clientIp: "1.2.3.4",
+    });
+    const ayetWallCheck = buildHostedWallLaunchUrl("ayet", "user-uuid-active");
+    const ayetOk = {
+      valid:
+        ayetOkRaw.valid &&
+        ayetOkFull.valid &&
+        Boolean(ayetWallCheck.url?.startsWith("https://offerwall.ayet.io/offers?")),
+    };
 
     // AdGate cryptographic signature vs raw ?secret= disabled
     const adgateSig = await sha256Hex(`tx_ag1:${clickId}:${TEST_ENV.ADGATE_SECRET}`);

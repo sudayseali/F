@@ -10,7 +10,7 @@ import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
-import { formatUsd } from "../lib/utils";
+import { formatUsd, formatCoins } from "../lib/utils";
 
 export function Dashboard() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
@@ -105,13 +105,10 @@ export function Dashboard() {
       await refreshUser();
       tgHaptics.notification("success");
       const claimedPts = Number(resData?.points ?? dailyPts);
-      const claimedUsd = Number(
-        resData?.reward_amount ?? dailyUsd
-      );
       setModalState({
         isOpen: true,
         title: "Daily Reward Claimed!",
-        message: `You have received +${claimedPts} Points ($${formatUsd(claimedUsd)}) credited directly to your Payvora wallet balance.`,
+        message: `You have received +${claimedPts.toLocaleString("en-US")} ${claimedPts === 1 ? "Coin" : "Coins"} credited directly to your Payvora wallet balance.`,
         type: "success"
       });
     } catch (err: any) {
@@ -185,7 +182,7 @@ export function Dashboard() {
 
           <div className="flex items-center justify-end gap-1 text-xs text-sky-200/90 font-medium">
             <span className="text-amber-300">⭐</span>
-            <span>≈ {Number((balance * APP_CONFIG.pointsRatio).toFixed(1)).toLocaleString()} Points</span>
+            <span>≈ {formatCoins(balance)}</span>
           </div>
         </div>
 
@@ -278,12 +275,12 @@ export function Dashboard() {
             <div className="flex items-center gap-2">
               <h3 className="text-sm font-bold text-white">Daily Check-In</h3>
               <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-extrabold px-1.5 py-0.2 rounded-md tabular-nums">
-                +{dailyPts} PTS
+                +{dailyPts.toLocaleString("en-US")} {dailyPts === 1 ? "Coin" : "Coins"}
               </span>
             </div>
             <p className="text-[11px] text-sky-100/80 mt-0.5 tabular-nums">
               {dailyEnabled
-                ? `Claim $${formatUsd(dailyUsd)} every 24 hours`
+                ? `Claim +${dailyPts.toLocaleString("en-US")} Coins every 24 hours`
                 : "Daily check-in rewards are temporarily paused"}
             </p>
           </div>

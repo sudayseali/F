@@ -14,7 +14,7 @@ import { PayvoraSpinner } from "../components";
 import { OfferHistoryView } from "../components/offers/OfferHistoryView";
 import { PartnerWallsSection } from "../components/offers/PartnerWallsSection";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatUsd } from "../lib/utils";
+import { formatCoins } from "../lib/utils";
 import type {
   OfferDisputeItem,
   OfferHistoryProgressItem,
@@ -277,7 +277,7 @@ export function Offerwall() {
           </p>
 
           <div className="mt-2.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
-            Earned: ${formatUsd(userSummary.totalEarned)}
+            Earned: {formatCoins(userSummary.totalEarned)}
             <span className="text-sky-200/70 font-normal"> · </span>
             <span className="text-sky-100/90">{userSummary.completedCount} completed</span>
           </div>

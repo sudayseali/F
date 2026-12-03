@@ -10,7 +10,7 @@ import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatUsd } from "../lib/utils";
+import { formatUsd, formatCoins } from "../lib/utils";
 import type { PaymentMethod } from "../types";
 
 const METHODS = APP_CONFIG.payouts.supportedMethods;
@@ -267,6 +267,11 @@ export function Wallet() {
 
           <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
             ${formatUsd(balance)}
+          </div>
+
+          <div className="flex items-center justify-end gap-1 text-xs text-sky-200/90 font-semibold tabular-nums mb-0.5">
+            <span className="text-amber-300">⭐</span>
+            <span>≈ {formatCoins(balance)}</span>
           </div>
 
           <div className="flex items-center justify-end gap-1 text-xs text-emerald-400 font-bold">
@@ -568,7 +573,11 @@ export function Wallet() {
                             isDebit ? "text-amber-400" : "text-emerald-400"
                           }`}
                         >
-                          {isDebit ? `-$${absAmount}` : `+$${absAmount}`}
+                          {isWithdrawalTx
+                            ? `-$${absAmount}`
+                            : isDebit
+                            ? `-${formatCoins(Math.abs(rawAmount))}`
+                            : `+${formatCoins(Math.abs(rawAmount))}`}
                         </div>
                         <span className={`${statusStyle} text-[9px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
                           {effectiveStatus}
@@ -632,7 +641,7 @@ export function Wallet() {
       <div className="card-glass-dark p-3 flex items-center gap-2.5 text-slate-400">
         <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
         <p className="text-[11px] leading-tight">
-          All payouts are reviewed and verified manually within 24 hours. Minimum payout is ${formatUsd(minWithdrawalUsd)}.
+          All payouts are reviewed and verified manually within 24 hours. Minimum payout is ${formatUsd(minWithdrawalUsd)} ({formatCoins(minWithdrawalUsd)}).
         </p>
       </div>
 

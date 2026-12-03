@@ -6,7 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyAdminRequest } from "../_shared/admin-auth.ts";
-import { sanitizeString, isValidUuid, formatUsdAmount } from "../_shared/validation.ts";
+import { sanitizeString, isValidUuid, formatCoinsAmount } from "../_shared/validation.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 
@@ -85,7 +85,7 @@ serve(async (req: Request) => {
           category: "task",
           eventKey: "task_approved",
           title: "Task Approved!",
-          message: `Your submission for "${taskTitle}" was approved and +$${formatUsdAmount(rewardNum)} was credited to your wallet.`,
+          message: `Your submission for "${taskTitle}" was approved and +${formatCoinsAmount(rewardNum)} was credited to your wallet.`,
           amount: rewardNum,
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",

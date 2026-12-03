@@ -4,7 +4,7 @@ import { useTelegram } from "../contexts/TelegramContext";
 import { useAlerts } from "../contexts/AlertsContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
-import { formatUsd } from "../lib/utils";
+import { formatUsd, formatCoins } from "../lib/utils";
 
 const navItems = [
   { label: "Home", icon: Home, path: "/" },
@@ -83,9 +83,14 @@ export function Navigation() {
               alt="3D Star Coin"
               className="w-5 h-5 object-contain drop-shadow-sm"
             />
-            <span className="text-sm font-extrabold text-white tracking-tight tabular-nums">
-              ${formatUsd(balance)}
-            </span>
+            <div className="flex flex-col items-end leading-none">
+              <span className="text-xs font-extrabold text-white tracking-tight tabular-nums">
+                {formatCoins(balance)}
+              </span>
+              <span className="text-[10px] font-semibold text-amber-300/90 tabular-nums mt-0.5">
+                ≈ ${formatUsd(balance)}
+              </span>
+            </div>
           </Link>
         </div>
       </header>

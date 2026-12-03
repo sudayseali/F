@@ -8,7 +8,7 @@ import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyAdminRequest } from "../_shared/admin-auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
-import { validatePositiveAmount, formatUsdAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid } from "../_shared/validation.ts";
+import { validatePositiveAmount, parseTaskRewardToUsd, usdToCoins, formatUsdAmount, formatCoinsAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid } from "../_shared/validation.ts";
 import { AdminRole, hasPermission } from "../_shared/permissions.ts";
 import { sendUserAlert, notifyReferrerOfCommission, broadcastNewTaskAlert } from "../_shared/alerts.ts";
 import { getAllProviderStatuses } from "../_shared/providers/registry.ts";
@@ -612,7 +612,11 @@ serve(async (req: Request) => {
         .order("created_at", { ascending: false });
 
       if (error) throw error;
-      return successResponse({ tasks }, 200, req);
+      const tasksWithCoins = (tasks || []).map((t: any) => ({
+        ...t,
+        reward_coins: usdToCoins(t.reward),
+      }));
+      return successResponse({ tasks: tasksWithCoins }, 200, req);
     }
 
     if (action === "create_task") {
@@ -622,6 +626,9 @@ serve(async (req: Request) => {
         description,
         category,
         reward,
+        rewardCoins,
+        reward_coins,
+        rewardUnit,
         maxCompletions,
         targetUrl,
         jobLength,
@@ -635,7 +642,7 @@ serve(async (req: Request) => {
       } = body;
 
       if (!title || !description) throw new AppError("Task title and description are required.", 400, "MISSING_FIELDS");
-      const cleanReward = validatePositiveAmount(reward, 0.001, 100.0, 3);
+      const cleanReward = parseTaskRewardToUsd({ reward, rewardCoins, reward_coins, rewardUnit });
       const safeTargetUrl = validateOptionalHttpUrl(targetUrl);
       const parsedCountries = parseAllowedCountries(allowedCountries ?? allowed_countries);
 
@@ -695,7 +702,7 @@ serve(async (req: Request) => {
         category: newTask.category,
       });
 
-      return successResponse({ task: newTask, alertedUsers: broadcastResult.notified }, 200, req);
+      return successResponse({ task: { ...newTask, reward_coins: usdToCoins(newTask.reward) }, alertedUsers: broadcastResult.notified }, 200, req);
     }
 
     if (action === "update_task" || action === "edit_task") {
@@ -728,8 +735,13 @@ serve(async (req: Request) => {
       if (body.category !== undefined) {
         updates.category = sanitizeString(body.category || "Other", 40);
       }
-      if (body.reward !== undefined) {
-        updates.reward = validatePositiveAmount(body.reward, 0.001, 100.0, 3);
+      if (body.reward !== undefined || body.rewardCoins !== undefined || body.reward_coins !== undefined) {
+        updates.reward = parseTaskRewardToUsd({
+          reward: body.reward,
+          rewardCoins: body.rewardCoins,
+          reward_coins: body.reward_coins,
+          rewardUnit: body.rewardUnit,
+        });
       }
       if (body.maxCompletions !== undefined || body.max_completions !== undefined) {
         const maxVal = parseInt(String(body.maxCompletions ?? body.max_completions), 10);
@@ -804,7 +816,7 @@ serve(async (req: Request) => {
         ipAddress: clientIp,
       });
 
-      return successResponse({ task: updatedTask, message: "Task updated successfully." }, 200, req);
+      return successResponse({ task: { ...updatedTask, reward_coins: usdToCoins(updatedTask.reward) }, message: "Task updated successfully." }, 200, req);
     }
 
     if (action === "update_task_status") {
@@ -992,7 +1004,7 @@ serve(async (req: Request) => {
             category: "task",
             eventKey: "task_approved",
             title: "Task Approved!",
-            message: `Your submission for "${taskTitle}" was approved and +$${formatUsdAmount(rewardNum)} was credited to your wallet.`,
+            message: `Your submission for "${taskTitle}" was approved and +${formatCoinsAmount(rewardNum)} was credited to your wallet.`,
             amount: rewardNum,
             actionUrl: "/wallet",
             ctaLabel: "💰 View Wallet",
@@ -1699,7 +1711,7 @@ serve(async (req: Request) => {
           title: status === "resolved" ? "Missing Reward Ticket Resolved" : "Missing Reward Ticket Closed",
           message:
             status === "resolved" && credited > 0
-              ? `Your review for "${offerTitle}" was resolved and +$${formatUsdAmount(credited)} has been credited to your wallet.`
+              ? `Your review for "${offerTitle}" was resolved and +${formatCoinsAmount(credited)} has been credited to your wallet.`
               : `Update on "${offerTitle}": ${cleanNote || `Marked as ${status}.`}`,
           amount: credited > 0 ? credited : null,
           actionUrl: credited > 0 ? "/wallet" : "/offerwall",

@@ -65,11 +65,36 @@ export function buildHostedWallLaunchUrl(
 
   if (key === "ayet") {
     const adslotId = (Deno.env.get("AYET_ADSLOT_ID") || "").trim();
-    if (!adslotId) {
+    const cleanTemplate = (templateOverride || "").trim();
+    const usableTemplate =
+      cleanTemplate && !cleanTemplate.includes("/offers/offerwall_api/") ? cleanTemplate : "";
+
+    if (!adslotId && (!usableTemplate || usableTemplate.includes("{adslot_id}"))) {
       return { url: null, reason: "ayeT-Studios Partner Wall awaits AYET_ADSLOT_ID." };
     }
+
+    if (usableTemplate) {
+      try {
+        const replaced = usableTemplate
+          .replace(/\{adslot_id\}/gi, encodeURIComponent(adslotId))
+          .replace(/\{user_id\}/gi, safeUser);
+        const parsed = new URL(replaced);
+        const host = parsed.hostname.toLowerCase();
+        if (
+          parsed.protocol === "https:" &&
+          ["offerwall.ayet.io", "ayet.io", "www.ayetstudios.com", "ayetstudios.com"].some(
+            (d) => host === d || host.endsWith(`.${d}`)
+          )
+        ) {
+          return { url: parsed.toString() };
+        }
+      } catch {
+        // Fall through to standard Web Offerwall URL
+      }
+    }
+
     return {
-      url: `https://www.ayetstudios.com/offers/offerwall_api/${encodeURIComponent(adslotId)}?external_identifier=${safeUser}`,
+      url: `https://offerwall.ayet.io/offers?adSlot=${encodeURIComponent(adslotId)}&externalIdentifier=${safeUser}`,
     };
   }
 

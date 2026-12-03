@@ -124,8 +124,11 @@ export class AyetAdapter implements OfferProviderAdapter {
   }
 
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
-    const { secret } = this.getSecrets();
-    if (!secret) return { configured: false, valid: false, method: "hmac_sha256_header", reason: "AYET_SECRET missing" };
+    const { secret, apiKey } = this.getSecrets();
+    const verificationSecret = secret || apiKey;
+    if (!verificationSecret) {
+      return { configured: false, valid: false, method: "hmac_sha256_header", reason: "AYET_SECRET missing" };
+    }
 
     const ayetSig =
       ctx.headers.get("X-Ayetstudios-Security-Hash") ||
@@ -137,14 +140,37 @@ export class AyetAdapter implements OfferProviderAdapter {
       return { configured: true, valid: false, method: "hmac_sha256_header", reason: "Missing X-Ayetstudios-Security-Hash" };
     }
 
-    const sortedQuery = Object.keys(ctx.params)
-      .filter((k) => k !== "provider" && k !== "security_hash")
-      .sort()
-      .map((k) => `${k}=${ctx.params[k]}`)
-      .join("&");
+    const keysAll = Object.keys(ctx.params)
+      .filter((k) => k !== "security_hash")
+      .sort();
+    const keysNoProvider = keysAll.filter((k) => k !== "provider");
 
-    const expectedHmac = await hmacSha256Hex(secret, sortedQuery);
-    const matched = constantTimeCompare(ayetSig.toLowerCase(), expectedHmac.toLowerCase());
+    const buildRaw = (keys: string[]) => keys.map((k) => `${k}=${ctx.params[k]}`).join("&");
+    const buildEncoded = (keys: string[]) => {
+      const sp = new URLSearchParams();
+      for (const k of keys) sp.set(k, ctx.params[k]);
+      return sp.toString();
+    };
+
+    const candidates = Array.from(
+      new Set([
+        buildRaw(keysNoProvider),
+        buildRaw(keysAll),
+        buildEncoded(keysAll),
+        buildEncoded(keysNoProvider),
+      ])
+    );
+
+    const normalizedSig = ayetSig.toLowerCase();
+    let matched = false;
+    for (const candidateQuery of candidates) {
+      const expectedHmac = await hmacSha256Hex(verificationSecret, candidateQuery);
+      if (constantTimeCompare(normalizedSig, expectedHmac.toLowerCase())) {
+        matched = true;
+        break;
+      }
+    }
+
     return {
       configured: true,
       valid: matched,
@@ -154,11 +180,15 @@ export class AyetAdapter implements OfferProviderAdapter {
   }
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
-    const isRev = ctx.params.is_chargeback === "1" || ctx.params.status === "2";
+    const txId = (ctx.params.transaction_id || "").trim();
+    const isRev =
+      ctx.params.is_chargeback === "1" ||
+      ctx.params.status === "2" ||
+      ctx.params.callback_type === "reversal" ||
+      txId.startsWith("r-");
     const rawAmount = parseFloat(ctx.params.payout_usd || ctx.params.currency_amount || "0");
     if (isRev || rawAmount < 0) return null;
 
-    const txId = (ctx.params.transaction_id || "").trim();
     const rawRef = (ctx.params.uid || ctx.params.external_identifier || "").replace(/[\[\]{}"]/g, "").trim();
     if (!txId || !rawRef || !Number.isFinite(rawAmount) || rawAmount <= 0) return null;
 
@@ -175,16 +205,22 @@ export class AyetAdapter implements OfferProviderAdapter {
   }
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
-    const isRev = ctx.params.is_chargeback === "1" || ctx.params.status === "2";
+    const txId = (ctx.params.transaction_id || "").trim();
+    const isRev =
+      ctx.params.is_chargeback === "1" ||
+      ctx.params.status === "2" ||
+      ctx.params.callback_type === "reversal" ||
+      txId.startsWith("r-");
     const rawAmount = parseFloat(ctx.params.payout_usd || ctx.params.currency_amount || "0");
     if (!isRev && rawAmount >= 0) return null;
 
-    const txId = (ctx.params.transaction_id || "").trim();
+    const originalTxId = txId.startsWith("r-") ? txId.slice(2).trim() : txId;
     const rawRef = (ctx.params.uid || ctx.params.external_identifier || "").replace(/[\[\]{}"]/g, "").trim();
-    if (!txId || !rawRef) return null;
+    if (!originalTxId || !rawRef) return null;
 
     return {
-      externalTransactionId: txId,
+      externalTransactionId: originalTxId,
+      reversalTransactionId: txId !== originalTxId ? txId : undefined,
       rawUserOrClickRef: rawRef,
       opaqueClickId: rawRef.startsWith("pv_") ? rawRef : undefined,
       reversalAmount: Math.abs(Number.isFinite(rawAmount) ? rawAmount : 0),

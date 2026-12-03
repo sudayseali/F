@@ -5,6 +5,30 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export const COINS_PER_USD = 1000;
+
+export function usdToCoins(usdAmount: unknown): number {
+  const num = typeof usdAmount === "number" ? usdAmount : Number(usdAmount ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  const scaled = Math.round((num * COINS_PER_USD + Number.EPSILON * Math.sign(num)) * 100) / 100;
+  return Math.abs(scaled) < 1e-6 ? 0 : scaled;
+}
+
+export function coinsToUsd(coinsAmount: unknown): number {
+  const num = typeof coinsAmount === "number" ? coinsAmount : Number(coinsAmount ?? 0);
+  if (!Number.isFinite(num)) return 0;
+  return Math.round((num / COINS_PER_USD + Number.EPSILON * Math.sign(num)) * 10000) / 10000;
+}
+
+export function formatCoins(usdAmount: unknown, withUnit = true): string {
+  const coins = usdToCoins(usdAmount);
+  const formatted = Number.isInteger(coins)
+    ? coins.toLocaleString("en-US")
+    : coins.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  if (!withUnit) return formatted;
+  return `${formatted} ${Math.abs(coins) === 1 ? "Coin" : "Coins"}`;
+}
+
 export function formatUsd(amount: unknown, maxDecimals = 4): string {
   const num = typeof amount === "number" ? amount : Number(amount ?? 0);
   if (!Number.isFinite(num)) return "0.00";
