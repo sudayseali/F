@@ -1,0 +1,175 @@
+// supabase/functions/_shared/advertiser/notifications.ts
+// Real-time notifications from Payvora marketplace submissions -> Advertiser Telegram Bot
+// and from Advertiser submission decisions -> Worker Payvora User Bot.
+
+import { formatCoinsAmount } from "../validation.ts";
+import { sendUserAlert, notifyReferrerOfCommission } from "../alerts.ts";
+import { escapeHtml, sendLoggedAdvertiserMessage, sendLoggedAdvertiserPhoto } from "./bot-ui.ts";
+
+/**
+ * Notifies the owning advertiser immediately in the Advertiser Telegram Bot
+ * when a worker submits proof for an advertiser-funded task.
+ * Uses short-lived signed URLs (15 min) for private proof screenshots.
+ */
+export async function notifyAdvertiserOfSubmission(
+  supabaseAdmin: any,
+  params: {
+    taskId: string;
+    submissionId: string;
+    workerUserId: string;
+    proofPath: string;
+    submittedUsername?: string | null;
+    attemptCount?: number;
+  }
+): Promise<boolean> {
+  try {
+    const { data: taskRow } = await supabaseAdmin
+      .from("tasks")
+      .select("id, title, reward, source_type, advertiser_id")
+      .eq("id", params.taskId)
+      .maybeSingle();
+
+    if (!taskRow || taskRow.source_type !== "advertiser" || !taskRow.advertiser_id) {
+      return false; // Admin-funded tasks never notify advertisers
+    }
+
+    const [{ data: advRow }, { data: workerRow }] = await Promise.all([
+      supabaseAdmin
+        .from("advertisers")
+        .select("id, telegram_id, status")
+        .eq("id", taskRow.advertiser_id)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("users")
+        .select("username, first_name")
+        .eq("id", params.workerUserId)
+        .maybeSingle(),
+    ]);
+
+    if (!advRow?.telegram_id || advRow.status === "suspended") {
+      return false;
+    }
+
+    const workerLabel = params.submittedUsername
+      ? params.submittedUsername
+      : workerRow?.username
+      ? `@${workerRow.username}`
+      : workerRow?.first_name || "Payvora Worker";
+
+    const attemptNote = (params.attemptCount || 1) > 1 ? ` (Resubmission #${params.attemptCount})` : "";
+    const caption = [
+      `📥 <b>New Task Submission${escapeHtml(attemptNote)}</b>`,
+      "",
+      `📋 Task: <b>${escapeHtml(taskRow.title)}</b>`,
+      `👤 Worker: <b>${escapeHtml(workerLabel)}</b>`,
+      `🪙 Reward: <b>${escapeHtml(formatCoinsAmount(taskRow.reward))}</b> ($${Number(taskRow.reward || 0).toFixed(3)})`,
+      `🆔 Submission: <code>${escapeHtml(params.submissionId.slice(0, 8))}</code>`,
+      "",
+      "Review the proof screenshot and approve or reject below:",
+    ].join("\n");
+
+    const buttons = [
+      [
+        { text: "✅ Approve", callback_data: `sub:app:${params.submissionId}` },
+        { text: "❌ Reject", callback_data: `sub:rej:${params.submissionId}` },
+      ],
+      [{ text: "📝 Pending Queue", callback_data: "menu:submissions" }],
+    ];
+
+    let signedUrl: string | null = null;
+    if (params.proofPath) {
+      const { data: signed } = await supabaseAdmin.storage
+        .from("proofs")
+        .createSignedUrl(params.proofPath, 900);
+      signedUrl = signed?.signedUrl || null;
+    }
+
+    if (signedUrl) {
+      const res = await sendLoggedAdvertiserPhoto(supabaseAdmin, {
+        telegramId: Number(advRow.telegram_id),
+        advertiserId: advRow.id,
+        eventKey: "new_task_submission",
+        referenceId: params.submissionId,
+        photoUrl: signedUrl,
+        caption,
+        inlineKeyboard: buttons,
+      });
+      return res.delivered;
+    }
+
+    const fallbackRes = await sendLoggedAdvertiserMessage(supabaseAdmin, {
+      telegramId: Number(advRow.telegram_id),
+      advertiserId: advRow.id,
+      eventKey: "new_task_submission",
+      referenceId: params.submissionId,
+      text: caption,
+      inlineKeyboard: buttons,
+    });
+    return fallbackRes.delivered;
+  } catch (err: any) {
+    console.warn("[NOTIFY_ADVERTISER_SUBMISSION_WARN]", err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Notifies the worker via the main Payvora User Bot & In-App Inbox after
+ * an advertiser approves or rejects their task submission.
+ */
+export async function notifyWorkerOfAdvertiserDecision(
+  supabaseAdmin: any,
+  params: {
+    workerUserId: string;
+    submissionId: string;
+    taskId: string;
+    taskTitle: string;
+    decision: "approved" | "rejected";
+    rewardUsd: number;
+    reason?: string | null;
+  }
+): Promise<void> {
+  try {
+    if (params.decision === "approved") {
+      await sendUserAlert(supabaseAdmin, {
+        userId: params.workerUserId,
+        category: "task",
+        eventKey: "task_approved",
+        title: "Task Approved!",
+        message: `Your submission for "${params.taskTitle}" was approved and +${formatCoinsAmount(params.rewardUsd)} was credited to your wallet.`,
+        amount: params.rewardUsd,
+        actionUrl: "/wallet",
+        ctaLabel: "💰 View Wallet",
+        metadata: {
+          submission_id: params.submissionId,
+          task_id: params.taskId,
+          reviewed_by: "advertiser",
+        },
+      });
+      await notifyReferrerOfCommission(
+        supabaseAdmin,
+        params.workerUserId,
+        params.rewardUsd,
+        `task "${params.taskTitle}"`
+      );
+    } else {
+      await sendUserAlert(supabaseAdmin, {
+        userId: params.workerUserId,
+        category: "task",
+        eventKey: "task_rejected",
+        title: "Task Submission Declined",
+        message: params.reason
+          ? `Your submission for "${params.taskTitle}" was declined: ${params.reason}`
+          : `Your submission for "${params.taskTitle}" did not meet the proof requirements.`,
+        actionUrl: `/tasks/${params.taskId}`,
+        ctaLabel: "📋 View Task",
+        metadata: {
+          submission_id: params.submissionId,
+          task_id: params.taskId,
+          reviewed_by: "advertiser",
+        },
+      });
+    }
+  } catch (err: any) {
+    console.warn("[NOTIFY_WORKER_DECISION_WARN]", err?.message || err);
+  }
+}

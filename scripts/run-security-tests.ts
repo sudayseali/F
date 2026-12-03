@@ -1561,9 +1561,9 @@ async function runAllSecurityTests() {
     const adminAllowed = checkAdminAuth("Bearer tok", { id: "a2", role: "admin", status: "active" }, "manage_tasks");
     const hasDeleteHandler = adminApiSource.includes('action === "delete_task"');
     const checksManageTasksPerm = /action === "delete_task"[\s\S]{0,200}verifyAdminRequest\(req,\s*"manage_tasks"\)/.test(adminApiSource);
-    const cleansDependentSubs = /action === "delete_task"[\s\S]{0,1800}\.from\("submissions"\)\s*\.delete\(\)/.test(adminApiSource);
-    const deletesTaskRow = /action === "delete_task"[\s\S]{0,2200}\.from\("tasks"\)\s*\.delete\(\)/.test(adminApiSource);
-    const logsAudit = /action === "delete_task"[\s\S]{0,2500}action:\s*"task_deleted"/.test(adminApiSource);
+    const cleansDependentSubs = /action === "delete_task"[\s\S]{0,2200}\.from\("submissions"\)\s*\.delete\(\)/.test(adminApiSource);
+    const deletesTaskRow = /action === "delete_task"[\s\S]{0,2600}\.from\("tasks"\)\s*\.delete\(\)/.test(adminApiSource);
+    const logsAudit = /action === "delete_task"[\s\S]{0,3000}action:\s*"task_deleted"/.test(adminApiSource);
 
     const passed =
       !financeAllowed.allowed &&

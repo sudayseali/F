@@ -56,9 +56,18 @@ serve(async (req: Request) => {
     // Lookup submission + task before atomic review
     const { data: subInfo } = await supabaseAdmin
       .from("submissions")
-      .select("user_id, task_id, task:tasks(title, reward)")
+      .select("user_id, task_id, task:tasks(title, reward, source_type, review_owner_type)")
       .eq("id", subId)
       .maybeSingle();
+
+    const preTaskObj = subInfo ? (Array.isArray(subInfo.task) ? subInfo.task[0] : subInfo.task) : null;
+    if (preTaskObj && (preTaskObj.source_type === "advertiser" || preTaskObj.review_owner_type === "advertiser")) {
+      throw new AppError(
+        "This submission belongs to an advertiser-funded task and must be reviewed by the owning advertiser.",
+        403,
+        "ADVERTISER_TASK_ISOLATED"
+      );
+    }
 
     const cleanComment = sanitizeString(comment || "", 250);
 

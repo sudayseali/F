@@ -108,6 +108,15 @@ jobs:
           [ -n "${{ secrets.PROXYCHECK_KEY }}" ] && echo "PROXYCHECK_KEY=${{ secrets.PROXYCHECK_KEY }}" >> .env.func
           [ -n "${{ secrets.IPAPI_KEY }}" ] && echo "IPAPI_KEY=${{ secrets.IPAPI_KEY }}" >> .env.func
           [ -n "${{ secrets.CUSTOM_JWT_SECRET }}" ] && echo "CUSTOM_JWT_SECRET=${{ secrets.CUSTOM_JWT_SECRET }}" >> .env.func
+          [ -n "${{ secrets.ADVERTISER_BOT_TOKEN }}" ] && echo "ADVERTISER_BOT_TOKEN=${{ secrets.ADVERTISER_BOT_TOKEN }}" >> .env.func
+          [ -n "${{ secrets.ADVERTISER_WEBHOOK_SECRET }}" ] && echo "ADVERTISER_WEBHOOK_SECRET=${{ secrets.ADVERTISER_WEBHOOK_SECRET }}" >> .env.func
+          [ -n "${{ secrets.NOWPAYMENTS_API_KEY }}" ] && echo "NOWPAYMENTS_API_KEY=${{ secrets.NOWPAYMENTS_API_KEY }}" >> .env.func
+          [ -n "${{ secrets.NOWPAYMENTS_IPN_SECRET }}" ] && echo "NOWPAYMENTS_IPN_SECRET=${{ secrets.NOWPAYMENTS_IPN_SECRET }}" >> .env.func
+          [ -n "${{ secrets.NOWPAYMENTS_API_URL }}" ] && echo "NOWPAYMENTS_API_URL=${{ secrets.NOWPAYMENTS_API_URL }}" >> .env.func
+          [ -n "${{ secrets.FAUCETPAY_MERCHANT_USERNAME }}" ] && echo "FAUCETPAY_MERCHANT_USERNAME=${{ secrets.FAUCETPAY_MERCHANT_USERNAME }}" >> .env.func
+          [ -n "${{ secrets.FAUCETPAY_MERCHANT_API_KEY }}" ] && echo "FAUCETPAY_MERCHANT_API_KEY=${{ secrets.FAUCETPAY_MERCHANT_API_KEY }}" >> .env.func
+          [ -n "${{ secrets.FAUCETPAY_IPN_SECRET }}" ] && echo "FAUCETPAY_IPN_SECRET=${{ secrets.FAUCETPAY_IPN_SECRET }}" >> .env.func
+          [ -n "${{ secrets.FAUCETPAY_SUPPORTED_ASSETS }}" ] && echo "FAUCETPAY_SUPPORTED_ASSETS=${{ secrets.FAUCETPAY_SUPPORTED_ASSETS }}" >> .env.func
           if [ -s .env.func ]; then
             supabase secrets set --env-file .env.func --project-ref "$PROJECT_ID"
           fi

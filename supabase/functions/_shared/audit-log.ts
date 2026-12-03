@@ -5,7 +5,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 export interface AuditLogEntry {
   actorId?: string;
-  actorType: 'admin' | 'user' | 'system' | 'offerwall';
+  actorType: 'admin' | 'user' | 'system' | 'offerwall' | 'advertiser' | 'payment';
   action: string;
   targetType?: string;
   targetId?: string;

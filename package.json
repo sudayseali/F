@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test:security": "tsx scripts/run-security-tests.ts",
     "test:offers": "tsx scripts/run-offers-engine-tests.ts",
+    "test:advertiser": "tsx scripts/run-advertiser-bot-tests.ts",
     "deploy:supabase": "bash scripts/deploy-backend.sh"
   },
   "dependencies": {

@@ -15,6 +15,7 @@ import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts"
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
 import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_shared/channel-check.ts";
 import { verifyAndHashUploadedProof, isValidSha256Hex, isValidUserProofPath } from "../_shared/proof-hash.ts";
+import { notifyAdvertiserOfSubmission } from "../_shared/advertiser/notifications.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -143,20 +144,25 @@ serve(async (req: Request) => {
     let taskMeta: any = null;
     const taskQuery = await supabaseAdmin
       .from("tasks")
-      .select("id, title, reward, status, verification_type, verification_chat_id, target_url, allowed_countries")
+      .select("id, title, reward, status, verification_type, verification_chat_id, target_url, allowed_countries, source_type, advertiser_id")
       .eq("id", task_id)
       .maybeSingle();
 
     if (taskQuery.error) {
       const msg = String(taskQuery.error.message || "").toLowerCase();
-      if ((taskQuery.error as any).code === "42703" || msg.includes("verification_type") || msg.includes("allowed_countries")) {
+      if (
+        (taskQuery.error as any).code === "42703" ||
+        msg.includes("verification_type") ||
+        msg.includes("allowed_countries") ||
+        msg.includes("source_type")
+      ) {
         const legacyTaskQuery = await supabaseAdmin
           .from("tasks")
           .select("id, title, reward, status, target_url")
           .eq("id", task_id)
           .maybeSingle();
         if (legacyTaskQuery.error) throw legacyTaskQuery.error;
-        taskMeta = legacyTaskQuery.data ? { ...legacyTaskQuery.data, verification_type: "manual_screenshot" } : null;
+        taskMeta = legacyTaskQuery.data ? { ...legacyTaskQuery.data, verification_type: "manual_screenshot", source_type: "admin" } : null;
       } else {
         throw taskQuery.error;
       }
@@ -182,6 +188,10 @@ serve(async (req: Request) => {
     const verificationType = taskMeta.verification_type === "auto_telegram_join"
       ? "auto_telegram_join"
       : "manual_screenshot";
+
+    if (taskMeta.source_type === "advertiser" && verificationType === "auto_telegram_join") {
+      throw new AppError("Advertiser tasks require screenshot proof verification.", 400, "INVALID_VERIFICATION_TYPE");
+    }
 
     // ========================================================================
     // BRANCH A: INSTANT BOT AUTO-VERIFICATION (`auto_telegram_join`)
@@ -423,6 +433,17 @@ serve(async (req: Request) => {
       ctaLabel: "📋 View Task",
       metadata: { task_id, submission_id: submissionId, attempt_count: attemptCount },
     });
+
+    if (taskMeta.source_type === "advertiser") {
+      await notifyAdvertiserOfSubmission(supabaseAdmin, {
+        taskId: task_id,
+        submissionId,
+        workerUserId: userId,
+        proofPath: verifiedProof.proofPath,
+        submittedUsername: cleanTgUsername || null,
+        attemptCount,
+      });
+    }
 
     return successResponse(
       {

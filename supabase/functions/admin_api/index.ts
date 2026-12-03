@@ -15,6 +15,7 @@ import { getAllProviderStatuses } from "../_shared/providers/registry.ts";
 import { syncAllEnabledProviders, syncProviderOffers } from "../_shared/offers/sync-engine.ts";
 import { getVpnSecretsStatus, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
 import { normalizeTelegramChatId } from "../_shared/channel-check.ts";
+import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from "../_shared/advertiser/bot-ui.ts";
 
 function validateOptionalHttpUrl(raw: unknown): string {
   const clean = sanitizeString(raw || "", 300);
@@ -720,6 +721,9 @@ serve(async (req: Request) => {
 
       if (fetchErr) throw fetchErr;
       if (!existingTask) throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
+      if (existingTask.source_type === "advertiser" && (body.reward !== undefined || body.rewardCoins !== undefined || body.maxCompletions !== undefined || body.verificationType === "auto_telegram_join")) {
+        throw new AppError("Cannot alter reward, slots, or verification mode on an escrow-backed advertiser task.", 400, "ADVERTISER_ESCROW_LOCKED");
+      }
 
       const updates: Record<string, unknown> = {};
       if (body.title !== undefined) {
@@ -852,13 +856,20 @@ serve(async (req: Request) => {
 
       const { data: taskRow, error: taskFetchErr } = await supabaseAdmin
         .from("tasks")
-        .select("id, title, reward, status")
+        .select("id, title, reward, status, source_type")
         .eq("id", taskId)
         .maybeSingle();
 
       if (taskFetchErr) throw taskFetchErr;
       if (!taskRow) {
         throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
+      }
+      if (taskRow.source_type === "advertiser") {
+        throw new AppError(
+          "Advertiser tasks are escrow-backed and cannot be hard-deleted. Use campaign pause, cancel, or suspend instead.",
+          400,
+          "ADVERTISER_TASK_PROTECTED"
+        );
       }
 
       const { data: relatedSubs, error: subsFetchErr } = await supabaseAdmin
@@ -933,7 +944,7 @@ serve(async (req: Request) => {
 
       let query = supabaseAdmin
         .from("submissions")
-        .select("*, task:tasks(id, title, reward), user:users(id, telegram_id, username, first_name)", { count: "exact" });
+        .select("*, task:tasks(id, title, reward, source_type, advertiser_id), user:users(id, telegram_id, username, first_name)", { count: "exact" });
 
       if (status !== "all") {
         query = query.eq("status", status);
@@ -977,9 +988,18 @@ serve(async (req: Request) => {
 
       const { data: subInfo } = await supabaseAdmin
         .from("submissions")
-        .select("user_id, task_id, task:tasks(title, reward)")
+        .select("user_id, task_id, task:tasks(title, reward, source_type, review_owner_type)")
         .eq("id", submissionId)
         .maybeSingle();
+
+      const preTaskObj = subInfo ? (Array.isArray(subInfo.task) ? subInfo.task[0] : subInfo.task) : null;
+      if (preTaskObj && (preTaskObj.source_type === "advertiser" || preTaskObj.review_owner_type === "advertiser")) {
+        throw new AppError(
+          "This submission belongs to an advertiser-funded task and must be reviewed by the owning advertiser.",
+          403,
+          "ADVERTISER_TASK_ISOLATED"
+        );
+      }
 
       const cleanComment = sanitizeString(comment || "", 250);
 
@@ -2075,6 +2095,333 @@ serve(async (req: Request) => {
       });
 
       return successResponse({ deleted: true, messageId }, 200, req);
+    }
+
+    // ========================================================================
+    // 10. ADVERTISER ECOSYSTEM, CAMPAIGNS, DEPOSITS & WEBHOOK VISIBILITY
+    // ========================================================================
+    if (action === "get_advertisers") {
+      await verifyAdminRequest(req, "manage_users");
+      const page = Math.max(1, parseInt(body.page || url.searchParams.get("page") || "1"));
+      const limit = Math.min(100, Math.max(1, parseInt(body.limit || url.searchParams.get("limit") || "25")));
+      const offset = (page - 1) * limit;
+      const statusFilter = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
+      const cleanSearch = sanitizePostgrestSearch(body.search || url.searchParams.get("search") || "");
+
+      let query = supabaseAdmin
+        .from("advertisers")
+        .select("*, wallet:advertiser_wallets(*)", { count: "exact" });
+
+      if (["active", "suspended", "pending_review"].includes(statusFilter)) {
+        query = query.eq("status", statusFilter);
+      }
+      if (cleanSearch) {
+        const filters = [`username.ilike.%${cleanSearch}%`, `first_name.ilike.%${cleanSearch}%`];
+        if (/^\d+$/.test(cleanSearch)) {
+          filters.push(`telegram_id.eq.${cleanSearch}`);
+        }
+        query = query.or(filters.join(","));
+      }
+
+      const { data: advertisers, count, error } = await query
+        .order("created_at", { ascending: false })
+        .range(offset, offset + limit - 1);
+
+      if (error) throw error;
+      return successResponse({ advertisers: advertisers || [], total: count || 0, page, limit }, 200, req);
+    }
+
+    if (action === "get_advertiser_details") {
+      await verifyAdminRequest(req, "manage_users");
+      const advertiserId = body.advertiserId || url.searchParams.get("advertiserId");
+      if (!advertiserId || !isValidUuid(advertiserId)) {
+        throw new AppError("Valid advertiserId is required.", 400, "INVALID_ADVERTISER_ID");
+      }
+
+      const [
+        { data: advertiser, error: advErr },
+        { data: wallet },
+        { data: ledger },
+        { data: invoices },
+        { data: campaigns },
+        { data: notifications },
+      ] = await Promise.all([
+        supabaseAdmin.from("advertisers").select("*").eq("id", advertiserId).maybeSingle(),
+        supabaseAdmin.from("advertiser_wallets").select("*").eq("advertiser_id", advertiserId).maybeSingle(),
+        supabaseAdmin
+          .from("advertiser_wallet_ledger")
+          .select("*")
+          .eq("advertiser_id", advertiserId)
+          .order("created_at", { ascending: false })
+          .limit(30),
+        supabaseAdmin
+          .from("deposit_invoices")
+          .select("*")
+          .eq("advertiser_id", advertiserId)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabaseAdmin
+          .from("advertiser_campaigns")
+          .select("*, task:tasks(id, current_completions, max_completions, status)")
+          .eq("advertiser_id", advertiserId)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabaseAdmin
+          .from("advertiser_notifications")
+          .select("*")
+          .eq("advertiser_id", advertiserId)
+          .order("created_at", { ascending: false })
+          .limit(20),
+      ]);
+
+      if (advErr) throw advErr;
+      if (!advertiser) throw new AppError("Advertiser not found.", 404, "ADVERTISER_NOT_FOUND");
+
+      return successResponse(
+        {
+          advertiser,
+          wallet: wallet || null,
+          ledger: ledger || [],
+          invoices: invoices || [],
+          campaigns: campaigns || [],
+          notifications: notifications || [],
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "update_advertiser_status") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const { advertiserId, status, reason } = body;
+      if (!advertiserId || !isValidUuid(advertiserId)) {
+        throw new AppError("Valid advertiserId required.", 400, "INVALID_ADVERTISER_ID");
+      }
+      if (!["active", "suspended", "pending_review"].includes(status)) {
+        throw new AppError("Invalid advertiser status.", 400, "INVALID_STATUS");
+      }
+
+      const cleanReason = sanitizeString(reason || "", 250);
+      const { data: updated, error } = await supabaseAdmin
+        .from("advertisers")
+        .update({
+          status,
+          suspicion_note: cleanReason || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", advertiserId)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: `advertiser_status_${status}`,
+        targetType: "advertiser",
+        targetId: advertiserId,
+        details: { status, reason: cleanReason },
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ advertiser: updated }, 200, req);
+    }
+
+    if (action === "get_advertiser_campaigns") {
+      await verifyAdminRequest(req, "manage_tasks");
+      const status = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
+      let query = supabaseAdmin
+        .from("advertiser_campaigns")
+        .select("*, advertiser:advertisers(id, telegram_id, username, first_name, status), task:tasks(id, current_completions, max_completions, status)")
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (["active", "paused", "completed", "cancelled", "flagged", "suspended"].includes(status)) {
+        query = query.eq("status", status);
+      }
+
+      const { data: campaigns, error } = await query;
+      if (error) throw error;
+      return successResponse({ campaigns: campaigns || [] }, 200, req);
+    }
+
+    if (action === "update_advertiser_campaign_status") {
+      const admin = await verifyAdminRequest(req, "manage_tasks");
+      const { campaignId, status, reason } = body;
+      if (!campaignId || !isValidUuid(campaignId)) {
+        throw new AppError("Valid campaignId required.", 400, "INVALID_CAMPAIGN_ID");
+      }
+      if (!["active", "paused", "cancelled", "suspended"].includes(status)) {
+        throw new AppError("Invalid campaign status.", 400, "INVALID_STATUS");
+      }
+
+      const cleanReason = sanitizeString(reason || "", 250);
+      const { data: rpcRes, error } = await supabaseAdmin.rpc("update_advertiser_campaign_status_atomic", {
+        p_campaign_id: campaignId,
+        p_actor_type: "admin",
+        p_actor_id: admin.id,
+        p_new_status: status,
+        p_reason: cleanReason || `Admin action by ${admin.email}`,
+      });
+
+      if (error) throw error;
+      if (!rpcRes?.success) {
+        throw new AppError(rpcRes?.error || "Campaign update failed.", 400, rpcRes?.code || "CAMPAIGN_UPDATE_FAILED");
+      }
+
+      const { data: campInfo } = await supabaseAdmin
+        .from("advertiser_campaigns")
+        .select("title, advertiser_id, advertiser:advertisers(telegram_id)")
+        .eq("id", campaignId)
+        .maybeSingle();
+
+      const advObj = campInfo ? (Array.isArray(campInfo.advertiser) ? campInfo.advertiser[0] : campInfo.advertiser) : null;
+      if (advObj?.telegram_id) {
+        await sendLoggedAdvertiserMessage(supabaseAdmin, {
+          telegramId: Number(advObj.telegram_id),
+          advertiserId: campInfo.advertiser_id,
+          eventKey: `admin_campaign_${status}`,
+          referenceId: campaignId,
+          text: [
+            `🛡 <b>Campaign Status Updated by Administration</b>`,
+            "",
+            `📢 Campaign: <b>${escapeHtml(campInfo?.title || "Campaign")}</b>`,
+            `📊 New Status: <b>${escapeHtml(status.toUpperCase())}</b>`,
+            Number(rpcRes.refunded_amount || 0) > 0
+              ? `↩️ Refunded to Available Balance: <b>${escapeHtml(formatMoneyWithCoins(rpcRes.refunded_amount))}</b>`
+              : "",
+            cleanReason ? `📝 Note: ${escapeHtml(cleanReason)}` : "",
+          ].filter(Boolean).join("\n"),
+        });
+      }
+
+      return successResponse(rpcRes, 200, req);
+    }
+
+    if (action === "get_advertiser_deposits") {
+      await verifyAdminRequest(req, "view_transactions");
+      const status = sanitizeString(body.status || url.searchParams.get("status") || "all", 32).toLowerCase();
+      const provider = sanitizeString(body.provider || url.searchParams.get("provider") || "all", 24).toLowerCase();
+
+      let invQuery = supabaseAdmin
+        .from("deposit_invoices")
+        .select("*, advertiser:advertisers(id, telegram_id, username, first_name)")
+        .order("created_at", { ascending: false })
+        .limit(60);
+
+      if (status !== "all") invQuery = invQuery.eq("status", status);
+      if (["nowpayments", "faucetpay"].includes(provider)) invQuery = invQuery.eq("provider", provider);
+
+      const [{ data: invoices, error: invErr }, { data: reconciliations, error: recErr }] = await Promise.all([
+        invQuery,
+        supabaseAdmin
+          .from("payment_reconciliation_logs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40),
+      ]);
+
+      if (invErr) throw invErr;
+      if (recErr) throw recErr;
+      return successResponse({ invoices: invoices || [], reconciliations: reconciliations || [] }, 200, req);
+    }
+
+    if (action === "get_advertiser_submissions") {
+      await verifyAdminRequest(req, "review_submissions");
+      const { data: advTasks } = await supabaseAdmin
+        .from("tasks")
+        .select("id")
+        .eq("source_type", "advertiser");
+
+      const taskIds = (advTasks || []).map((t: any) => t.id);
+      if (taskIds.length === 0) {
+        return successResponse({ submissions: [], reviews: [] }, 200, req);
+      }
+
+      const [{ data: submissions, error: subErr }, { data: reviews, error: revErr }] = await Promise.all([
+        supabaseAdmin
+          .from("submissions")
+          .select("*, task:tasks(id, title, reward, source_type, advertiser_id), user:users(id, telegram_id, username, first_name)")
+          .in("task_id", taskIds)
+          .order("submitted_at", { ascending: false })
+          .limit(50),
+        supabaseAdmin
+          .from("task_reviews")
+          .select("*")
+          .eq("reviewer_type", "advertiser")
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ]);
+
+      if (subErr) throw subErr;
+      if (revErr) throw revErr;
+
+      const signedSubmissions = await Promise.all(
+        (submissions || []).map(async (sub: any) => {
+          const objectPath = extractProofObjectPath(sub?.proof_text);
+          if (!objectPath) return sub;
+          const { data: signedData } = await supabaseAdmin.storage.from("proofs").createSignedUrl(objectPath, 3600);
+          return signedData?.signedUrl
+            ? { ...sub, proof_signed_url: signedData.signedUrl, proof_object_path: objectPath }
+            : sub;
+        })
+      );
+
+      return successResponse({ submissions: signedSubmissions, reviews: reviews || [] }, 200, req);
+    }
+
+    if (action === "get_payment_webhook_logs") {
+      await verifyAdminRequest(req, "view_audit_logs");
+      const { data: logs, error } = await supabaseAdmin
+        .from("webhook_logs")
+        .select("id, provider, endpoint, signature_valid, verification_error, http_status, payload_hash, ip_address, created_at")
+        .order("created_at", { ascending: false })
+        .limit(80);
+      if (error) throw error;
+      return successResponse({ webhookLogs: logs || [] }, 200, req);
+    }
+
+    if (action === "get_advertiser_analytics") {
+      await verifyAdminRequest(req, "view_dashboard");
+      const [
+        { count: totalAdvertisers },
+        { count: activeCampaigns },
+        { count: unresolvedDiscrepancies },
+        { data: wallets },
+      ] = await Promise.all([
+        supabaseAdmin.from("advertisers").select("*", { count: "exact", head: true }),
+        supabaseAdmin.from("advertiser_campaigns").select("*", { count: "exact", head: true }).eq("status", "active"),
+        supabaseAdmin.from("payment_reconciliation_logs").select("*", { count: "exact", head: true }).eq("resolved", false),
+        supabaseAdmin.from("advertiser_wallets").select("available_balance, reserved_balance, total_deposited, total_spent"),
+      ]);
+
+      let totalAvailable = 0;
+      let totalReserved = 0;
+      let totalDeposited = 0;
+      let totalSpent = 0;
+      for (const w of wallets || []) {
+        totalAvailable += Number(w.available_balance || 0);
+        totalReserved += Number(w.reserved_balance || 0);
+        totalDeposited += Number(w.total_deposited || 0);
+        totalSpent += Number(w.total_spent || 0);
+      }
+
+      return successResponse(
+        {
+          analytics: {
+            totalAdvertisers: totalAdvertisers || 0,
+            activeCampaigns: activeCampaigns || 0,
+            unresolvedDiscrepancies: unresolvedDiscrepancies || 0,
+            totalAvailableUsd: Math.round(totalAvailable * 10000) / 10000,
+            totalReservedUsd: Math.round(totalReserved * 10000) / 10000,
+            totalDepositedUsd: Math.round(totalDeposited * 10000) / 10000,
+            totalSpentUsd: Math.round(totalSpent * 10000) / 10000,
+          },
+        },
+        200,
+        req
+      );
     }
 
     throw new AppError(`Unknown admin action: '${action}'`, 404, "UNKNOWN_ACTION");
