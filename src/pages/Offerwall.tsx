@@ -169,8 +169,8 @@ export function Offerwall() {
       setVpnBlockedReason(
         res?.vpnBlocked ? res.vpnReason || "VPN or Proxy detected. Turn off your VPN to unlock offers." : null
       );
-      if (Array.isArray(res?.partnerWalls) && res.partnerWalls.length > 0) {
-        setPartnerWalls(res.partnerWalls);
+      if (Array.isArray(res?.partnerWalls)) {
+        setPartnerWalls(res.partnerWalls.filter((w) => w.is_visible !== false));
       }
       if (res?.userSummary) {
         setUserSummary(res.userSummary);
@@ -439,6 +439,7 @@ export function Offerwall() {
           <PartnerWallsSection
             walls={orderedWalls}
             loading={loadingPartners}
+            isFiltered={category !== "all"}
             launchingProvider={launchingWallKey}
             onLaunchWall={handleLaunchWall}
             onResetFilters={() => setCategory("all")}

@@ -130,11 +130,11 @@ serve(async (req: Request) => {
 
       const { data: provRow } = await supabaseAdmin
         .from("offer_providers")
-        .select("id, provider_key, display_name, status")
+        .select("id, provider_key, display_name, status, is_visible")
         .eq("id", offerRow.provider_id)
         .single();
 
-      if (!provRow || provRow.status !== "active") {
+      if (!provRow || provRow.status !== "active" || provRow.is_visible === false) {
         throw new AppError("This offer provider is currently paused.", 400, "PROVIDER_INACTIVE");
       }
 
@@ -239,7 +239,7 @@ serve(async (req: Request) => {
     if (providerKey) {
       const { data: provRow } = await supabaseAdmin
         .from("offer_providers")
-        .select("id, provider_key, display_name, status, hosted_wall_url_template")
+        .select("id, provider_key, display_name, status, is_visible, hosted_wall_url_template")
         .eq("provider_key", providerKey)
         .maybeSingle();
 
@@ -247,8 +247,8 @@ serve(async (req: Request) => {
         throw new AppError(`Unknown partner provider '${providerKey}'.`, 404, "PROVIDER_NOT_FOUND");
       }
 
-      if (provRow.status !== "active") {
-        throw new AppError(`${provRow.display_name} is awaiting approval or temporarily paused.`, 400, "PROVIDER_NOT_ACTIVE");
+      if (provRow.status !== "active" || provRow.is_visible === false) {
+        throw new AppError(`${provRow.display_name} is currently unavailable.`, 400, "PROVIDER_NOT_ACTIVE");
       }
 
       const wallResult = buildHostedWallLaunchUrl(

@@ -182,7 +182,7 @@ serve(async (req: Request) => {
         await Promise.all([
           supabaseAdmin
             .from("offer_providers")
-            .select("id, provider_key, display_name, integration_type, status, api_enabled, custom_listing_enabled, hosted_wall_url_template, commission_override_percent, last_sync_at, metadata")
+            .select("id, provider_key, display_name, integration_type, status, is_visible, api_enabled, custom_listing_enabled, hosted_wall_url_template, commission_override_percent, last_sync_at, metadata")
             .order("display_name", { ascending: true }),
           supabaseAdmin
             .from("offers")
@@ -318,7 +318,7 @@ serve(async (req: Request) => {
       const sanitizedAll = catalogRows
         .filter((row: any) => {
           const prov = providerMap.get(row.provider_id);
-          if (!prov || prov.status !== "active") return false;
+          if (!prov || prov.status !== "active" || prov.is_visible === false) return false;
           if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) return false;
           return true;
         })
@@ -354,7 +354,7 @@ serve(async (req: Request) => {
       const adapterStatusMap = new Map(getAllProviderStatuses().map((s) => [s.providerKey, s]));
 
       const partnerWalls = (providers || [])
-        .filter((p: any) => p.status === "active" || p.status === "pending_approval")
+        .filter((p: any) => p.is_visible !== false && (p.status === "active" || p.status === "pending_approval"))
         .map((p: any) => {
           const st = adapterStatusMap.get(p.provider_key);
           return {
@@ -362,6 +362,7 @@ serve(async (req: Request) => {
             display_name: p.display_name,
             integration_type: p.integration_type,
             status: p.status,
+            is_visible: p.is_visible !== false,
             supports_custom_listing: Boolean(p.custom_listing_enabled || st?.supportsCustomListing),
             supports_hosted_wall: Boolean(st?.supportsHostedWall || p.hosted_wall_url_template),
             configured_for_wall: Boolean(st?.supportsHostedWall),

@@ -165,6 +165,7 @@ function PartnerBrandBadge({ providerKey, displayName }: { providerKey: string; 
 interface PartnerWallsSectionProps {
   walls: PartnerWallInfo[];
   loading?: boolean;
+  isFiltered?: boolean;
   launchingProvider: string | null;
   onLaunchWall: (wall: PartnerWallInfo) => void;
   onResetFilters?: () => void;
@@ -173,6 +174,7 @@ interface PartnerWallsSectionProps {
 export function PartnerWallsSection({
   walls,
   loading = false,
+  isFiltered = false,
   launchingProvider,
   onLaunchWall,
   onResetFilters,
@@ -193,11 +195,15 @@ export function PartnerWallsSection({
   if (walls.length === 0) {
     return (
       <div className="card-glass-dark p-6 text-center space-y-3">
-        <p className="text-sm font-bold text-white">No Matching Offerwall Partners</p>
-        <p className="text-xs text-slate-400">
-          No partner companies matched the selected filter.
+        <p className="text-sm font-bold text-white">
+          {isFiltered ? "No Matching Offerwall Partners" : "No Offerwall Partners Available"}
         </p>
-        {onResetFilters && (
+        <p className="text-xs text-slate-400">
+          {isFiltered
+            ? "No partner companies matched the selected filter."
+            : "Partner offerwalls are temporarily hidden by the administrator. Please check back soon."}
+        </p>
+        {isFiltered && onResetFilters && (
           <button
             type="button"
             onClick={onResetFilters}

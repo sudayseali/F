@@ -143,6 +143,7 @@ export interface PartnerWallInfo {
   display_name: string;
   integration_type: "api_and_postback" | "hosted_wall" | "hybrid" | "survey_api";
   status: "active" | "paused" | "pending_approval" | "disabled";
+  is_visible?: boolean;
   supports_custom_listing: boolean;
   supports_hosted_wall: boolean;
   configured_for_wall: boolean;

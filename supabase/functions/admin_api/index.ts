@@ -1226,9 +1226,32 @@ serve(async (req: Request) => {
 
     if (action === "update_offer_provider") {
       const admin = await verifyAdminRequest(req, "manage_settings");
-      const { providerKey, status, apiEnabled, customListingEnabled, syncEnabled, commissionOverridePercent, hostedWallUrlTemplate } = body;
+      const {
+        providerKey,
+        status,
+        isVisible,
+        is_visible,
+        displayName,
+        display_name,
+        note,
+        apiEnabled,
+        customListingEnabled,
+        syncEnabled,
+        commissionOverridePercent,
+        hostedWallUrlTemplate,
+      } = body;
       const cleanKey = sanitizeString(providerKey || "", 32).toLowerCase();
       if (!cleanKey) throw new AppError("providerKey is required.", 400, "MISSING_PROVIDER_KEY");
+
+      const { data: existingProvider } = await supabaseAdmin
+        .from("offer_providers")
+        .select("id, metadata")
+        .eq("provider_key", cleanKey)
+        .maybeSingle();
+
+      if (!existingProvider) {
+        throw new AppError(`Offerwall partner '${cleanKey}' not found.`, 404, "PROVIDER_NOT_FOUND");
+      }
 
       const updates: Record<string, any> = { updated_at: new Date().toISOString() };
       if (status !== undefined) {
@@ -1236,6 +1259,24 @@ serve(async (req: Request) => {
           throw new AppError("Invalid provider status.", 400, "INVALID_STATUS");
         }
         updates.status = status;
+      }
+      const nextVisible = isVisible ?? is_visible;
+      if (typeof nextVisible === "boolean") {
+        updates.is_visible = nextVisible;
+      }
+      const nextDisplayName = displayName ?? display_name;
+      if (typeof nextDisplayName === "string" && nextDisplayName.trim()) {
+        updates.display_name = sanitizeString(nextDisplayName, 80);
+      }
+      if (typeof note === "string") {
+        const currentMeta =
+          existingProvider.metadata && typeof existingProvider.metadata === "object"
+            ? existingProvider.metadata
+            : {};
+        updates.metadata = {
+          ...currentMeta,
+          note: sanitizeString(note, 250),
+        };
       }
       if (typeof apiEnabled === "boolean") updates.api_enabled = apiEnabled;
       if (typeof customListingEnabled === "boolean") updates.custom_listing_enabled = customListingEnabled;
@@ -1263,6 +1304,12 @@ serve(async (req: Request) => {
         .single();
       if (error) throw error;
 
+      const statusMap = new Map(getAllProviderStatuses().map((s) => [s.providerKey, s]));
+      const enrichedProvider = {
+        ...updated,
+        runtimeStatus: statusMap.get(updated.provider_key) || null,
+      };
+
       await logAuditEvent({
         actorId: admin.id,
         actorType: "admin",
@@ -1273,7 +1320,7 @@ serve(async (req: Request) => {
         ipAddress: clientIp,
       });
 
-      return successResponse({ provider: updated }, 200, req);
+      return successResponse({ provider: enrichedProvider }, 200, req);
     }
 
     if (action === "update_commission_config") {
