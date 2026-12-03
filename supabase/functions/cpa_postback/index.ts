@@ -7,7 +7,7 @@ import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { getClientIp } from "../_shared/rate-limit.ts";
-import { formatUsdAmount } from "../_shared/validation.ts";
+import { formatUsdAmount, isValidUuid } from "../_shared/validation.ts";
 
 serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -82,13 +82,15 @@ serve(async (req) => {
         .eq("telegram_id", parseInt(cleanId, 10))
         .maybeSingle();
       if (userByTg) targetUserId = userByTg.id;
-    } else {
+    } else if (isValidUuid(cleanId)) {
       const { data: userByUuid } = await supabaseAdmin
         .from("users")
         .select("id")
         .eq("id", cleanId)
         .maybeSingle();
       if (userByUuid) targetUserId = userByUuid.id;
+    } else {
+      return new Response("Invalid user identifier", { status: 400 });
     }
 
     if (!targetUserId) {

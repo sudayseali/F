@@ -9,7 +9,7 @@ import { verifyAdminRequest } from "../_shared/admin-auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { validatePositiveAmount, formatUsdAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid } from "../_shared/validation.ts";
-import { AdminRole } from "../_shared/permissions.ts";
+import { AdminRole, hasPermission } from "../_shared/permissions.ts";
 import { sendUserAlert, notifyReferrerOfCommission, broadcastNewTaskAlert } from "../_shared/alerts.ts";
 import { getAllProviderStatuses } from "../_shared/providers/registry.ts";
 import { syncAllEnabledProviders, syncProviderOffers } from "../_shared/offers/sync-engine.ts";
@@ -28,6 +28,25 @@ function validateOptionalHttpUrl(raw: unknown): string {
   } catch (err) {
     if (err instanceof AppError) throw err;
     throw new AppError("Invalid task target URL format.", 400, "INVALID_TARGET_URL");
+  }
+}
+
+function validateHostedWallTemplate(raw: string): string | null {
+  const clean = sanitizeString(raw, 400);
+  if (!clean) return null;
+  try {
+    const testUrl = clean
+      .replace(/\{user_id\}/gi, "test_user")
+      .replace(/\{player_id\}/gi, "test_user")
+      .replace(/\{locker_id\}/gi, "test_locker");
+    const parsed = new URL(testUrl);
+    if (parsed.protocol !== "https:") {
+      throw new AppError("Hosted wall URL template must use https://.", 400, "INVALID_WALL_URL");
+    }
+    return clean;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError("Invalid hosted wall URL template format.", 400, "INVALID_WALL_URL");
   }
 }
 
@@ -129,6 +148,7 @@ serve(async (req: Request) => {
     // ========================================================================
     if (action === "get_admin_data" || action === "get_dashboard_stats") {
       const admin = await verifyAdminRequest(req, "view_dashboard");
+      const canViewTx = hasPermission(admin.role, "view_transactions");
       const fourteenDaysAgoIso = new Date(Date.now() - 13 * 86400 * 1000).toISOString();
 
       const [
@@ -139,11 +159,13 @@ serve(async (req: Request) => {
         { data: periodTxRows },
       ] = await Promise.all([
         supabaseAdmin.rpc("get_admin_dashboard_aggregates"),
-        supabaseAdmin
-          .from("transactions")
-          .select("*, user:users(telegram_id, username, first_name)")
-          .order("created_at", { ascending: false })
-          .limit(10),
+        canViewTx
+          ? supabaseAdmin
+              .from("transactions")
+              .select("*, user:users(telegram_id, username, first_name)")
+              .order("created_at", { ascending: false })
+              .limit(10)
+          : Promise.resolve({ data: [] as any[] }),
         supabaseAdmin
           .from("support_messages")
           .select("id", { count: "exact", head: true })
@@ -191,6 +213,14 @@ serve(async (req: Request) => {
         count: b.count,
       }));
 
+      const normalizedRecentTx = (recentTransactions || []).map((tx: any) => ({
+        ...tx,
+        reference: tx.reference ?? tx.reference_id ?? null,
+        username: tx.username ?? tx.user?.username ?? null,
+        first_name: tx.first_name ?? tx.user?.first_name ?? null,
+        telegram_id: tx.telegram_id ?? tx.user?.telegram_id ?? null,
+      }));
+
       return successResponse({
         admin: { email: admin.email, role: admin.role, fullName: admin.fullName },
         stats: {
@@ -204,7 +234,7 @@ serve(async (req: Request) => {
           totalPlatformEarned: Number(aggData?.totalPlatformEarned || 0),
           totalPaidOut: Number(aggData?.totalPaidOut || 0),
         },
-        recentTransactions: recentTransactions || [],
+        recentTransactions: normalizedRecentTx,
         dailySeries,
       }, 200, req);
     }
@@ -238,7 +268,11 @@ serve(async (req: Request) => {
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
-      return successResponse({ users, total: count, page, limit }, 200, req);
+      const normalizedUsers = (users || []).map((u: any) => ({
+        ...u,
+        balance: Number(u.balance ?? u.wallet_balance ?? 0),
+      }));
+      return successResponse({ users: normalizedUsers, total: count, page, limit }, 200, req);
     }
 
     if (action === "get_user_details") {
@@ -292,12 +326,34 @@ serve(async (req: Request) => {
       if (userErr) throw userErr;
       if (!userRow) throw new AppError("User not found.", 404, "USER_NOT_FOUND");
 
+      const normalizedUser = {
+        ...userRow,
+        balance: Number(userRow.balance ?? userRow.wallet_balance ?? 0),
+      };
+      const normalizedTransactions = (transactions || []).map((tx: any) => ({
+        ...tx,
+        reference: tx.reference ?? tx.reference_id ?? null,
+      }));
+      const normalizedWithdrawals = (withdrawals || []).map((w: any) => ({
+        ...w,
+        destination_address: w.destination_address ?? w.wallet_address ?? null,
+        created_at: w.created_at ?? w.requested_at ?? null,
+      }));
+      const normalizedSubmissions = (submissions || []).map((s: any) => ({
+        ...s,
+        task_title: s.task_title ?? s.task?.title ?? null,
+      }));
+      const normalizedOfferCompletions = (offerCompletions || []).map((c: any) => ({
+        ...c,
+        offer_title: c.offer_title ?? c.offer?.title ?? null,
+      }));
+
       return successResponse({
-        user: userRow,
-        transactions: transactions || [],
-        withdrawals: withdrawals || [],
-        submissions: submissions || [],
-        offerCompletions: offerCompletions || [],
+        user: normalizedUser,
+        transactions: normalizedTransactions,
+        withdrawals: normalizedWithdrawals,
+        submissions: normalizedSubmissions,
+        offerCompletions: normalizedOfferCompletions,
         referrals: referrals || [],
         referralsCount: referralsCount || 0,
       }, 200, req);
@@ -341,8 +397,15 @@ serve(async (req: Request) => {
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
+      const normalizedTransactions = (transactions || []).map((tx: any) => ({
+        ...tx,
+        reference: tx.reference ?? tx.reference_id ?? null,
+        username: tx.username ?? tx.user?.username ?? null,
+        first_name: tx.first_name ?? tx.user?.first_name ?? null,
+        telegram_id: tx.telegram_id ?? tx.user?.telegram_id ?? null,
+      }));
       return successResponse({
-        transactions: transactions || [],
+        transactions: normalizedTransactions,
         total: count || 0,
         page,
         limit,
@@ -437,7 +500,21 @@ serve(async (req: Request) => {
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
-      return successResponse({ withdrawals, total: count, page, limit }, 200, req);
+      const normalizedWithdrawals = (withdrawals || []).map((w: any) => ({
+        ...w,
+        destination_address: w.destination_address ?? w.wallet_address ?? null,
+        created_at: w.created_at ?? w.requested_at ?? null,
+        username: w.username ?? w.user?.username ?? null,
+        first_name: w.first_name ?? w.user?.first_name ?? null,
+        telegram_id: w.telegram_id ?? w.user?.telegram_id ?? null,
+        user: w.user
+          ? {
+              ...w.user,
+              balance: Number(w.user.balance ?? w.user.wallet_balance ?? 0),
+            }
+          : null,
+      }));
+      return successResponse({ withdrawals: normalizedWithdrawals, total: count, page, limit }, 200, req);
     }
 
     if (action === "approve_withdrawal") {
@@ -1293,7 +1370,7 @@ serve(async (req: Request) => {
         }
       }
       if (typeof hostedWallUrlTemplate === "string") {
-        updates.hosted_wall_url_template = sanitizeString(hostedWallUrlTemplate, 400) || null;
+        updates.hosted_wall_url_template = validateHostedWallTemplate(hostedWallUrlTemplate);
       }
 
       const { data: updated, error } = await supabaseAdmin
@@ -1411,7 +1488,11 @@ serve(async (req: Request) => {
         .order("started_at", { ascending: false })
         .limit(limit);
       if (error) throw error;
-      return successResponse({ logs: logs || [] }, 200, req);
+      const normalizedLogs = (logs || []).map((l: any) => ({
+        ...l,
+        provider_key: l.provider_key ?? l.provider?.provider_key ?? null,
+      }));
+      return successResponse({ logs: normalizedLogs }, 200, req);
     }
 
     if (action === "get_admin_offers") {
@@ -1438,7 +1519,13 @@ serve(async (req: Request) => {
         .range(offset, offset + limit - 1);
 
       if (error) throw error;
-      return successResponse({ offers: offers || [], total: count || 0, page, limit }, 200, req);
+      const normalizedOffers = (offers || []).map((o: any) => ({
+        ...o,
+        provider_key: o.provider_key ?? o.provider?.provider_key ?? null,
+        provider_payout_usd: Number(o.provider_payout_usd ?? o.provider_reward ?? 0),
+        user_reward_usd: Number(o.user_reward_usd ?? o.user_reward ?? 0),
+      }));
+      return successResponse({ offers: normalizedOffers, total: count || 0, page, limit }, 200, req);
     }
 
     if (action === "update_admin_offer") {
@@ -1488,7 +1575,28 @@ serve(async (req: Request) => {
       ]);
       if (cErr) throw cErr;
       if (pErr) throw pErr;
-      return successResponse({ conversions: conversions || [], postbacks: postbacks || [] }, 200, req);
+
+      const normalizedConversions = (conversions || []).map((c: any) => ({
+        ...c,
+        provider_key: c.provider_key ?? c.provider?.provider_key ?? null,
+        username: c.username ?? c.user?.username ?? null,
+        telegram_id: c.telegram_id ?? c.user?.telegram_id ?? null,
+        offer_title: c.offer_title ?? c.offer?.title ?? null,
+        provider_payout_usd: Number(c.provider_payout_usd ?? c.provider_reward ?? 0),
+        user_reward_usd: Number(c.user_reward_usd ?? c.user_reward ?? 0),
+        net_margin_usd: Number(c.net_margin_usd ?? c.payvora_commission ?? 0),
+        is_reversed: c.status === "reversed" || c.status === "partially_reversed",
+      }));
+
+      const normalizedPostbacks = (postbacks || []).map((p: any) => ({
+        ...p,
+        provider_key: p.provider_key ?? p.provider?.provider_key ?? null,
+        external_tx_id: p.external_tx_id ?? p.external_transaction_id ?? null,
+        created_at: p.created_at ?? p.received_at ?? null,
+        payout_usd: p.payout_usd !== undefined && p.payout_usd !== null ? Number(p.payout_usd) : null,
+      }));
+
+      return successResponse({ conversions: normalizedConversions, postbacks: normalizedPostbacks }, 200, req);
     }
 
     if (action === "get_offer_disputes") {
@@ -1503,7 +1611,21 @@ serve(async (req: Request) => {
       if (status !== "all") query = query.eq("status", status);
       const { data: disputes, error } = await query;
       if (error) throw error;
-      return successResponse({ disputes: disputes || [] }, 200, req);
+      const normalizedDisputes = (disputes || []).map((d: any) => ({
+        ...d,
+        description: d.description ?? d.reason ?? "",
+        username: d.username ?? d.user?.username ?? null,
+        telegram_id: d.telegram_id ?? d.user?.telegram_id ?? null,
+        offer_title: d.offer_title ?? d.offer?.title ?? null,
+        provider_key: d.provider_key ?? d.provider?.provider_key ?? null,
+        expected_reward_usd:
+          d.expected_reward_usd !== undefined && d.expected_reward_usd !== null
+            ? Number(d.expected_reward_usd)
+            : d.offer?.user_reward !== undefined && d.offer?.user_reward !== null
+            ? Number(d.offer.user_reward)
+            : null,
+      }));
+      return successResponse({ disputes: normalizedDisputes }, 200, req);
     }
 
     if (action === "resolve_offer_dispute") {
@@ -1642,10 +1764,45 @@ serve(async (req: Request) => {
           .limit(25),
       ]);
 
+      const rawBlocks = recentBlocksRes.data || [];
+      const actorIds = Array.from(
+        new Set(rawBlocks.map((r: any) => String(r.actor_id || "")).filter((id: string) => isValidUuid(id)))
+      );
+      const userLookup = new Map<string, { username: string | null; telegram_id: number | null }>();
+      if (actorIds.length > 0) {
+        const { data: blockUsers } = await supabaseAdmin
+          .from("users")
+          .select("id, username, telegram_id")
+          .in("id", actorIds);
+        for (const bu of blockUsers || []) {
+          userLookup.set(bu.id, { username: bu.username ?? null, telegram_id: bu.telegram_id ?? null });
+        }
+      }
+
+      const recentVpnBlocks = rawBlocks.map((row: any) => {
+        const d = row.details && typeof row.details === "object" ? row.details : {};
+        const matchedUser = row.actor_id ? userLookup.get(row.actor_id) : undefined;
+        return {
+          ...row,
+          user_id: row.actor_id ?? null,
+          username: matchedUser?.username ?? null,
+          telegram_id: matchedUser?.telegram_id ?? null,
+          action_type: d.context || row.target_type || "security",
+          risk_score:
+            typeof d.riskScore === "number"
+              ? d.riskScore
+              : typeof d.risk_score === "number"
+              ? d.risk_score
+              : null,
+          country: d.countryCode || d.country || null,
+          reason: d.reason || "Blocked by VPN/Proxy policy",
+        };
+      });
+
       return successResponse({
         config,
         secretsStatus: getVpnSecretsStatus(),
-        recentVpnBlocks: recentBlocksRes.data || [],
+        recentVpnBlocks,
       }, 200, req);
     }
 

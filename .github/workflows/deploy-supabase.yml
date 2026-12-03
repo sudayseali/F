@@ -96,6 +96,10 @@ jobs:
           [ -n "${{ secrets.TAPJOY_SECRET }}" ] && echo "TAPJOY_SECRET=${{ secrets.TAPJOY_SECRET }}" >> .env.func
           [ -n "${{ secrets.TAPJOY_SECRET_KEY }}" ] && echo "TAPJOY_SECRET_KEY=${{ secrets.TAPJOY_SECRET_KEY }}" >> .env.func
           [ -n "${{ secrets.TAPJOY_WALL_URL }}" ] && echo "TAPJOY_WALL_URL=${{ secrets.TAPJOY_WALL_URL }}" >> .env.func
+          [ -n "${{ secrets.MYLEAD_LOCKER_ID }}" ] && echo "MYLEAD_LOCKER_ID=${{ secrets.MYLEAD_LOCKER_ID }}" >> .env.func
+          [ -n "${{ secrets.MYLEAD_WALL_URL }}" ] && echo "MYLEAD_WALL_URL=${{ secrets.MYLEAD_WALL_URL }}" >> .env.func
+          [ -n "${{ secrets.MYLEAD_POSTBACK_SECRET }}" ] && echo "MYLEAD_POSTBACK_SECRET=${{ secrets.MYLEAD_POSTBACK_SECRET }}" >> .env.func
+          [ -n "${{ secrets.MYLEAD_ALLOWED_IPS }}" ] && echo "MYLEAD_ALLOWED_IPS=${{ secrets.MYLEAD_ALLOWED_IPS }}" >> .env.func
           [ -n "${{ secrets.SYNC_CRON_SECRET }}" ] && echo "SYNC_CRON_SECRET=${{ secrets.SYNC_CRON_SECRET }}" >> .env.func
           [ -n "${{ secrets.TELEGRAM_WEBHOOK_SECRET }}" ] && echo "TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}" >> .env.func
           [ -n "${{ secrets.REQUIRED_CHANNEL_ID }}" ] && echo "REQUIRED_CHANNEL_ID=${{ secrets.REQUIRED_CHANNEL_ID }}" >> .env.func

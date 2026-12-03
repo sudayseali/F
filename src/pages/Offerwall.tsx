@@ -24,74 +24,18 @@ import type {
 
 type OfferwallTab = "partners" | "history";
 
-const FALLBACK_PARTNER_WALLS: PartnerWallInfo[] = [
-  {
-    provider_key: "mylead",
-    display_name: "MyLead",
-    integration_type: "hosted_wall",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: true,
-    categories: ["games", "apps", "surveys", "registration"],
-    note: "Install apps, complete surveys and more.",
-  },
-  {
-    provider_key: "ayet",
-    display_name: "ayeT-Studios",
-    integration_type: "hybrid",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["games", "apps"],
-    note: "Play games, complete tasks and earn rewards.",
-  },
-  {
-    provider_key: "lootably",
-    display_name: "Lootably",
-    integration_type: "hybrid",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["apps", "games", "surveys"],
-    note: "Install apps, play games and get rewarded.",
-  },
-  {
-    provider_key: "torox",
-    display_name: "Torox",
-    integration_type: "hybrid",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["games", "apps", "registration"],
-    note: "Complete offers and boost your earnings.",
-  },
-  {
-    provider_key: "adgate",
-    display_name: "AdGate Media",
-    integration_type: "hybrid",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["apps", "games", "trial"],
-    note: "Complete offers and earn rewards.",
-  },
-  {
-    provider_key: "cpx",
-    display_name: "CPX Research",
-    integration_type: "survey_api",
-    status: "active",
-    supports_custom_listing: false,
-    supports_hosted_wall: true,
-    configured_for_wall: false,
-    categories: ["surveys"],
-    note: "Answer paid market surveys with instant credit.",
-  },
-];
+function isSafeHttpsUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
 const PARTNER_DISPLAY_ORDER = ["mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
 
@@ -103,7 +47,7 @@ export function Offerwall() {
   const [mainTab, setMainTab] = useState<OfferwallTab>("partners");
   const [category, setCategory] = useState(initialCategory);
 
-  const [partnerWalls, setPartnerWalls] = useState<PartnerWallInfo[]>(FALLBACK_PARTNER_WALLS);
+  const [partnerWalls, setPartnerWalls] = useState<PartnerWallInfo[]>([]);
   const [userSummary, setUserSummary] = useState<OfferUserSummary>({
     startedCount: 0,
     pendingCount: 0,
@@ -274,17 +218,21 @@ export function Offerwall() {
         "offer_click",
         { providerKey: wall.provider_key }
       );
-      if (!res?.trackingUrl) {
+      const safeUrl = isSafeHttpsUrl(res?.trackingUrl);
+      if (!safeUrl) {
         throw new Error(`${wall.display_name} session is currently unavailable.`);
       }
       setActiveWallName(res.providerName || wall.display_name);
-      setActiveWallUrl(res.trackingUrl);
+      setActiveWallUrl(safeUrl);
       setIframeLoading(true);
-    } catch {
+    } catch (err: any) {
+      const errMsg = typeof err?.message === "string" && err.message.trim()
+        ? err.message
+        : `${wall.display_name} is temporarily unavailable. Please try again shortly.`;
       setModalState({
         isOpen: true,
         title: wall.display_name,
-        message: `${wall.display_name} is temporarily unavailable. Please try again shortly.`,
+        message: errMsg,
         type: "info",
       });
     } finally {

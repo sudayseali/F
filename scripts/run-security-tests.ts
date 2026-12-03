@@ -126,11 +126,12 @@ function verifyTelegramData(initData: string, botToken: string, maxAge = 86400, 
 }
 
 const ROLE_PERMISSIONS: Record<string, string[]> = {
-  super_admin: ["view_dashboard", "manage_users", "manage_balances", "manage_tasks", "review_submissions", "manage_withdrawals", "manage_settings", "manage_admins", "view_audit_logs"],
-  admin: ["view_dashboard", "manage_users", "manage_balances", "manage_tasks", "review_submissions", "manage_withdrawals", "manage_settings", "view_audit_logs"],
+  super_admin: ["view_dashboard", "manage_users", "manage_balances", "manage_tasks", "review_submissions", "manage_withdrawals", "view_transactions", "manage_settings", "manage_admins", "view_audit_logs", "manage_support"],
+  admin: ["view_dashboard", "manage_users", "manage_balances", "manage_tasks", "review_submissions", "manage_withdrawals", "view_transactions", "manage_settings", "view_audit_logs", "manage_support"],
+  finance_admin: ["view_dashboard", "manage_withdrawals", "view_transactions", "manage_balances", "view_audit_logs"],
   finance: ["view_dashboard", "manage_withdrawals", "view_transactions", "manage_balances", "view_audit_logs"],
-  moderator: ["view_dashboard", "manage_tasks", "review_submissions", "manage_users"],
-  support: ["view_dashboard", "manage_users", "review_submissions", "manage_tasks"]
+  moderator: ["view_dashboard", "manage_tasks", "review_submissions", "manage_users", "manage_support"],
+  support: ["view_dashboard", "manage_users", "review_submissions", "manage_tasks", "manage_support"]
 };
 
 function checkAdminAuth(token: string | null, adminRecord: any, requiredPermission?: string) {
@@ -1352,9 +1353,9 @@ async function runAllSecurityTests() {
 
     const ids = availAll.map((j) => j.id);
     const passed =
-      ids.length === 2 &&
+      ids.length === 1 &&
       ids.includes("t-open") &&
-      ids.includes("t-rejected-retry") &&
+      !ids.includes("t-rejected-retry") &&
       !ids.includes("t-pending") &&
       !ids.includes("t-approved") &&
       !ids.includes("t-rejected-maxed") &&
@@ -1369,10 +1370,10 @@ async function runAllSecurityTests() {
 
     recordTest(
       "REMED-25",
-      "0-slot/completed/pending/approved tasks auto-hide while rejected (<3 attempts) tasks resurface in Available",
+      "0-slot/completed/submitted/rejected tasks stay out of Available feed (declined tasks isolate to Declined tab)",
       "Task Marketplace Lifecycle",
       passed,
-      "Avail=[t-open,t-rejected-retry], Hidden=[pending,approved,0-slots,maxed]",
+      "Avail=[t-open], Hidden=[pending,approved,rejected,0-slots,completed]",
       `Avail=[${ids.join(",")}], SocialCnt=${availSocial.length}`
     );
   }
@@ -1615,17 +1616,23 @@ async function runAllSecurityTests() {
       migrationSql.includes("FOR SELECT") &&
       migrationSql.includes("FROM public.admin_users");
 
-    const supportPostOnly = supportFn.includes('req.method !== "POST"');
+    const supportMethodsOk = supportFn.includes('req.method !== "POST" && req.method !== "GET"');
     const supportVerifiesJwt = supportFn.includes("verifyUserRequest(req)");
+    const supportScopesToCaller = supportFn.includes('.eq("user_id", user.id)');
     const supportRateLimited = supportFn.includes("support_user_");
 
-    const adminHasGetSupport = /action === "get_support_messages"[\s\S]{0,160}verifyAdminRequest\(req,\s*"review_submissions"\)/.test(adminApiSource);
-    const adminHasReplySupport = /action === "reply_support_message"[\s\S]{0,200}verifyAdminRequest\(req,\s*"review_submissions"\)/.test(adminApiSource);
+    const adminHasGetSupport = /action === "get_support_messages"[\s\S]{0,160}verifyAdminRequest\(req,\s*"manage_support"\)/.test(adminApiSource);
+    const adminHasReplySupport = /action === "reply_support_message"[\s\S]{0,200}verifyAdminRequest\(req,\s*"manage_support"\)/.test(adminApiSource);
     const noBadUsersCountryJoin = !adminApiSource.includes("last_name, country_code");
 
-    const financeCanReadSupport = checkAdminAuth("Bearer tok", { id: "f1", role: "finance", status: "active" }, "review_submissions");
-    const supportAdminCanReadSupport = checkAdminAuth("Bearer tok", { id: "s1", role: "support", status: "active" }, "review_submissions");
-    const superAdminCanReadSupport = checkAdminAuth("Bearer tok", { id: "a1", role: "super_admin", status: "active" }, "review_submissions");
+    const { hasPermission } = await import("../supabase/functions/_shared/permissions.ts");
+
+    const financeCanReadSupport = hasPermission("finance", "manage_support");
+    const financeAdminCanReadSupport = hasPermission("finance_admin", "manage_support");
+    const moderatorCanReadSupport = hasPermission("moderator", "manage_support");
+    const supportAdminCanReadSupport = hasPermission("support", "manage_support");
+    const superAdminCanReadSupport = hasPermission("super_admin", "manage_support");
+    const supportCanViewTx = hasPermission("support", "view_transactions");
 
     const profileRoutesToSupport = profileSource.includes('navigate("/support")');
 
@@ -1633,24 +1640,74 @@ async function runAllSecurityTests() {
       hasForceRls &&
       revokesUserSelect &&
       adminOnlySelectPolicy &&
-      supportPostOnly &&
+      supportMethodsOk &&
       supportVerifiesJwt &&
+      supportScopesToCaller &&
       supportRateLimited &&
       adminHasGetSupport &&
       adminHasReplySupport &&
       noBadUsersCountryJoin &&
-      !financeCanReadSupport.allowed &&
-      supportAdminCanReadSupport.allowed &&
-      superAdminCanReadSupport.allowed &&
+      !financeCanReadSupport &&
+      !financeAdminCanReadSupport &&
+      moderatorCanReadSupport &&
+      supportAdminCanReadSupport &&
+      superAdminCanReadSupport &&
+      !supportCanViewTx &&
       profileRoutesToSupport;
 
     recordTest(
       "REMED-31",
-      "Help & Support blocks non-admin reads via FORCE RLS, verifies sender JWT/rate-limit, and gates inbox on admin RBAC",
+      "Help & Support blocks non-admin table reads via FORCE RLS, scopes user GET history, and gates inbox on manage_support RBAC",
       "Support Privacy & RBAC",
       passed,
-      "FORCE_RLS+REVOKE+AdminOnlySelect+PostOnly+Support/AdminRBAC=true, FinanceDenied",
-      `RLS=${hasForceRls}, Revoke=${revokesUserSelect}, Pol=${adminOnlySelectPolicy}, Post=${supportPostOnly}, Jwt=${supportVerifiesJwt}, Rate=${supportRateLimited}, AdminGet=${adminHasGetSupport}, ValidJoin=${noBadUsersCountryJoin}, FinDenied=${!financeCanReadSupport.allowed}, SupAllowed=${supportAdminCanReadSupport.allowed}, Nav=${profileRoutesToSupport}`
+      "FORCE_RLS+REVOKE+AdminOnlySelect+ScopedGET+manage_support_RBAC=true, FinanceDenied, SupportTxDenied",
+      `RLS=${hasForceRls}, Revoke=${revokesUserSelect}, Pol=${adminOnlySelectPolicy}, Methods=${supportMethodsOk}, Jwt=${supportVerifiesJwt}, Scoped=${supportScopesToCaller}, Rate=${supportRateLimited}, AdminGet=${adminHasGetSupport}, ValidJoin=${noBadUsersCountryJoin}, FinDenied=${!financeCanReadSupport}, ModAllowed=${moderatorCanReadSupport}, SupAllowed=${supportAdminCanReadSupport}, SupTxDenied=${!supportCanViewTx}, Nav=${profileRoutesToSupport}`
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TEST 43 (REMED-32): Postback UUID Guards, CPX Visibility/VPN Hardening & Admin RBAC Parity
+  // --------------------------------------------------------------------------
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+
+    const postbackSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/postback/index.ts"), "utf8");
+    const cpaPostbackSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/cpa_postback/index.ts"), "utf8");
+    const cpxUrlSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/get_cpx_url/index.ts"), "utf8");
+    const offersApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offers_api/index.ts"), "utf8");
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+    const offerwallSrc = fs.readFileSync(path.join(process.cwd(), "src/pages/Offerwall.tsx"), "utf8");
+
+    const postbackValidatesUuid = postbackSrc.includes("isValidUuid(rawUserId)");
+    const cpaValidatesUuid = cpaPostbackSrc.includes("isValidUuid(cleanId)");
+    const cpxHardened =
+      cpxUrlSrc.includes("enforceVpnPolicy") &&
+      cpxUrlSrc.includes("is_visible") &&
+      !cpxUrlSrc.includes('"24128"');
+    const offersChecksVisible = offersApiSrc.includes("cpxProv?.is_visible !== false");
+    const adminChecksDashboardTx = adminApiSrc.includes('hasPermission(admin.role, "view_transactions")');
+    const adminValidatesWallUrl = adminApiSrc.includes("validateHostedWallTemplate");
+    const offerwallNoFallbackList =
+      !offerwallSrc.includes("FALLBACK_PARTNER_WALLS") &&
+      offerwallSrc.includes("isSafeHttpsUrl");
+
+    const passed =
+      postbackValidatesUuid &&
+      cpaValidatesUuid &&
+      cpxHardened &&
+      offersChecksVisible &&
+      adminChecksDashboardTx &&
+      adminValidatesWallUrl &&
+      offerwallNoFallbackList;
+
+    recordTest(
+      "REMED-32",
+      "Postbacks guard malformed IDs, CPX/offers enforce VPN & hidden-partner state, and Admin API gates dashboard tx & HTTPS wall templates",
+      "Security & Integration Hardening",
+      passed,
+      "All 7 hardening invariants present",
+      `PbUuid=${postbackValidatesUuid}, CpaUuid=${cpaValidatesUuid}, Cpx=${cpxHardened}, Vis=${offersChecksVisible}, AdmTx=${adminChecksDashboardTx}, WallHttps=${adminValidatesWallUrl}, NoFallback=${offerwallNoFallbackList}`
     );
   }
 

@@ -215,6 +215,7 @@ serve(async (req: Request) => {
       if (
         includeCpxLive &&
         cpxProv?.status === "active" &&
+        cpxProv?.is_visible !== false &&
         cpxAdapter &&
         cpxStatus?.configuredForApi &&
         (category === "all" || category === "surveys") &&
@@ -286,7 +287,7 @@ serve(async (req: Request) => {
 
       // Re-read active offers if CPX live surveys were just refreshed or use existing
       let catalogRows = rawOffers || [];
-      if (includeCpxLive && cpxProv?.status === "active" && cpxStatus?.configuredForApi) {
+      if (includeCpxLive && cpxProv?.status === "active" && cpxProv?.is_visible !== false && cpxStatus?.configuredForApi) {
         const { data: refreshedOffers } = await supabaseAdmin
           .from("offers")
           .select("*")
@@ -436,9 +437,13 @@ serve(async (req: Request) => {
 
       const { data: provRow } = await supabaseAdmin
         .from("offer_providers")
-        .select("id, provider_key, display_name, status")
+        .select("id, provider_key, display_name, status, is_visible")
         .eq("id", offerRow.provider_id)
-        .single();
+        .maybeSingle();
+
+      if (!offerRow.is_active || !provRow || provRow.status !== "active" || provRow.is_visible === false) {
+        throw new AppError("Offer not found.", 404, "OFFER_NOT_FOUND");
+      }
 
       const provMap = new Map([[provRow.id, provRow]]);
       const progMap = new Map(progress ? [[offerId, progress]] : []);

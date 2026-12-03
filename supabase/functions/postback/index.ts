@@ -12,7 +12,7 @@ import {
   processProviderPostback,
 } from "../_shared/offers/postback-processor.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
-import { formatUsdAmount } from "../_shared/validation.ts";
+import { formatUsdAmount, isValidUuid } from "../_shared/validation.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -66,9 +66,11 @@ serve(async (req) => {
       if (/^\d+$/.test(rawUserId)) {
         const { data: u } = await supabaseAdmin.from("users").select("id").eq("telegram_id", parseInt(rawUserId, 10)).maybeSingle();
         if (u) targetUserId = u.id;
-      } else {
+      } else if (isValidUuid(rawUserId)) {
         const { data: u } = await supabaseAdmin.from("users").select("id").eq("id", rawUserId).maybeSingle();
         if (u) targetUserId = u.id;
+      } else {
+        return new Response("400 Bad Request - Invalid user identifier", { status: 400 });
       }
 
       if (!targetUserId) return new Response("404 User Not Found", { status: 404 });
