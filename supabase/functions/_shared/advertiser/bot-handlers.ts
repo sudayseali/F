@@ -21,11 +21,12 @@ import {
   saveBotSession,
 } from "./auth-and-state.ts";
 import {
-  buildMainMenuKeyboard,
+  buildMainMenuReplyKeyboard,
   callAdvertiserTelegramApi,
   escapeHtml,
   formatMoneyWithCoins,
   InlineButton,
+  MAIN_MENU_BUTTONS,
   sendLoggedAdvertiserMessage,
   sendLoggedAdvertiserPhoto,
 } from "./bot-ui.ts";
@@ -157,7 +158,7 @@ async function getAdvertiserDashboardCounters(supabaseAdmin: any, advertiserId: 
   return { activeCampaigns, completedCampaigns, pendingSubmissions };
 }
 
-export async function renderMainMenu(ctx: AdvertiserBotContext, editMessageId?: number | null) {
+export async function renderMainMenu(ctx: AdvertiserBotContext, _editMessageId?: number | null) {
   const { advertiser, wallet, chatId, supabaseAdmin } = ctx;
   const counters = await getAdvertiserDashboardCounters(supabaseAdmin, advertiser.id);
 
@@ -176,14 +177,13 @@ export async function renderMainMenu(ctx: AdvertiserBotContext, editMessageId?: 
     `📢 <b>Active Campaigns:</b> ${counters.activeCampaigns}  |  ✅ <b>Completed:</b> ${counters.completedCampaigns}`,
     `📝 <b>Pending Submissions:</b> ${counters.pendingSubmissions}`,
     "",
-    `Select an option below:`,
+    `Use the menu keyboard below to navigate:`,
   ].join("\n");
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text,
-    inlineKeyboard: buildMainMenuKeyboard(),
-    editMessageId,
+    replyKeyboard: buildMainMenuReplyKeyboard(),
   });
 }
 
@@ -1142,6 +1142,27 @@ export async function handleAdvertiserMessage(
     if (cmd === "/submissions") return await renderPendingSubmissionsList(ctx);
     if (cmd === "/history") return await renderTransactionHistory(ctx);
     if (cmd === "/help") return await renderHelpScreen(ctx);
+  }
+
+  // Handle ReplyKeyboardMarkup main menu button taps before active wizard input
+  const normalizeButtonLabel = (val: string) => val.replace(/\uFE0F/g, "").replace(/\s+/g, " ").trim();
+  const normalizedText = normalizeButtonLabel(text);
+  const replyMenuRoutes: Array<[string, () => Promise<void>]> = [
+    [MAIN_MENU_BUTTONS.ACCOUNT, () => renderAccountScreen(ctx)],
+    [MAIN_MENU_BUTTONS.WALLET, () => renderWalletScreen(ctx)],
+    [MAIN_MENU_BUTTONS.DEPOSIT, () => renderDepositProviderMenu(ctx)],
+    [MAIN_MENU_BUTTONS.CREATE_TASK, () => startCreateTaskWizard(ctx)],
+    [MAIN_MENU_BUTTONS.CAMPAIGNS, () => renderCampaignsOrTasksList(ctx, "campaigns")],
+    [MAIN_MENU_BUTTONS.TASKS, () => renderCampaignsOrTasksList(ctx, "tasks")],
+    [MAIN_MENU_BUTTONS.SUBMISSIONS, () => renderPendingSubmissionsList(ctx)],
+    [MAIN_MENU_BUTTONS.HISTORY, () => renderTransactionHistory(ctx)],
+    [MAIN_MENU_BUTTONS.HELP, () => renderHelpScreen(ctx)],
+  ];
+  const matchedReplyMenu = replyMenuRoutes.find(([label]) => normalizeButtonLabel(label) === normalizedText);
+  if (matchedReplyMenu) {
+    await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
+    await matchedReplyMenu[1]();
+    return;
   }
 
   // Handle active conversational wizard step

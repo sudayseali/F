@@ -536,6 +536,7 @@ class MockPayvoraSupabase {
             idempotency_key: `adv_payout_${sub.id}`,
             reference_type: "submission",
             reference_id: sub.id,
+            created_at: new Date().toISOString(),
           });
           if (feePortion > 0) {
             this.advertiser_wallet_ledger.push({
@@ -550,6 +551,7 @@ class MockPayvoraSupabase {
               idempotency_key: `adv_fee_${sub.id}`,
               reference_type: "submission",
               reference_id: sub.id,
+              created_at: new Date().toISOString(),
             });
           }
 
@@ -691,6 +693,7 @@ class MockPayvoraSupabase {
             idempotency_key: `camp_cancel_ref_${camp.id}_${Date.now()}`,
             reference_type: "advertiser_campaign",
             reference_id: camp.id,
+            created_at: new Date().toISOString(),
           });
         }
       }
@@ -740,7 +743,9 @@ async function runTests() {
     "../supabase/functions/_shared/advertiser/notifications.ts"
   );
 
-  const { buildMainMenuKeyboard } = await import("../supabase/functions/_shared/advertiser/bot-ui.ts");
+  const { buildMainMenuReplyKeyboard, MAIN_MENU_BUTTONS } = await import(
+    "../supabase/functions/_shared/advertiser/bot-ui.ts"
+  );
 
   const db = new MockPayvoraSupabase();
 
@@ -1384,7 +1389,7 @@ async function runTests() {
     migrationSql.includes("REVOKE EXECUTE ON FUNCTION public.advertiser_review_submission_atomic") &&
     migrationSql.includes("REVOKE EXECUTE ON FUNCTION public.update_advertiser_campaign_status_atomic");
 
-  // Also test real bot message handler dispatch for /menu & main keyboard buttons
+  // Also test real bot message handler dispatch for /start (ReplyKeyboardMarkup), ReplyKeyboard taps, & callback compatibility
   const advCtx = {
     supabaseAdmin: db,
     advertiser: reg1.advertiser,
@@ -1395,16 +1400,61 @@ async function runTests() {
   };
   sentTelegramCalls.length = 0;
   await handleAdvertiserMessage(advCtx, "/start");
+  const startCall = sentTelegramCalls[0];
+  const replyMarkup = startCall?.body?.reply_markup;
+  const twoColumnsValid =
+    Array.isArray(replyMarkup?.keyboard) &&
+    replyMarkup.keyboard.length === 5 &&
+    replyMarkup.keyboard.slice(0, 4).every((row: any[]) => row.length === 2) &&
+    replyMarkup.keyboard[4].length === 1;
+  const replyKeyboardFlagsValid =
+    replyMarkup?.resize_keyboard === true &&
+    replyMarkup?.is_persistent === true &&
+    !replyMarkup?.one_time_keyboard &&
+    !replyMarkup?.inline_keyboard &&
+    startCall?.method === "sendMessage";
+
+  // Simulate mid-wizard interruption via Android ReplyKeyboard tap (with variation selector stripped)
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.CREATE_TASK);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.WALLET.replace(/\uFE0F/g, ""));
+  const walletAfterTapCall = sentTelegramCalls[sentTelegramCalls.length - 1];
+  const tapClearedSessionAndOpenedWallet =
+    String(walletAfterTapCall?.body?.text || "").includes("My Advertiser Wallet") &&
+    db.advertiser_bot_sessions.find((s: any) => s.telegram_id === reg1.advertiser.telegram_id)?.state === "idle";
+
+  // Verify all 9 ReplyKeyboard labels route cleanly and preserve callback_query support
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.ACCOUNT);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.DEPOSIT);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.CAMPAIGNS);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.TASKS);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.SUBMISSIONS);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.HISTORY);
+  await handleAdvertiserMessage(advCtx, MAIN_MENU_BUTTONS.HELP);
   await handleAdvertiserCallback(advCtx, { id: "cb_wallet_1", message: { message_id: 10 }, data: "menu:wallet" });
-  const mainMenuButtons = buildMainMenuKeyboard().flat();
+  await handleAdvertiserCallback(advCtx, { id: "cb_home_1", message: { message_id: 11 }, data: "menu:home" });
+  const homeCbCall = sentTelegramCalls[sentTelegramCalls.length - 1];
+  const homeCbUsesReplyKeyboard =
+    homeCbCall?.method === "sendMessage" &&
+    Array.isArray(homeCbCall?.body?.reply_markup?.keyboard) &&
+    !homeCbCall?.body?.reply_markup?.inline_keyboard;
+
+  const mainMenuButtons = buildMainMenuReplyKeyboard().keyboard.flat();
   const has9MenuItems = mainMenuButtons.length === 9;
 
   recordTest(
     "ADV-TEST-23",
-    "RLS on all 13 tables, immutable ledger trigger, revoked RPCs, 9 menu buttons, ZERO web_app",
-    allRlsEnabled && hasLedgerTrigger && revokesPublic && !hasAnyWebApp && has9MenuItems && sentTelegramCalls.length >= 2,
-    "RLS=13/13, trigger=true, revokes=true, menu=9, web_app=false",
-    `rls=${allRlsEnabled}, trig=${hasLedgerTrigger}, rev=${revokesPublic}, menu=${mainMenuButtons.length}, webApp=${hasAnyWebApp}`
+    "RLS on 13 tables, immutable ledger, 2-col persistent ReplyKeyboardMarkup, 9 handlers, ZERO web_app",
+    allRlsEnabled &&
+      hasLedgerTrigger &&
+      revokesPublic &&
+      !hasAnyWebApp &&
+      has9MenuItems &&
+      twoColumnsValid &&
+      replyKeyboardFlagsValid &&
+      tapClearedSessionAndOpenedWallet &&
+      homeCbUsesReplyKeyboard,
+    "RLS=13/13, ReplyKeyboard(2-col, resize, persistent, no inline), tap-routing=true, web_app=false",
+    `rls=${allRlsEnabled}, 2col=${twoColumnsValid}, flags=${replyKeyboardFlagsValid}, tap=${tapClearedSessionAndOpenedWallet}, homeCb=${homeCbUsesReplyKeyboard}, webApp=${hasAnyWebApp}`
   );
 
   // Summary

@@ -1,5 +1,5 @@
 // supabase/functions/_shared/advertiser/bot-ui.ts
-// Pure Telegram Bot API messaging & inline keyboard helpers for the Advertiser Bot.
+// Pure Telegram Bot API messaging & keyboard helpers for the Advertiser Bot.
 // STRICT RULE: ZERO `web_app` buttons or Mini App redirects anywhere.
 
 import { formatCoinsAmount, formatUsdAmount } from "../validation.ts";
@@ -10,6 +10,30 @@ export interface InlineButton {
   callback_data?: string;
   url?: string;
 }
+
+export interface ReplyKeyboardButton {
+  text: string;
+}
+
+export interface ReplyKeyboardMarkup {
+  keyboard: ReplyKeyboardButton[][];
+  resize_keyboard?: boolean;
+  one_time_keyboard?: boolean;
+  is_persistent?: boolean;
+  input_field_placeholder?: string;
+}
+
+export const MAIN_MENU_BUTTONS = {
+  ACCOUNT: "👤 My Account",
+  WALLET: "💼 My Wallet",
+  DEPOSIT: "💳 Deposit Funds",
+  CREATE_TASK: "➕ Create Task",
+  CAMPAIGNS: "📢 My Campaigns",
+  TASKS: "📋 My Tasks",
+  SUBMISSIONS: "📝 Task Submissions",
+  HISTORY: "🧾 Transaction History",
+  HELP: "🆘 Help / Support",
+} as const;
 
 export function getAdvertiserBotToken(): string {
   return cleanSecret("ADVERTISER_BOT_TOKEN");
@@ -67,6 +91,7 @@ export async function sendLoggedAdvertiserMessage(
     referenceId?: string | null;
     text: string;
     inlineKeyboard?: InlineButton[][];
+    replyKeyboard?: ReplyKeyboardMarkup;
     editMessageId?: number | null;
   }
 ): Promise<{ delivered: boolean; messageId?: number }> {
@@ -76,11 +101,16 @@ export async function sendLoggedAdvertiserMessage(
     parse_mode: "HTML",
     disable_web_page_preview: true,
   };
-  if (params.inlineKeyboard && params.inlineKeyboard.length > 0) {
+  if (params.replyKeyboard) {
+    payload.reply_markup = params.replyKeyboard;
+  } else if (params.inlineKeyboard && params.inlineKeyboard.length > 0) {
     payload.reply_markup = { inline_keyboard: params.inlineKeyboard };
   }
 
-  let res = params.editMessageId
+  // Telegram Bot API accepts ReplyKeyboardMarkup only on sendMessage, never editMessageText.
+  const canEdit = Boolean(params.editMessageId) && !params.replyKeyboard;
+
+  let res = canEdit
     ? await callAdvertiserTelegramApi("editMessageText", {
         ...payload,
         message_id: params.editMessageId,
@@ -88,7 +118,7 @@ export async function sendLoggedAdvertiserMessage(
     : await callAdvertiserTelegramApi("sendMessage", payload);
 
   // If editMessageText fails (e.g., original message was a photo or too old), send a clean new message
-  if (!res.ok && params.editMessageId) {
+  if (!res.ok && canEdit) {
     res = await callAdvertiserTelegramApi("sendMessage", payload);
   }
 
@@ -166,24 +196,16 @@ export async function sendLoggedAdvertiserPhoto(
   });
 }
 
-export function buildMainMenuKeyboard(): InlineButton[][] {
-  return [
-    [
-      { text: "👤 My Account", callback_data: "menu:account" },
-      { text: "💼 My Wallet", callback_data: "menu:wallet" },
+export function buildMainMenuReplyKeyboard(): ReplyKeyboardMarkup {
+  return {
+    keyboard: [
+      [{ text: MAIN_MENU_BUTTONS.ACCOUNT }, { text: MAIN_MENU_BUTTONS.WALLET }],
+      [{ text: MAIN_MENU_BUTTONS.DEPOSIT }, { text: MAIN_MENU_BUTTONS.CREATE_TASK }],
+      [{ text: MAIN_MENU_BUTTONS.CAMPAIGNS }, { text: MAIN_MENU_BUTTONS.TASKS }],
+      [{ text: MAIN_MENU_BUTTONS.SUBMISSIONS }, { text: MAIN_MENU_BUTTONS.HISTORY }],
+      [{ text: MAIN_MENU_BUTTONS.HELP }],
     ],
-    [
-      { text: "💳 Deposit Funds", callback_data: "menu:deposit" },
-      { text: "➕ Create Task", callback_data: "menu:create_task" },
-    ],
-    [
-      { text: "📢 My Campaigns", callback_data: "menu:campaigns" },
-      { text: "📋 My Tasks", callback_data: "menu:tasks" },
-    ],
-    [
-      { text: "📝 Task Submissions", callback_data: "menu:submissions" },
-      { text: "🧾 Transaction History", callback_data: "menu:history" },
-    ],
-    [{ text: "🆘 Help / Support", callback_data: "menu:help" }],
-  ];
+    resize_keyboard: true,
+    is_persistent: true,
+  };
 }
