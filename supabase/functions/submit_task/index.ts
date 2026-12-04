@@ -180,7 +180,10 @@ serve(async (req: Request) => {
       throw new AppError("This task is currently paused or completed.", 400, "TASK_NOT_ACTIVE");
     }
 
-    if (!isCountryEligibleForTask(taskMeta.allowed_countries, vpnResult.countryCode)) {
+    const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
+    const effectiveUserCountry = /^[A-Z]{2}$/.test(headerCountry) ? headerCountry : vpnResult.countryCode;
+
+    if (!isCountryEligibleForTask(taskMeta.allowed_countries, effectiveUserCountry)) {
       await bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath);
       throw new AppError("This task is not available in your country.", 403, "COUNTRY_NOT_ELIGIBLE");
     }

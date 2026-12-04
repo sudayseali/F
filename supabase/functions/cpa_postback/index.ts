@@ -37,7 +37,7 @@ serve(async (req) => {
     const payout = parseFloat(url.searchParams.get("payout") || url.searchParams.get("amount") || "0");
     const network = (url.searchParams.get("network") || "cpa").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32) || "cpa";
     const txId = url.searchParams.get("tx_id") || url.searchParams.get("conversion_id") || url.searchParams.get("id");
-    const providedSecret = url.searchParams.get("secret") || req.headers.get("x-cpa-secret") || "";
+    const providedSecret = req.headers.get("x-cpa-secret") || url.searchParams.get("secret") || "";
 
     // 0. Strict Constant-Time Secret Verification
     if (!providedSecret || !constantTimeCompare(providedSecret, CPA_SECRET)) {
@@ -136,7 +136,7 @@ serve(async (req) => {
       provider: network,
       external_transaction_id: safeTxId,
       user_id: targetUserId,
-      amount: payout,
+      amount: roundedPayout,
       status: "credited",
       raw_payload: { tx_id: safeTxId, network }
     });

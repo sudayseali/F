@@ -68,13 +68,10 @@ serve(async (req: Request) => {
     const providerKey = body.providerKey ? String(body.providerKey).toLowerCase().trim() : null;
     const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
     const ipIntelCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
-    const bodyCountry = typeof body.country === "string" ? body.country.trim().toUpperCase() : "";
     const country = /^[A-Z]{2}$/.test(headerCountry)
       ? headerCountry
       : /^[A-Z]{2}$/.test(ipIntelCountry)
       ? ipIntelCountry
-      : /^[A-Z]{2}$/.test(bodyCountry)
-      ? bodyCountry
       : undefined;
     const device = detectDevice(req, typeof body.device === "string" ? body.device : undefined);
 

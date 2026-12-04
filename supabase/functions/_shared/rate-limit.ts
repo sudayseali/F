@@ -9,22 +9,50 @@ export interface RateLimitResult {
   resetTime?: number;
 }
 
+function isValidIpLiteral(ip: string): boolean {
+  return /^[a-fA-F0-9.:]{3,45}$/.test(ip) && !ip.includes("..");
+}
+
+function isPrivateOrLoopbackIp(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) {
+    return true;
+  }
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(lower);
+  if (!m) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return (
+    a === 10 ||
+    a === 127 ||
+    a === 0 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
 /**
- * Extracts and sanitizes client IP prioritizing edge-set headers over spoofable leftmost XFF.
+ * Extracts and sanitizes client IP prioritizing edge-set single-IP headers,
+ * and scanning X-Forwarded-For from rightmost hop to defeat client spoofing.
  */
 export function getClientIp(req: Request): string {
-  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
-  if (cfIp && /^[a-fA-F0-9.:]{3,45}$/.test(cfIp)) return cfIp;
-
-  const realIp = req.headers.get('x-real-ip')?.trim();
-  if (realIp && /^[a-fA-F0-9.:]{3,45}$/.test(realIp)) return realIp;
+  for (const headerName of ['cf-connecting-ip', 'true-client-ip', 'fly-client-ip', 'x-real-ip']) {
+    const val = req.headers.get(headerName)?.trim();
+    if (val && isValidIpLiteral(val)) return val;
+  }
 
   const xff = req.headers.get('x-forwarded-for');
   if (xff) {
-    const hops = xff.split(',').map((s) => s.trim()).filter(Boolean);
-    const candidate = hops.length > 0 ? hops[0] : '';
-    if (candidate && /^[a-fA-F0-9.:]{3,45}$/.test(candidate)) {
-      return candidate;
+    const hops = xff.split(',').map((s) => s.trim()).filter((h) => Boolean(h) && isValidIpLiteral(h));
+    for (let i = hops.length - 1; i >= 0; i--) {
+      if (!isPrivateOrLoopbackIp(hops[i])) {
+        return hops[i];
+      }
+    }
+    if (hops.length > 0) {
+      return hops[hops.length - 1];
     }
   }
   return 'unknown';

@@ -174,7 +174,7 @@ function isOriginAllowed(origin: string | null): boolean {
     if (
       host === "localhost" ||
       host === "127.0.0.1" ||
-      /^ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(host)
+      /^ais-(dev|pre)-6ubfwgaqyjrl5xcwok4d43-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(host)
     ) {
       return true;
     }
@@ -703,14 +703,15 @@ async function runAllSecurityTests() {
     recordTest("REMED-03", "PostgREST .or() filter injection neutralization", "Input Validation", !hasFilterMetaChars, "METACHARS_STRIPPED", hasFilterMetaChars ? "UNSANITIZED" : "METACHARS_STRIPPED");
   }
 
-  // REMED-04: Verify wildcard CORS blocking on attacker subdomains
+  // REMED-04: Verify wildcard CORS blocking on attacker & foreign AI Studio subdomains
   {
     const phishingVercel = isOriginAllowed("https://attacker-payvora.vercel.app");
     const phishingRunApp = isOriginAllowed("https://attacker-service.us-central1.run.app");
-    const legitimateAiStudio = isOriginAllowed("https://ais-dev-demo-123.us-west2.run.app");
+    const foreignAiStudio = isOriginAllowed("https://ais-dev-otherapplet-123.us-west2.run.app");
+    const legitimateAiStudio = isOriginAllowed("https://ais-dev-6ubfwgaqyjrl5xcwok4d43-36962674947.europe-west2.run.app");
     const legitimateProd = isOriginAllowed("https://payvora-tan.vercel.app");
-    const passed = !phishingVercel && !phishingRunApp && legitimateAiStudio && legitimateProd;
-    recordTest("REMED-04", "CORS wildcard subdomain takeover rejection", "Network Security", passed, "PHISHING_SUBDOMAINS_BLOCKED", passed ? "PHISHING_SUBDOMAINS_BLOCKED" : "WILDCARD_LEAK");
+    const passed = !phishingVercel && !phishingRunApp && !foreignAiStudio && legitimateAiStudio && legitimateProd;
+    recordTest("REMED-04", "CORS wildcard & foreign AI Studio subdomain rejection", "Network Security", passed, "PHISHING_SUBDOMAINS_BLOCKED", passed ? "PHISHING_SUBDOMAINS_BLOCKED" : "WILDCARD_LEAK");
   }
 
   // REMED-05: Storage owner-scoped path validation
@@ -1740,6 +1741,77 @@ async function runAllSecurityTests() {
       passed,
       "1,000 Coins/$1 ratio, Coin formatting, and Coin task parser intact",
       `Ratio=${COINS_PER_USD}, 1=${formatCoins(0.001)}, 250=${formatCoins(0.25)}, 1000=${formatCoins(1)}, Backend=${backendCoinsOk}`
+    );
+  }
+
+  // TEST 45 (REMED-34): Security Audit Hardening (XFF Spoofing, CORS Scope, app_settings RLS, JWT Revocation, Country Override, CSP, Config)
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    if (!(globalThis as any).Deno) {
+      (globalThis as any).Deno = { env: { get: (k: string) => process.env[k] } };
+    }
+    const { getClientIp } = await import("../supabase/functions/_shared/rate-limit.ts");
+    const { isOriginAllowed: realCorsAllowed } = await import("../supabase/functions/_shared/cors.ts");
+
+    const spoofedXffReq = new Request("https://example.com", {
+      headers: { "x-forwarded-for": "1.2.3.4, 198.51.100.42, 10.0.0.5" },
+    });
+    const cfEdgeReq = new Request("https://example.com", {
+      headers: { "cf-connecting-ip": "203.0.113.99", "x-forwarded-for": "1.2.3.4" },
+    });
+    const ipRightmostOk = getClientIp(spoofedXffReq) === "198.51.100.42";
+    const ipEdgePriorityOk = getClientIp(cfEdgeReq) === "203.0.113.99";
+
+    const corsOwnAiStudio = realCorsAllowed("https://ais-dev-6ubfwgaqyjrl5xcwok4d43-36962674947.europe-west2.run.app");
+    const corsForeignAiStudio = realCorsAllowed("https://ais-dev-attacker999999999999-123.europe-west2.run.app");
+    const corsScopedOk = corsOwnAiStudio && !corsForeignAiStudio;
+
+    const auditSql = fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20260605000000_security_audit_fixes.sql"), "utf8");
+    const sharedAuthSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/_shared/auth.ts"), "utf8");
+    const authFnSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/auth/index.ts"), "utf8");
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+    const offersApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offers_api/index.ts"), "utf8");
+    const offerClickSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offer_click/index.ts"), "utf8");
+    const vercelJsonSrc = fs.readFileSync(path.join(process.cwd(), "vercel.json"), "utf8");
+    const indexHtmlSrc = fs.readFileSync(path.join(process.cwd(), "index.html"), "utf8");
+    const configTomlSrc = fs.readFileSync(path.join(process.cwd(), "supabase/config.toml"), "utf8");
+
+    const rlsLocked =
+      auditSql.includes('DROP POLICY IF EXISTS "Public read app settings" ON public.app_settings') &&
+      auditSql.includes('CREATE POLICY "Admins read settings"') &&
+      auditSql.includes("auth.uid() IS NOT NULL") &&
+      auditSql.includes("bump_user_token_version_on_suspend");
+
+    const revocationOk =
+      sharedAuthSrc.includes("token_version") &&
+      sharedAuthSrc.includes("payload.tv") &&
+      authFnSrc.includes("tv:") &&
+      adminApiSrc.includes("revoke_user_sessions");
+
+    const noClientCountryOverride =
+      !offersApiSrc.includes("requestedCountry") &&
+      !offerClickSrc.includes("bodyCountry");
+
+    const cspStrict =
+      !vercelJsonSrc.includes("script-src 'self' 'unsafe-inline'") &&
+      indexHtmlSrc.includes('/theme-init.js') &&
+      fs.existsSync(path.join(process.cwd(), "public/theme-init.js"));
+
+    const configTomlSynced =
+      configTomlSrc.includes("[functions.advertiser-bot-webhook]") &&
+      configTomlSrc.includes("[functions.nowpayments-webhook]") &&
+      configTomlSrc.includes("[functions.faucetpay-webhook]");
+
+    const passed = ipRightmostOk && ipEdgePriorityOk && corsScopedOk && rlsLocked && revocationOk && noClientCountryOverride && cspStrict && configTomlSynced;
+
+    recordTest(
+      "REMED-34",
+      "Security audit fixes: XFF spoofing, scoped CORS, app_settings RLS, JWT revocation, geo & CSP",
+      "Defense In Depth",
+      passed,
+      "All 8 audit hardening controls active",
+      `Ip=${ipRightmostOk && ipEdgePriorityOk}, Cors=${corsScopedOk}, Rls=${rlsLocked}, Revoke=${revocationOk}, Geo=${noClientCountryOverride}, Csp=${cspStrict}, Toml=${configTomlSynced}`
     );
   }
 

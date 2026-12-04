@@ -45,11 +45,27 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
   }
 
   const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-  const { data: user, error: userError } = await supabaseAdmin
+  let user: any = null;
+  let userError: any = null;
+
+  const primaryRes = await supabaseAdmin
     .from('users')
-    .select('id, telegram_id, wallet_balance, status')
+    .select('id, telegram_id, wallet_balance, status, token_version')
     .eq('id', userId)
     .maybeSingle();
+
+  if (primaryRes.error && /token_version/i.test(String(primaryRes.error.message || ''))) {
+    const fallbackRes = await supabaseAdmin
+      .from('users')
+      .select('id, telegram_id, wallet_balance, status')
+      .eq('id', userId)
+      .maybeSingle();
+    user = fallbackRes.data;
+    userError = fallbackRes.error;
+  } else {
+    user = primaryRes.data;
+    userError = primaryRes.error;
+  }
 
   if (userError || !user) {
     throw new AppError('User account not found', 404, 'USER_NOT_FOUND');
@@ -57,6 +73,14 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
 
   if (user.status === 'suspended') {
     throw new AppError('Account is suspended. Please contact support.', 403, 'ACCOUNT_SUSPENDED');
+  }
+
+  if (
+    payload.tv !== undefined &&
+    user.token_version !== undefined &&
+    Number(payload.tv) !== Number(user.token_version)
+  ) {
+    throw new AppError('Session has been revoked. Please reopen Payvora.', 401, 'INVALID_SESSION');
   }
 
   return {

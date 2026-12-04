@@ -40,7 +40,7 @@ export function Tasks() {
       } else {
         const { data: fallbackData } = await supabase
           .from('tasks')
-          .select('*')
+          .select('id, title, description, category, reward, max_completions, current_completions, target_url, job_length, allowed_countries, proof_instructions, verification_type, status, created_at')
           .eq('status', 'active')
           .order('created_at', { ascending: false });
         rawTasks = fallbackData;

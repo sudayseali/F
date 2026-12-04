@@ -32,6 +32,7 @@ import {
 } from "./bot-ui.ts";
 import {
   buildFaucetPayCheckoutUrl,
+  createFaucetPayCallbackSignature,
   createNowPaymentsDeposit,
   fetchSupportedFaucetPayAssets,
   fetchSupportedNowPaymentsNetworks,
@@ -552,10 +553,11 @@ async function createAndShowDepositInvoice(
     return;
   }
 
-  // FaucetPay Merchant Checkout
+  // FaucetPay Merchant Checkout: bind callback URL with one-way per-order HMAC (never leak raw FAUCETPAY_IPN_SECRET)
   const ipnSecret = (Deno.env.get("FAUCETPAY_IPN_SECRET") || "").trim();
-  const callbackUrl = ipnSecret
-    ? `${webhookBase}/faucetpay-webhook?secret=${encodeURIComponent(ipnSecret)}`
+  const cbSig = ipnSecret ? await createFaucetPayCallbackSignature(orderId, ipnSecret) : "";
+  const callbackUrl = cbSig
+    ? `${webhookBase}/faucetpay-webhook?order_id=${encodeURIComponent(orderId)}&cb_sig=${cbSig}`
     : `${webhookBase}/faucetpay-webhook`;
 
   const fpCheckout = buildFaucetPayCheckoutUrl({

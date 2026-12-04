@@ -13,7 +13,12 @@ import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
 import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from "../_shared/advertiser/bot-ui.ts";
-import { evaluateDepositPolicy, verifyFaucetPayPaymentToken } from "../_shared/advertiser/payments.ts";
+import {
+  evaluateDepositPolicy,
+  redactWebhookPayload,
+  verifyFaucetPayCallbackSignature,
+  verifyFaucetPayPaymentToken,
+} from "../_shared/advertiser/payments.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -64,6 +69,8 @@ serve(async (req: Request) => {
     });
   }
 
+  const safeLoggedParams = redactWebhookPayload(bodyParams);
+
   // Fail closed if merchant username isn't configured
   const expectedMerchant = cleanSecret("FAUCETPAY_MERCHANT_USERNAME");
   if (!expectedMerchant) {
@@ -75,20 +82,32 @@ serve(async (req: Request) => {
       http_status: 500,
       payload_hash: payloadHash,
       ip_address: clientIp,
-      raw_payload: bodyParams,
+      raw_payload: safeLoggedParams,
     });
     return new Response("Server Misconfiguration", { status: 500 });
   }
 
-  // If optional FAUCETPAY_IPN_SECRET is configured, require matching ?secret= query param or header
+  // If FAUCETPAY_IPN_SECRET is configured, accept either per-order HMAC (?order_id=&cb_sig=)
+  // or header/legacy shared secret, without exposing FAUCETPAY_IPN_SECRET in checkout URLs.
   const configuredIpnSecret = cleanSecret("FAUCETPAY_IPN_SECRET");
+  const queryOrderId = (url.searchParams.get("order_id") || "").trim();
+  const queryCbSig = (url.searchParams.get("cb_sig") || "").trim();
+
   if (configuredIpnSecret) {
-    const incomingSecret =
-      url.searchParams.get("secret") ||
+    const headerOrLegacySecret = (
       req.headers.get("x-faucetpay-secret") ||
+      url.searchParams.get("secret") ||
       bodyParams.secret ||
-      "";
-    if (!incomingSecret || !constantTimeCompare(incomingSecret.trim(), configuredIpnSecret)) {
+      ""
+    ).trim();
+
+    const hasValidHeaderOrLegacySecret =
+      Boolean(headerOrLegacySecret) && constantTimeCompare(headerOrLegacySecret, configuredIpnSecret);
+    const hasValidPerOrderSig =
+      Boolean(queryOrderId && queryCbSig) &&
+      (await verifyFaucetPayCallbackSignature(queryOrderId, queryCbSig, configuredIpnSecret));
+
+    if (!hasValidHeaderOrLegacySecret && !hasValidPerOrderSig) {
       await supabaseAdmin.from("webhook_logs").insert({
         provider: "faucetpay",
         endpoint: "faucetpay-webhook",
@@ -97,7 +116,7 @@ serve(async (req: Request) => {
         http_status: 401,
         payload_hash: payloadHash,
         ip_address: clientIp,
-        raw_payload: { has_token: Boolean(bodyParams.token) },
+        raw_payload: { has_token: Boolean(bodyParams.token), has_cb_sig: Boolean(queryCbSig) },
       });
       return new Response("Unauthorized", { status: 401 });
     }
@@ -113,7 +132,7 @@ serve(async (req: Request) => {
       http_status: 400,
       payload_hash: payloadHash,
       ip_address: clientIp,
-      raw_payload: bodyParams,
+      raw_payload: safeLoggedParams,
     });
     return new Response("Missing token", { status: 400 });
   }
@@ -129,12 +148,28 @@ serve(async (req: Request) => {
       http_status: 401,
       payload_hash: payloadHash,
       ip_address: clientIp,
-      raw_payload: bodyParams,
+      raw_payload: safeLoggedParams,
     });
     return new Response(verified.error || "Unauthorized", { status: 401 });
   }
 
   const vp = verified.verifiedPayment;
+
+  // Bind per-order callback signature strictly to the verified FaucetPay orderId
+  if (queryOrderId && !constantTimeCompare(queryOrderId, vp.orderId)) {
+    await supabaseAdmin.from("webhook_logs").insert({
+      provider: "faucetpay",
+      endpoint: "faucetpay-webhook",
+      signature_valid: false,
+      verification_error: "ORDER_ID_CALLBACK_MISMATCH",
+      http_status: 401,
+      payload_hash: payloadHash,
+      ip_address: clientIp,
+      raw_payload: { queryOrderId, verifiedOrderId: vp.orderId },
+    });
+    return new Response("Order ID mismatch", { status: 401 });
+  }
+
   await supabaseAdmin.from("webhook_logs").insert({
     provider: "faucetpay",
     endpoint: "faucetpay-webhook",

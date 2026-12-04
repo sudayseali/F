@@ -75,6 +75,60 @@ export async function hmacSha512Hex(secret: string, message: string): Promise<st
     .join("");
 }
 
+export async function hmacSha256Hex(secret: string, message: string): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/**
+ * Computes a one-way per-order HMAC-SHA256 callback token so FaucetPay checkout
+ * callback URLs never expose the global FAUCETPAY_IPN_SECRET in plaintext.
+ */
+export async function createFaucetPayCallbackSignature(
+  orderId: string,
+  ipnSecret = cleanSecret("FAUCETPAY_IPN_SECRET")
+): Promise<string> {
+  const cleanOrder = String(orderId || "").trim();
+  if (!cleanOrder || !ipnSecret) return "";
+  return await hmacSha256Hex(ipnSecret, `faucetpay_cb:${cleanOrder}`);
+}
+
+export async function verifyFaucetPayCallbackSignature(
+  orderId: string,
+  signature: string | null | undefined,
+  ipnSecret = cleanSecret("FAUCETPAY_IPN_SECRET")
+): Promise<boolean> {
+  const cleanOrder = String(orderId || "").trim();
+  const cleanSig = String(signature || "").trim().toLowerCase();
+  if (!cleanOrder || !ipnSecret || !/^[a-f0-9]{64}$/.test(cleanSig)) {
+    return false;
+  }
+  const expected = await hmacSha256Hex(ipnSecret, `faucetpay_cb:${cleanOrder}`);
+  return constantTimeCompare(expected.toLowerCase(), cleanSig);
+}
+
+export function redactWebhookPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const redacted: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(payload || {})) {
+    if (/(secret|token|signature|cb_sig|api_key|apikey|password|authorization)/i.test(key)) {
+      redacted[key] = "[REDACTED]";
+    } else {
+      redacted[key] = value;
+    }
+  }
+  return redacted;
+}
+
 /**
  * Verifies NOWPayments IPN `x-nowpayments-sig` header in constant time using
  * HMAC-SHA512 over the recursively key-sorted JSON payload.

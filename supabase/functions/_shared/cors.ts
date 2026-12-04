@@ -40,14 +40,21 @@ export function isOriginAllowed(origin: string | null): boolean {
     return true;
   }
 
-  // Only allow local development hosts and specific AI Studio preview origins
+  // Only allow local development hosts and Payvora's own AI Studio preview origins
   try {
     const url = new URL(normalized);
     const host = url.hostname;
+    const configuredAppletIds = (Deno.env.get('ALLOWED_AISTUDIO_APPLET_IDS') || '6ubfwgaqyjrl5xcwok4d43')
+      .split(',')
+      .map((id) => id.trim().toLowerCase())
+      .filter((id) => /^[a-z0-9]{10,40}$/.test(id));
+    const matchesPayvoraAiStudio = configuredAppletIds.some((appletId) =>
+      new RegExp(`^ais-(dev|pre)-${appletId}-[a-z0-9-]+\\.[a-z0-9-]+\\.run\\.app$`, 'i').test(host)
+    );
     if (
       host === 'localhost' ||
       host === '127.0.0.1' ||
-      /^ais-(dev|pre)-[a-z0-9-]+\.[a-z0-9-]+\.run\.app$/i.test(host)
+      matchesPayvoraAiStudio
     ) {
       return true;
     }

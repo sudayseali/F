@@ -53,3 +53,13 @@ verify_jwt = false
 
 [functions.support]
 verify_jwt = false
+
+[functions.advertiser-bot-webhook]
+verify_jwt = false
+
+[functions.nowpayments-webhook]
+verify_jwt = false
+
+[functions.faucetpay-webhook]
+verify_jwt = false
+

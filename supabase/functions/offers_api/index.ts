@@ -154,13 +154,10 @@ serve(async (req: Request) => {
 
     const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
     const ipIntelCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
-    const requestedCountry = String(body.country || url.searchParams.get("country") || "").trim().toUpperCase();
     const userCountry = /^[A-Z]{2}$/.test(headerCountry)
       ? headerCountry
       : /^[A-Z]{2}$/.test(ipIntelCountry)
       ? ipIntelCountry
-      : /^[A-Z]{2}$/.test(requestedCountry)
-      ? requestedCountry
       : null;
 
     const requestedDevice = String(body.device || url.searchParams.get("device") || "").toLowerCase();

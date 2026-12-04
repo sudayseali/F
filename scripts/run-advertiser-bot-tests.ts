@@ -731,6 +731,10 @@ async function runTests() {
     verifyNowPaymentsIpnSignature,
     evaluateDepositPolicy,
     verifyFaucetPayPaymentToken,
+    createFaucetPayCallbackSignature,
+    verifyFaucetPayCallbackSignature,
+    redactWebhookPayload,
+    buildFaucetPayCheckoutUrl,
     sortObjectRecursively,
     hmacSha512Hex,
   } = await import("../supabase/functions/_shared/advertiser/payments.ts");
@@ -1455,6 +1459,41 @@ async function runTests() {
       homeCbUsesReplyKeyboard,
     "RLS=13/13, ReplyKeyboard(2-col, resize, persistent, no inline), tap-routing=true, web_app=false",
     `rls=${allRlsEnabled}, 2col=${twoColumnsValid}, flags=${replyKeyboardFlagsValid}, tap=${tapClearedSessionAndOpenedWallet}, homeCb=${homeCbUsesReplyKeyboard}, webApp=${hasAnyWebApp}`
+  );
+
+  // --------------------------------------------------------------------------
+  // TEST 24: FaucetPay Checkout URL never leaks FAUCETPAY_IPN_SECRET & binds cb_sig per order
+  // --------------------------------------------------------------------------
+  const fpOrderId = "ADV-FP-SECRET-TEST-1";
+  const fpCbSig = await createFaucetPayCallbackSignature(fpOrderId, mockEnv.FAUCETPAY_IPN_SECRET);
+  const fpCallbackUrl = `https://example.supabase.co/functions/v1/faucetpay-webhook?order_id=${encodeURIComponent(fpOrderId)}&cb_sig=${fpCbSig}`;
+  const fpUrlBuilt = buildFaucetPayCheckoutUrl({
+    amountUsd: 10,
+    currencyCode: "USDT",
+    orderId: fpOrderId,
+    description: "Payvora Advertiser Deposit",
+    callbackUrl: fpCallbackUrl,
+  });
+  const noSecretLeakInCheckout =
+    Boolean(fpUrlBuilt.ok && fpUrlBuilt.checkoutUrl) &&
+    !String(fpUrlBuilt.checkoutUrl).includes(mockEnv.FAUCETPAY_IPN_SECRET) &&
+    String(fpUrlBuilt.checkoutUrl).includes("cb_sig%3D");
+  const botHandlersSrc = fs.readFileSync(
+    path.join(process.cwd(), "supabase/functions/_shared/advertiser/bot-handlers.ts"),
+    "utf8"
+  );
+  const noRawSecretInBotHandlers = !botHandlersSrc.includes("?secret=");
+  const sigMatchesSameOrder = await verifyFaucetPayCallbackSignature(fpOrderId, fpCbSig, mockEnv.FAUCETPAY_IPN_SECRET);
+  const sigFailsCrossOrder = !(await verifyFaucetPayCallbackSignature("ADV-FP-OTHER-ORDER", fpCbSig, mockEnv.FAUCETPAY_IPN_SECRET));
+  const redactedBody = redactWebhookPayload({ token: "tok_secret_123", secret: "s3cr3t", order_id: fpOrderId });
+  const redactionOk = redactedBody.token === "[REDACTED]" && redactedBody.secret === "[REDACTED]" && redactedBody.order_id === fpOrderId;
+
+  recordTest(
+    "ADV-TEST-24",
+    "FaucetPay checkout binds per-order HMAC cb_sig without leaking FAUCETPAY_IPN_SECRET & redacts logs",
+    noSecretLeakInCheckout && noRawSecretInBotHandlers && sigMatchesSameOrder && sigFailsCrossOrder && redactionOk,
+    "noSecretLeak=true, perOrderHmac=true, crossOrderBlocked=true, logRedacted=true",
+    `noLeak=${noSecretLeakInCheckout}, noRaw=${noRawSecretInBotHandlers}, match=${sigMatchesSameOrder}, crossFail=${sigFailsCrossOrder}, redact=${redactionOk}`
   );
 
   // Summary

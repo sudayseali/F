@@ -89,22 +89,28 @@ serve(async (req: Request) => {
 
     const tgUser = verification.user;
 
-    // 2. Lookup existing user by telegram_id (resilient if channel_joined migration is pending)
+    // 2. Lookup existing user by telegram_id (resilient if channel_joined / token_version migrations are pending)
     let hasChannelJoinedCol = true;
+    let hasTokenVersionCol = true;
     let existingUser: any = null;
 
     const lookupRes = await supabaseAdmin
       .from("users")
-      .select("id, status, channel_joined, wallet_balance, total_earned, total_withdrawn")
+      .select("id, status, channel_joined, token_version, wallet_balance, total_earned, total_withdrawn")
       .eq("telegram_id", tgUser.id)
       .maybeSingle();
 
     if (lookupRes.error) {
       if (isMissingColumnError(lookupRes.error)) {
         hasChannelJoinedCol = !isMissingColumnError(lookupRes.error, "channel_joined");
+        hasTokenVersionCol = !isMissingColumnError(lookupRes.error, "token_version");
         const fallbackLookup = await supabaseAdmin
           .from("users")
-          .select("id, status, wallet_balance")
+          .select(
+            hasChannelJoinedCol
+              ? "id, status, channel_joined, wallet_balance, total_earned, total_withdrawn"
+              : "id, status, wallet_balance"
+          )
           .eq("telegram_id", tgUser.id)
           .maybeSingle();
 
@@ -150,9 +156,20 @@ serve(async (req: Request) => {
       last_active_at: new Date().toISOString(),
     };
 
-    const selectCols = hasChannelJoinedCol
-      ? "id, telegram_id, username, first_name, last_name, wallet_balance, total_earned, total_withdrawn, status, channel_joined, created_at"
-      : "id, telegram_id, username, first_name, last_name, wallet_balance, total_earned, total_withdrawn, status, created_at";
+    const selectCols = [
+      "id",
+      "telegram_id",
+      "username",
+      "first_name",
+      "last_name",
+      "wallet_balance",
+      "total_earned",
+      "total_withdrawn",
+      "status",
+      ...(hasChannelJoinedCol ? ["channel_joined"] : []),
+      ...(hasTokenVersionCol ? ["token_version"] : []),
+      "created_at",
+    ].join(", ");
 
     let userRow: any = null;
     const upsertRes = await supabaseAdmin
@@ -339,12 +356,14 @@ serve(async (req: Request) => {
       ? rawIpCountry
       : null;
 
-    // 7. Issue Cryptographically Signed User JWT
+    // 7. Issue Cryptographically Signed User JWT (bound to revocable token_version `tv`)
     const secret = new TextEncoder().encode(JWT_SECRET);
+    const tokenVersion = Number(userRow.token_version ?? 1);
     const jwt = await new jose.SignJWT({
       aud: "authenticated",
       role: "authenticated",
       sub: userRow.id,
+      tv: Number.isFinite(tokenVersion) && tokenVersion >= 1 ? tokenVersion : 1,
       email: `${tgUser.id}@telegram.local`,
       app_metadata: { provider: "telegram" },
       user_metadata: { tg_id: tgUser.id, username: tgUser.username }

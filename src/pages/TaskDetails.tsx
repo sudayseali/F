@@ -100,7 +100,7 @@ export function TaskDetails() {
         } else {
           const { data: fallbackData, error: taskErr } = await supabase
             .from("tasks")
-            .select("*")
+            .select("id, title, description, category, reward, max_completions, current_completions, target_url, job_length, proof_instructions, verification_type, verification_chat_id, status")
             .eq("id", id)
             .maybeSingle();
 

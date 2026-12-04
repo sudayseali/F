@@ -420,9 +420,21 @@ serve(async (req: Request) => {
       if (!userId || !isValidUuid(userId)) throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
       if (!["active", "suspended"].includes(status)) throw new AppError("Invalid status value.", 400, "INVALID_STATUS");
 
+      const updateFields: Record<string, unknown> = { status };
+      if (status === "suspended") {
+        const { data: currUser } = await supabaseAdmin
+          .from("users")
+          .select("token_version")
+          .eq("id", userId)
+          .maybeSingle();
+        if (currUser && currUser.token_version !== undefined) {
+          updateFields.token_version = Number(currUser.token_version || 1) + 1;
+        }
+      }
+
       const { error } = await supabaseAdmin
         .from("users")
-        .update({ status })
+        .update(updateFields)
         .eq("id", userId);
 
       if (error) throw error;
@@ -438,6 +450,42 @@ serve(async (req: Request) => {
       });
 
       return successResponse({ message: `User status updated to ${status}.` }, 200, req);
+    }
+
+    if (action === "revoke_user_sessions") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const { userId, reason } = body;
+
+      if (!userId || !isValidUuid(userId)) throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
+
+      const { data: currUser, error: fetchErr } = await supabaseAdmin
+        .from("users")
+        .select("id, token_version")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (fetchErr) throw fetchErr;
+      if (!currUser) throw new AppError("User not found.", 404, "USER_NOT_FOUND");
+
+      const nextVersion = Number(currUser.token_version || 1) + 1;
+      const { error: updErr } = await supabaseAdmin
+        .from("users")
+        .update({ token_version: nextVersion })
+        .eq("id", userId);
+
+      if (updErr) throw updErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "revoke_user_sessions",
+        targetType: "user",
+        targetId: userId,
+        details: { tokenVersion: nextVersion, reason: sanitizeString(reason || "") },
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ message: "All active user sessions revoked.", token_version: nextVersion }, 200, req);
     }
 
     if (action === "adjust_user_balance") {
