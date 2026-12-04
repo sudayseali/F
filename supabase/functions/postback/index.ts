@@ -1,7 +1,6 @@
 // supabase/functions/postback/index.ts
 // Unified Multi-Provider S2S Postback Handler (GET, JSON POST, Form-UrlEncoded POST)
 
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.7.1";
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
@@ -23,7 +22,7 @@ function getSupabaseAdmin() {
   return createClient(url, key);
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }

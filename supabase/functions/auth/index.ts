@@ -1,9 +1,8 @@
 // supabase/functions/auth/index.ts
 // Secure Telegram WebApp Authentication, Referral Attribution, Channel Gate & Session Edge Function
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import * as jose from "https://deno.land/x/jose@v4.14.4/index.ts";
+import * as jose from "https://esm.sh/jose@4.15.9";
 import { handleCors } from "../_shared/cors.ts";
 import { verifyTelegramInitData } from "../_shared/telegram-verification.ts";
 import { checkTelegramChannelMembership } from "../_shared/channel-check.ts";
@@ -34,7 +33,7 @@ function getSupabaseAdmin() {
   return createClient(url, serviceKey);
 }
 
-serve(async (req: Request) => {
+Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
   if (cors) return cors;
 

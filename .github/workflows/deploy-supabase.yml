@@ -227,6 +227,17 @@ jobs:
               continue
             fi
             echo "Deploying Edge Function: $func"
-            supabase functions deploy "$func" --yes --no-verify-jwt
+            attempt=1
+            max_attempts=3
+            until supabase functions deploy "$func" --yes --no-verify-jwt; do
+              if [ "$attempt" -ge "$max_attempts" ]; then
+                echo "❌ Failed to deploy Edge Function '$func' after $max_attempts attempts."
+                exit 1
+              fi
+              sleep_secs=$((attempt * 4))
+              echo "⚠️ Deploy attempt $attempt/$max_attempts for '$func' failed; retrying in ${sleep_secs}s..."
+              sleep "$sleep_secs"
+              attempt=$((attempt + 1))
+            done
           done
           echo "✅ Edge Function deployment step completed."

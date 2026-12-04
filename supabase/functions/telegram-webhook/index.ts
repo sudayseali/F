@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.177.0/http/server.ts";
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { checkTelegramChannelMembership, getRequiredChannelConfig } from "../_shared/channel-check.ts";
 
@@ -138,7 +137,7 @@ function buildJoinGateMessage(channelUsername: string, channelUrl: string, start
   };
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method !== "POST") {
     return new Response("Method not allowed", { status: 405 });
   }

@@ -1,7 +1,7 @@
 // supabase/functions/_shared/auth.ts
 // Standard user JWT authentication verification
 
-import * as jose from 'https://deno.land/x/jose@v4.14.4/index.ts';
+import * as jose from 'https://esm.sh/jose@4.15.9';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { AppError } from './errors.ts';
 

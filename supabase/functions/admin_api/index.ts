@@ -1,7 +1,6 @@
 // supabase/functions/admin_api/index.ts
 // Comprehensive, Secure Backend API for the separate Payvora Admin Frontend
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
@@ -119,7 +118,7 @@ function getSupabaseAdmin() {
   return createClient(url, key);
 }
 
-serve(async (req: Request) => {
+Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
   if (cors) return cors;
 

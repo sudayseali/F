@@ -44,7 +44,18 @@ for dir in supabase/functions/*/; do
     continue
   fi
   echo " -> Deploying Edge Function: $func"
-  "${SUPA_CMD[@]}" functions deploy "$func" --project-ref "$PROJECT_ID" --yes --no-verify-jwt
+  attempt=1
+  max_attempts=3
+  until "${SUPA_CMD[@]}" functions deploy "$func" --project-ref "$PROJECT_ID" --yes --no-verify-jwt; do
+    if [ "$attempt" -ge "$max_attempts" ]; then
+      echo "❌ Failed to deploy Edge Function '$func' after $max_attempts attempts." >&2
+      exit 1
+    fi
+    sleep_secs=$((attempt * 4))
+    echo " ⚠️ Attempt $attempt/$max_attempts failed for '$func'; retrying in ${sleep_secs}s..."
+    sleep "$sleep_secs"
+    attempt=$((attempt + 1))
+  done
 done
 
 echo "✅ Automatic Supabase migration & Edge Function deployment complete."

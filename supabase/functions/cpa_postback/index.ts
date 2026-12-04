@@ -1,7 +1,6 @@
 // supabase/functions/cpa_postback/index.ts
 // Fail-closed CPA network postback receiver with strict secret check, required txId & atomic crediting
 
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
@@ -9,7 +8,7 @@ import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts"
 import { getClientIp } from "../_shared/rate-limit.ts";
 import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
