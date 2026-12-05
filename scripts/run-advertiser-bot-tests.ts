@@ -712,6 +712,113 @@ class MockPayvoraSupabase {
       };
     }
 
+    if (fnName === "auto_approve_stale_advertiser_submissions") {
+      const slaHours = Number(args.p_sla_hours || 72);
+      const limit = Number(args.p_limit || 50);
+      const cutoffMs = Date.now() - slaHours * 3600 * 1000;
+      const staleSubs = this.submissions
+        .filter((s) => {
+          if (s.status !== "pending") return false;
+          const submittedMs = new Date(s.submitted_at || Date.now()).getTime();
+          if (submittedMs > cutoffMs) return false;
+          const t = this.tasks.find((task) => task.id === s.task_id);
+          return Boolean(t && t.source_type === "advertiser" && t.advertiser_id);
+        })
+        .slice(0, limit);
+
+      const items: any[] = [];
+      for (const sub of staleSubs) {
+        const task = this.tasks.find((t) => t.id === sub.task_id);
+        const camp = this.advertiser_campaigns.find((c) => c.task_id === task.id && c.advertiser_id === task.advertiser_id);
+        const adv = this.advertisers.find((a) => a.id === task.advertiser_id);
+        const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === task.advertiser_id);
+        if (!task || !camp || !adv || !wallet) continue;
+        if ((task.current_completions || 0) >= (task.max_completions || 1)) continue;
+        if (camp.reserved_remaining < task.reward || wallet.reserved_balance < task.reward) continue;
+
+        const nextCompletions = (task.current_completions || 0) + 1;
+        const releaseTotal =
+          nextCompletions >= camp.total_slots
+            ? camp.reserved_remaining
+            : Math.min(camp.reserved_remaining, round4(task.reward + round4(task.reward * camp.platform_fee_rate)));
+        const feePortion = Math.max(0, round4(releaseTotal - task.reward));
+
+        sub.status = "approved";
+        sub.admin_comment = `Auto-approved after ${slaHours}h advertiser review SLA`;
+        sub.reviewed_at = new Date().toISOString();
+        task.current_completions = nextCompletions;
+        if (nextCompletions >= task.max_completions) task.status = "completed";
+
+        camp.reserved_remaining = round4(camp.reserved_remaining - releaseTotal);
+        camp.spent_amount = round4(camp.spent_amount + releaseTotal);
+        wallet.reserved_balance = round4(wallet.reserved_balance - releaseTotal);
+        wallet.total_spent = round4(wallet.total_spent + releaseTotal);
+
+        this.advertiser_wallet_ledger.push({
+          id: crypto.randomUUID(),
+          advertiser_id: adv.id,
+          entry_type: "campaign_payout",
+          amount: -task.reward,
+          idempotency_key: `adv_payout_${sub.id}`,
+          reference_type: "submission",
+          reference_id: sub.id,
+        });
+        if (feePortion > 0) {
+          this.advertiser_wallet_ledger.push({
+            id: crypto.randomUUID(),
+            advertiser_id: adv.id,
+            entry_type: "fee_charge",
+            amount: -feePortion,
+            idempotency_key: `adv_fee_${sub.id}`,
+            reference_type: "submission",
+            reference_id: sub.id,
+          });
+        }
+
+        const worker = this.users.find((u) => u.id === sub.user_id);
+        if (worker) {
+          worker.wallet_balance = round4((worker.wallet_balance || 0) + task.reward);
+          if (worker.referred_by) {
+            const ref = this.users.find((u) => u.id === worker.referred_by);
+            if (ref) ref.wallet_balance = round4((ref.wallet_balance || 0) + round4(task.reward * 0.1));
+          }
+        }
+
+        this.task_reviews.push({
+          submission_id: sub.id,
+          task_id: task.id,
+          campaign_id: camp.id,
+          reviewer_type: "system_sla",
+          reviewer_id: null,
+          decision: "approved",
+          reward_amount: task.reward,
+        });
+
+        items.push({
+          submission_id: sub.id,
+          task_id: task.id,
+          task_title: task.title,
+          campaign_id: camp.id,
+          worker_id: sub.user_id,
+          advertiser_id: adv.id,
+          advertiser_telegram_id: adv.telegram_id,
+          reward_usd: task.reward,
+          auto_refunded_usd: 0,
+          submitted_at: sub.submitted_at,
+        });
+      }
+
+      return {
+        data: {
+          success: true,
+          sla_hours: slaHours,
+          processed_count: items.length,
+          items,
+        },
+        error: null,
+      };
+    }
+
     return { data: null, error: { message: `Unhandled RPC ${fnName}` } };
   }
 }
@@ -749,6 +856,10 @@ async function runTests() {
 
   const { buildMainMenuReplyKeyboard, MAIN_MENU_BUTTONS } = await import(
     "../supabase/functions/_shared/advertiser/bot-ui.ts"
+  );
+
+  const { executeAdvertiserSlaAutoApprove } = await import(
+    "../supabase/functions/_shared/advertiser/sla.ts"
   );
 
   const db = new MockPayvoraSupabase();
@@ -1494,6 +1605,95 @@ async function runTests() {
     noSecretLeakInCheckout && noRawSecretInBotHandlers && sigMatchesSameOrder && sigFailsCrossOrder && redactionOk,
     "noSecretLeak=true, perOrderHmac=true, crossOrderBlocked=true, logRedacted=true",
     `noLeak=${noSecretLeakInCheckout}, noRaw=${noRawSecretInBotHandlers}, match=${sigMatchesSameOrder}, crossFail=${sigFailsCrossOrder}, redact=${redactionOk}`
+  );
+
+  // --------------------------------------------------------------------------
+  // TEST 25: 72h Advertiser Review SLA Auto-Approve pays stale worker & preserves fresh pending
+  // --------------------------------------------------------------------------
+  await db.rpc("credit_advertiser_deposit_atomic", {
+    p_invoice_id: (() => {
+      const invId = crypto.randomUUID();
+      db.deposit_invoices.push({
+        id: invId,
+        advertiser_id: reg2.advertiser.id,
+        provider: "nowpayments",
+        external_order_id: `SLA-DEP-${Date.now()}`,
+        expected_amount_usd: 10,
+        expected_asset: "USDT",
+        expected_network: "TRC20",
+        status: "waiting",
+        is_credited: false,
+      });
+      return invId;
+    })(),
+    p_credit_usd: 10.0,
+    p_received_usd: 10.0,
+    p_final_status: "finished",
+  });
+  const slaCampRes = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: reg2.advertiser.id,
+    p_title: "SLA Auto-Approve Task",
+    p_description: "Verify 72h SLA automatic worker payout",
+    p_category: "Telegram",
+    p_target_url: "https://t.me/payvora_sla_test",
+    p_reward_per_worker: 0.25,
+    p_total_slots: 5,
+    p_proof_instructions: "Upload proof",
+  });
+  const slaTask = db.tasks.find((t) => t.id === slaCampRes.data?.task_id);
+  const staleSubId = crypto.randomUUID();
+  const freshSubId = crypto.randomUUID();
+  const staleTime = new Date(Date.now() - 75 * 3600 * 1000).toISOString();
+  const freshTime = new Date(Date.now() - 12 * 3600 * 1000).toISOString();
+  if (slaTask) {
+    db.submissions.push(
+      {
+        id: staleSubId,
+        task_id: slaTask.id,
+        user_id: workerId,
+        proof_text: "https://example.com/stale-proof.png",
+        status: "pending",
+        submitted_at: staleTime,
+      },
+      {
+        id: freshSubId,
+        task_id: slaTask.id,
+        user_id: workerId,
+        proof_text: "https://example.com/fresh-proof.png",
+        status: "pending",
+        submitted_at: freshTime,
+      }
+    );
+  }
+
+  const workerBeforeSla = db.users.find((u) => u.id === workerId)?.wallet_balance || 0;
+  const referrerBeforeSla = db.users.find((u) => u.id === referrerId)?.wallet_balance || 0;
+  const advSentCountBefore = db.advertiser_notifications.length;
+  const slaRun = await executeAdvertiserSlaAutoApprove(db as any);
+  const staleSubAfter = db.submissions.find((s) => s.id === staleSubId);
+  const freshSubAfter = db.submissions.find((s) => s.id === freshSubId);
+  const workerAfterSla = db.users.find((u) => u.id === workerId)?.wallet_balance || 0;
+  const referrerAfterSla = db.users.find((u) => u.id === referrerId)?.wallet_balance || 0;
+  const slaReviewRow = db.task_reviews.find((r) => r.submission_id === staleSubId && r.reviewer_type === "system_sla");
+  const advNotifiedSla = db.advertiser_notifications.length > advSentCountBefore;
+
+  const slaPassed =
+    Boolean(slaTask) &&
+    slaRun.slaHours === 72 &&
+    slaRun.processedCount === 1 &&
+    staleSubAfter?.status === "approved" &&
+    freshSubAfter?.status === "pending" &&
+    round4(workerAfterSla - workerBeforeSla) === 0.25 &&
+    round4(referrerAfterSla - referrerBeforeSla) === 0.025 &&
+    Boolean(slaReviewRow) &&
+    advNotifiedSla;
+
+  recordTest(
+    "ADV-TEST-25",
+    "72h Advertiser SLA auto-approves >72h pending submission, pays worker+referrer, skips <72h, notifies advertiser",
+    slaPassed,
+    "sla=72h, count=1, stale=approved, fresh=pending, paid=$0.25, ref=$0.025, review=system_sla, advNotified=true",
+    `sla=${slaRun.slaHours}, count=${slaRun.processedCount}, stale=${staleSubAfter?.status}, fresh=${freshSubAfter?.status}, paid=${round4(workerAfterSla - workerBeforeSla)}, refPaid=${round4(referrerAfterSla - referrerBeforeSla)}, review=${Boolean(slaReviewRow)}, advNotif=${advNotifiedSla}`
   );
 
   // Summary

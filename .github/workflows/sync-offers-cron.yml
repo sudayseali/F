@@ -39,3 +39,34 @@ jobs:
             echo "Offerwall sync failed with HTTP $HTTP_CODE"
             exit 1
           fi
+
+      - name: Trigger Supabase advertiser-sla-cron Edge Function (72h Auto-Approve SLA)
+        run: |
+          PROJECT_ID="${{ secrets.SUPABASE_PROJECT_ID }}"
+          API_URL="${{ secrets.SUPABASE_URL }}"
+          SYNC_SECRET="${{ secrets.SYNC_CRON_SECRET }}"
+
+          if [ -z "$API_URL" ] && [ -n "$PROJECT_ID" ]; then
+            API_URL="https://${PROJECT_ID}.supabase.co"
+          fi
+
+          if [ -z "$API_URL" ] || [ -z "$SYNC_SECRET" ]; then
+            echo "Skipping advertiser SLA cron: SUPABASE_URL/PROJECT_ID or SYNC_CRON_SECRET is not configured."
+            exit 0
+          fi
+
+          RESPONSE=$(curl -sS -w "\n%{http_code}" -X POST "${API_URL%/}/functions/v1/advertiser-sla-cron" \
+            -H "Content-Type: application/json" \
+            -H "x-sync-secret: ${SYNC_SECRET}" \
+            -d '{}')
+
+          HTTP_CODE=$(printf '%s' "$RESPONSE" | tail -n1)
+          BODY=$(printf '%s' "$RESPONSE" | sed '$d')
+          echo "HTTP $HTTP_CODE"
+          echo "$BODY"
+
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "Advertiser SLA cron failed with HTTP $HTTP_CODE"
+            exit 1
+          fi
+

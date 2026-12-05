@@ -63,3 +63,6 @@ verify_jwt = false
 [functions.faucetpay-webhook]
 verify_jwt = false
 
+[functions.advertiser-sla-cron]
+verify_jwt = false
+

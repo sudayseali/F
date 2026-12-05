@@ -71,6 +71,7 @@ export interface AdvertiserRuntimeConfig {
   underpayment_tolerance_percent: number;
   auto_credit_overpayments: boolean;
   invoice_expiry_minutes: number;
+  sla_auto_approve_hours: number;
   support_handle: string;
 }
 
@@ -85,6 +86,7 @@ export const DEFAULT_ADVERTISER_CONFIG: AdvertiserRuntimeConfig = {
   underpayment_tolerance_percent: 1.0,
   auto_credit_overpayments: true,
   invoice_expiry_minutes: 60,
+  sla_auto_approve_hours: 72,
   support_handle: "@PayvoraSupport",
 };
 
@@ -222,6 +224,7 @@ export async function loadAdvertiserRuntimeConfig(supabaseAdmin: any): Promise<A
         underpayment_tolerance_percent: Math.min(5, Math.max(0, Number(v.underpayment_tolerance_percent ?? DEFAULT_ADVERTISER_CONFIG.underpayment_tolerance_percent))),
         auto_credit_overpayments: v.auto_credit_overpayments !== false,
         invoice_expiry_minutes: Math.min(180, Math.max(15, Math.floor(Number(v.invoice_expiry_minutes ?? DEFAULT_ADVERTISER_CONFIG.invoice_expiry_minutes)))),
+        sla_auto_approve_hours: Math.min(336, Math.max(24, Math.floor(Number(v.sla_auto_approve_hours ?? DEFAULT_ADVERTISER_CONFIG.sla_auto_approve_hours)))),
         support_handle: String(v.support_handle || DEFAULT_ADVERTISER_CONFIG.support_handle).slice(0, 64),
       };
     }

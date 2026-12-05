@@ -122,7 +122,7 @@ export async function checkDistributedRateLimit(
 }
 
 // Clean up stale in-memory records every 5 minutes
-setInterval(() => {
+const rateLimitCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [key, value] of memoryStore.entries()) {
     if (now > value.resetTime) {
@@ -130,3 +130,6 @@ setInterval(() => {
     }
   }
 }, 300000);
+if (typeof (rateLimitCleanupTimer as any)?.unref === "function") {
+  (rateLimitCleanupTimer as any).unref();
+}

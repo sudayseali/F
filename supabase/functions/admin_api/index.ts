@@ -15,6 +15,8 @@ import { syncAllEnabledProviders, syncProviderOffers } from "../_shared/offers/s
 import { getVpnSecretsStatus, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
 import { normalizeTelegramChatId } from "../_shared/channel-check.ts";
 import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from "../_shared/advertiser/bot-ui.ts";
+import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
+import { executeAdvertiserSlaAutoApprove } from "../_shared/advertiser/sla.ts";
 
 function validateOptionalHttpUrl(raw: unknown): string {
   const clean = sanitizeString(raw || "", 300);
@@ -57,6 +59,90 @@ function extractProofObjectPath(rawProof: unknown): string | null {
   if (markerMatch?.[1]) return decodeURIComponent(markerMatch[1]);
   if (/^[0-9a-f-]{36}\/[^?#]+\.(png|jpg|jpeg|webp)$/i.test(trimmed)) return trimmed;
   return null;
+}
+
+async function attachDuplicateProofCounts(supabaseAdmin: any, rows: any[]): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  const uniqueHashes = Array.from(
+    new Set(
+      (rows || [])
+        .map((r: any) => (typeof r?.proof_hash === "string" ? r.proof_hash.trim().toLowerCase() : ""))
+        .filter((h: string) => h.length >= 16)
+    )
+  );
+  if (uniqueHashes.length === 0) return counts;
+
+  const { data: matches } = await supabaseAdmin
+    .from("submissions")
+    .select("proof_hash")
+    .in("proof_hash", uniqueHashes);
+
+  for (const row of matches || []) {
+    const h = typeof row?.proof_hash === "string" ? row.proof_hash.trim().toLowerCase() : "";
+    if (h) counts.set(h, (counts.get(h) || 0) + 1);
+  }
+  return counts;
+}
+
+async function probeTelegramWebhookHealth(botToken: string): Promise<{
+  configured: boolean;
+  ok: boolean;
+  webhookHost: string | null;
+  pendingUpdateCount: number;
+  lastErrorMessage: string | null;
+}> {
+  if (!botToken) {
+    return {
+      configured: false,
+      ok: false,
+      webhookHost: null,
+      pendingUpdateCount: 0,
+      lastErrorMessage: "Bot token not configured",
+    };
+  }
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${botToken}/getWebhookInfo`, {
+      method: "GET",
+      signal: AbortSignal.timeout(3500),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      return {
+        configured: true,
+        ok: false,
+        webhookHost: null,
+        pendingUpdateCount: 0,
+        lastErrorMessage: sanitizeString(json?.description || `HTTP ${res.status}`, 160),
+      };
+    }
+    const rawUrl = String(json.result?.url || "").trim();
+    let webhookHost: string | null = null;
+    if (rawUrl) {
+      try {
+        const parsed = new URL(rawUrl);
+        webhookHost = `${parsed.hostname}${parsed.pathname}`;
+      } catch {
+        webhookHost = "invalid_url";
+      }
+    }
+    return {
+      configured: true,
+      ok: Boolean(rawUrl),
+      webhookHost,
+      pendingUpdateCount: Number(json.result?.pending_update_count || 0),
+      lastErrorMessage: json.result?.last_error_message
+        ? sanitizeString(String(json.result.last_error_message), 160)
+        : null,
+    };
+  } catch {
+    return {
+      configured: true,
+      ok: false,
+      webhookHost: null,
+      pendingUpdateCount: 0,
+      lastErrorMessage: "Telegram webhook check timed out",
+    };
+  }
 }
 
 function parseAllowedCountries(raw: unknown): string[] {
@@ -149,16 +235,20 @@ Deno.serve(async (req: Request) => {
     if (action === "get_admin_data" || action === "get_dashboard_stats") {
       const admin = await verifyAdminRequest(req, "view_dashboard");
       const canViewTx = hasPermission(admin.role, "view_transactions");
-      const fourteenDaysAgoIso = new Date(Date.now() - 13 * 86400 * 1000).toISOString();
+      const rawDays = Number(body.days || url.searchParams.get("days") || 14);
+      const days = rawDays === 7 || rawDays === 30 ? rawDays : 14;
+      const periodStartIso = new Date(Date.now() - (days - 1) * 86400 * 1000).toISOString();
 
       const [
         { data: aggData, error: aggErr },
+        { data: econData },
         { data: recentTransactions },
         { count: openSupportMessages },
         { count: openDisputes },
         { data: periodTxRows },
       ] = await Promise.all([
         supabaseAdmin.rpc("get_admin_dashboard_aggregates"),
+        supabaseAdmin.rpc("get_admin_unit_economics"),
         canViewTx
           ? supabaseAdmin
               .from("transactions")
@@ -177,16 +267,16 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin
           .from("transactions")
           .select("amount, type, status, created_at")
-          .gte("created_at", fourteenDaysAgoIso)
+          .gte("created_at", periodStartIso)
           .order("created_at", { ascending: true })
-          .limit(2000),
+          .limit(3000),
       ]);
 
       if (aggErr) throw aggErr;
 
-      // Build complete 14-day UTC series for dashboard chart
+      // Build complete N-day UTC series for dashboard chart (7, 14, or 30 days)
       const dayBuckets = new Map<string, { date: string; credits: number; payouts: number; volume: number; count: number }>();
-      for (let i = 13; i >= 0; i--) {
+      for (let i = days - 1; i >= 0; i--) {
         const d = new Date(Date.now() - i * 86400 * 1000);
         const key = d.toISOString().slice(0, 10);
         dayBuckets.set(key, { date: key, credits: 0, payouts: 0, volume: 0, count: 0 });
@@ -223,6 +313,7 @@ Deno.serve(async (req: Request) => {
 
       return successResponse({
         admin: { email: admin.email, role: admin.role, fullName: admin.fullName },
+        days,
         stats: {
           totalUsers: Number(aggData?.totalUsers || 0),
           activeTasks: Number(aggData?.activeTasks || 0),
@@ -233,7 +324,23 @@ Deno.serve(async (req: Request) => {
           totalTreasuryBalance: Number(aggData?.totalTreasuryBalance || 0),
           totalPlatformEarned: Number(aggData?.totalPlatformEarned || 0),
           totalPaidOut: Number(aggData?.totalPaidOut || 0),
+          stalePendingAdvertiserSubs: Number(econData?.stalePendingAdvertiserSubs || 0),
         },
+        unitEconomics: econData
+          ? {
+              userLiabilityUsd: Number(econData.userLiabilityUsd || 0),
+              pendingWithdrawalsUsd: Number(econData.pendingWithdrawalsUsd || 0),
+              advertiserEscrowAvailableUsd: Number(econData.advertiserEscrowAvailableUsd || 0),
+              advertiserEscrowReservedUsd: Number(econData.advertiserEscrowReservedUsd || 0),
+              advertiserTotalDepositedUsd: Number(econData.advertiserTotalDepositedUsd || 0),
+              advertiserFeeRevenueUsd: Number(econData.advertiserFeeRevenueUsd || 0),
+              offerwallGrossRevenueUsd: Number(econData.offerwallGrossRevenueUsd || 0),
+              offerwallNetMarginUsd: Number(econData.offerwallNetMarginUsd || 0),
+              platformNetRevenueUsd: Number(econData.platformNetRevenueUsd || 0),
+              stalePendingAdvertiserSubs: Number(econData.stalePendingAdvertiserSubs || 0),
+            }
+          : null,
+        topEarners: Array.isArray(econData?.topEarners) ? econData.topEarners : [],
         recentTransactions: normalizedRecentTx,
         dailySeries,
       }, 200, req);
@@ -1003,23 +1110,33 @@ Deno.serve(async (req: Request) => {
 
       if (error) throw error;
 
-      // Sign private proof URLs (1-hour expiry) so admin panel can display screenshots securely
+      const hashCounts = await attachDuplicateProofCounts(supabaseAdmin, submissions || []);
+
+      // Sign private proof URLs (1-hour expiry) + attach duplicate proof metadata
       const signedSubmissions = await Promise.all(
         (submissions || []).map(async (sub: any) => {
+          const normHash = typeof sub?.proof_hash === "string" ? sub.proof_hash.trim().toLowerCase() : null;
+          const dupCount = normHash ? hashCounts.get(normHash) || 1 : 0;
           const objectPath = extractProofObjectPath(sub?.proof_text);
-          if (!objectPath) return sub;
+          const enrichedBase = {
+            ...sub,
+            proof_hash: normHash,
+            duplicate_hash_count: dupCount,
+            is_duplicate_proof: dupCount > 1,
+          };
+          if (!objectPath) return enrichedBase;
           const { data: signedData } = await supabaseAdmin.storage
             .from("proofs")
             .createSignedUrl(objectPath, 3600);
           if (signedData?.signedUrl) {
             return {
-              ...sub,
+              ...enrichedBase,
               proof_text: signedData.signedUrl,
               proof_signed_url: signedData.signedUrl,
               proof_object_path: objectPath,
             };
           }
-          return sub;
+          return enrichedBase;
         })
       );
 
@@ -2376,14 +2493,15 @@ Deno.serve(async (req: Request) => {
 
     if (action === "get_advertiser_submissions") {
       await verifyAdminRequest(req, "review_submissions");
-      const { data: advTasks } = await supabaseAdmin
-        .from("tasks")
-        .select("id")
-        .eq("source_type", "advertiser");
+      const [advCfg, { data: advTasks }] = await Promise.all([
+        loadAdvertiserRuntimeConfig(supabaseAdmin),
+        supabaseAdmin.from("tasks").select("id").eq("source_type", "advertiser"),
+      ]);
 
+      const slaHours = advCfg.sla_auto_approve_hours || 72;
       const taskIds = (advTasks || []).map((t: any) => t.id);
       if (taskIds.length === 0) {
-        return successResponse({ submissions: [], reviews: [] }, 200, req);
+        return successResponse({ submissions: [], reviews: [], slaHours }, 200, req);
       }
 
       const [{ data: submissions, error: subErr }, { data: reviews, error: revErr }] = await Promise.all([
@@ -2396,7 +2514,7 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin
           .from("task_reviews")
           .select("*")
-          .eq("reviewer_type", "advertiser")
+          .in("reviewer_type", ["advertiser", "system_sla"])
           .order("created_at", { ascending: false })
           .limit(50),
       ]);
@@ -2404,18 +2522,37 @@ Deno.serve(async (req: Request) => {
       if (subErr) throw subErr;
       if (revErr) throw revErr;
 
+      const hashCounts = await attachDuplicateProofCounts(supabaseAdmin, submissions || []);
+      const nowMs = Date.now();
+
       const signedSubmissions = await Promise.all(
         (submissions || []).map(async (sub: any) => {
+          const normHash = typeof sub?.proof_hash === "string" ? sub.proof_hash.trim().toLowerCase() : null;
+          const dupCount = normHash ? hashCounts.get(normHash) || 1 : 0;
+          const submittedMs = sub?.submitted_at ? new Date(sub.submitted_at).getTime() : nowMs;
+          const hoursPending = sub?.status === "pending" ? Math.max(0, Math.round(((nowMs - submittedMs) / 3600000) * 10) / 10) : 0;
+          const slaRemainingHours = sub?.status === "pending" ? Math.max(0, Math.round((slaHours - hoursPending) * 10) / 10) : 0;
+
+          const base = {
+            ...sub,
+            proof_hash: normHash,
+            duplicate_hash_count: dupCount,
+            is_duplicate_proof: dupCount > 1,
+            hours_pending: hoursPending,
+            sla_remaining_hours: slaRemainingHours,
+            sla_overdue: sub?.status === "pending" && hoursPending >= slaHours,
+          };
+
           const objectPath = extractProofObjectPath(sub?.proof_text);
-          if (!objectPath) return sub;
+          if (!objectPath) return base;
           const { data: signedData } = await supabaseAdmin.storage.from("proofs").createSignedUrl(objectPath, 3600);
           return signedData?.signedUrl
-            ? { ...sub, proof_signed_url: signedData.signedUrl, proof_object_path: objectPath }
-            : sub;
+            ? { ...base, proof_signed_url: signedData.signedUrl, proof_object_path: objectPath }
+            : base;
         })
       );
 
-      return successResponse({ submissions: signedSubmissions, reviews: reviews || [] }, 200, req);
+      return successResponse({ submissions: signedSubmissions, reviews: reviews || [], slaHours }, 200, req);
     }
 
     if (action === "get_payment_webhook_logs") {
@@ -2436,11 +2573,13 @@ Deno.serve(async (req: Request) => {
         { count: activeCampaigns },
         { count: unresolvedDiscrepancies },
         { data: wallets },
+        { data: econData },
       ] = await Promise.all([
         supabaseAdmin.from("advertisers").select("*", { count: "exact", head: true }),
         supabaseAdmin.from("advertiser_campaigns").select("*", { count: "exact", head: true }).eq("status", "active"),
         supabaseAdmin.from("payment_reconciliation_logs").select("*", { count: "exact", head: true }).eq("resolved", false),
         supabaseAdmin.from("advertiser_wallets").select("available_balance, reserved_balance, total_deposited, total_spent"),
+        supabaseAdmin.rpc("get_admin_unit_economics"),
       ]);
 
       let totalAvailable = 0;
@@ -2460,11 +2599,421 @@ Deno.serve(async (req: Request) => {
             totalAdvertisers: totalAdvertisers || 0,
             activeCampaigns: activeCampaigns || 0,
             unresolvedDiscrepancies: unresolvedDiscrepancies || 0,
+            stalePendingSubmissions: Number(econData?.stalePendingAdvertiserSubs || 0),
             totalAvailableUsd: Math.round(totalAvailable * 10000) / 10000,
             totalReservedUsd: Math.round(totalReserved * 10000) / 10000,
             totalDepositedUsd: Math.round(totalDeposited * 10000) / 10000,
             totalSpentUsd: Math.round(totalSpent * 10000) / 10000,
           },
+        },
+        200,
+        req
+      );
+    }
+
+    // ========================================================================
+    // 11. 72H ADVERTISER SLA, RECONCILIATION, FRAUD RADAR, BROADCAST & HEALTH
+    // ========================================================================
+    if (action === "run_advertiser_sla_auto_approve") {
+      const admin = await verifyAdminRequest(req, "manage_tasks");
+      const limit = typeof body.limit === "number" ? body.limit : 50;
+      const slaHoursOverride = typeof body.slaHours === "number" ? body.slaHours : undefined;
+
+      const result = await executeAdvertiserSlaAutoApprove(supabaseAdmin, {
+        limit,
+        slaHoursOverride,
+      });
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "admin_triggered_advertiser_sla",
+        targetType: "submission",
+        targetId: "batch",
+        details: { slaHours: result.slaHours, processedCount: result.processedCount },
+        ipAddress: clientIp,
+      });
+
+      return successResponse(result, 200, req);
+    }
+
+    if (action === "resolve_deposit_discrepancy") {
+      const admin = await verifyAdminRequest(req, "manage_balances");
+      const logId = body.logId ?? body.log_id;
+      const policyAction = sanitizeString(body.policyAction || body.actionType || "", 32).toLowerCase();
+      const cleanNote = sanitizeString(body.note || body.resolutionNote || "", 400);
+
+      if (!logId || !isValidUuid(logId)) {
+        throw new AppError("Valid reconciliation logId is required.", 400, "INVALID_LOG_ID");
+      }
+      if (!["credit_received", "dismiss"].includes(policyAction)) {
+        throw new AppError("policyAction must be 'credit_received' or 'dismiss'.", 400, "INVALID_ACTION");
+      }
+
+      let creditAmount: number | null = null;
+      if (policyAction === "credit_received" && body.creditUsd !== undefined && body.creditUsd !== null && body.creditUsd !== "") {
+        creditAmount = validatePositiveAmount(body.creditUsd, 0.001, 10000.0, 4);
+      }
+
+      const { data: rpcRes, error } = await supabaseAdmin.rpc("admin_resolve_deposit_discrepancy_atomic", {
+        p_admin_id: admin.id,
+        p_log_id: logId,
+        p_action: policyAction,
+        p_credit_usd: creditAmount,
+        p_note: cleanNote || null,
+      });
+
+      if (error) throw error;
+      if (!rpcRes?.success) {
+        throw new AppError(rpcRes?.error || "Failed to resolve discrepancy.", 400, rpcRes?.code || "RECONCILIATION_FAILED");
+      }
+
+      if (rpcRes.action === "credit_received" && rpcRes.telegram_id && rpcRes.advertiser_id) {
+        await sendLoggedAdvertiserMessage(supabaseAdmin, {
+          telegramId: Number(rpcRes.telegram_id),
+          advertiserId: rpcRes.advertiser_id,
+          eventKey: "deposit_manual_reconciled",
+          referenceId: rpcRes.invoice_id || logId,
+          text: [
+            "✅ <b>Deposit Verified &amp; Credited</b>",
+            "",
+            `💰 Credited Amount: <b>${escapeHtml(formatMoneyWithCoins(rpcRes.credited_amount))}</b>`,
+            `💳 Available Balance: <b>${escapeHtml(formatMoneyWithCoins(rpcRes.available_balance))}</b>`,
+            cleanNote ? `📝 Note: ${escapeHtml(cleanNote)}` : "",
+          ].filter(Boolean).join("\n"),
+        });
+      }
+
+      return successResponse(rpcRes, 200, req);
+    }
+
+    if (action === "get_fraud_radar") {
+      await verifyAdminRequest(req, "manage_users");
+      const { data: radar, error } = await supabaseAdmin.rpc("get_admin_fraud_radar");
+      if (error) throw error;
+
+      return successResponse(
+        {
+          sharedWallets: Array.isArray(radar?.sharedWallets) ? radar.sharedWallets : [],
+          reusedProofs: Array.isArray(radar?.reusedProofs) ? radar.reusedProofs : [],
+          flaggedAdvertisers: Array.isArray(radar?.flaggedAdvertisers) ? radar.flaggedAdvertisers : [],
+          flaggedIpCache: Array.isArray(radar?.flaggedIpCache) ? radar.flaggedIpCache : [],
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "suspend_fraud_cluster") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const rawIds = Array.isArray(body.userIds) ? body.userIds : [];
+      const validIds = Array.from(new Set(rawIds.map((id: unknown) => String(id || "")).filter((id: string) => isValidUuid(id)))).slice(0, 50);
+
+      if (validIds.length === 0) {
+        throw new AppError("Provide at least one valid userId in userIds.", 400, "INVALID_USER_IDS");
+      }
+
+      const cleanReason = sanitizeString(body.reason || "Multi-account fraud cluster enforcement", 250);
+      const { data: updatedUsers, error } = await supabaseAdmin
+        .from("users")
+        .update({ status: "suspended" })
+        .in("id", validIds)
+        .select("id");
+
+      if (error) throw error;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "fraud_cluster_suspended",
+        targetType: "user",
+        targetId: validIds[0],
+        details: { userIds: validIds, suspendedCount: updatedUsers?.length || 0, reason: cleanReason },
+        ipAddress: clientIp,
+      });
+
+      return successResponse(
+        {
+          suspendedCount: updatedUsers?.length || 0,
+          userIds: validIds,
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "clear_ip_risk_cache") {
+      const admin = await verifyAdminRequest(req, "manage_settings");
+      const ipHash = typeof body.ipHash === "string" ? body.ipHash.trim().toLowerCase() : "";
+      const clearExpiredOnly = Boolean(body.clearExpiredOnly);
+
+      if (ipHash) {
+        if (!/^[a-f0-9]{16,128}$/.test(ipHash)) {
+          throw new AppError("Invalid ipHash format.", 400, "INVALID_IP_HASH");
+        }
+        const { data: deleted, error } = await supabaseAdmin
+          .from("ip_risk_cache")
+          .delete()
+          .eq("ip_hash", ipHash)
+          .select("ip_hash");
+        if (error) throw error;
+
+        await logAuditEvent({
+          actorId: admin.id,
+          actorType: "admin",
+          action: "ip_risk_cache_entry_cleared",
+          targetType: "ip_risk_cache",
+          targetId: ipHash.slice(0, 16),
+          details: { deletedCount: deleted?.length || 0 },
+          ipAddress: clientIp,
+        });
+
+        return successResponse({ cleared: true, deletedCount: deleted?.length || 0 }, 200, req);
+      }
+
+      let delQuery = supabaseAdmin.from("ip_risk_cache").delete();
+      if (clearExpiredOnly) {
+        delQuery = delQuery.lte("expires_at", new Date().toISOString());
+      } else {
+        delQuery = delQuery.neq("ip_hash", "");
+      }
+      const { data: deletedAll, error: delErr } = await delQuery.select("ip_hash");
+      if (delErr) throw delErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "ip_risk_cache_cleared",
+        targetType: "ip_risk_cache",
+        targetId: clearExpiredOnly ? "expired" : "all",
+        details: { deletedCount: deletedAll?.length || 0, clearExpiredOnly },
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ cleared: true, deletedCount: deletedAll?.length || 0 }, 200, req);
+    }
+
+    if (action === "send_admin_broadcast") {
+      const admin = await verifyAdminRequest(req, "manage_settings");
+      const target = sanitizeString(body.target || "all_users", 32).toLowerCase();
+      const title = sanitizeString(body.title || "", 140).trim();
+      const message = sanitizeString(body.message || "", 500).trim();
+      const sendTelegram = body.sendTelegram !== false;
+
+      if (!["all_users", "specific_user", "all_advertisers"].includes(target)) {
+        throw new AppError("target must be 'all_users', 'specific_user', or 'all_advertisers'.", 400, "INVALID_BROADCAST_TARGET");
+      }
+      if (title.length < 3 || message.length < 5) {
+        throw new AppError("Broadcast title (min 3 chars) and message (min 5 chars) are required.", 400, "INVALID_BROADCAST_CONTENT");
+      }
+
+      let totalTargeted = 0;
+      let notificationsStored = 0;
+      let telegramDelivered = 0;
+
+      if (target === "specific_user") {
+        const userId = body.userId;
+        if (!userId || !isValidUuid(userId)) {
+          throw new AppError("Valid userId is required for specific_user target.", 400, "INVALID_USER_ID");
+        }
+        const res = await sendUserAlert(supabaseAdmin, {
+          userId,
+          category: "system",
+          eventKey: "admin_broadcast",
+          title,
+          message,
+          actionUrl: "/",
+          ctaLabel: "🚀 Open Payvora",
+          telegramPush: sendTelegram,
+        });
+        totalTargeted = 1;
+        notificationsStored = res.stored ? 1 : 0;
+        telegramDelivered = res.telegramSent ? 1 : 0;
+      } else if (target === "all_users") {
+        const { data: users, error: usersErr } = await supabaseAdmin
+          .from("users")
+          .select("id, telegram_id")
+          .eq("status", "active")
+          .order("last_active_at", { ascending: false })
+          .limit(500);
+        if (usersErr) throw usersErr;
+
+        const targets = users || [];
+        totalTargeted = targets.length;
+        if (targets.length > 0) {
+          const rows = targets.map((u: any) => ({
+            user_id: u.id,
+            category: "system",
+            event_key: "admin_broadcast",
+            title,
+            message,
+            action_url: "/",
+            metadata: { broadcast_by: admin.email },
+            telegram_sent: false,
+          }));
+
+          const { data: insertedRows } = await supabaseAdmin
+            .from("user_notifications")
+            .insert(rows)
+            .select("id, user_id");
+          notificationsStored = insertedRows?.length || rows.length;
+
+          if (sendTelegram) {
+            const botToken = cleanSecret("TELEGRAM_BOT_TOKEN");
+            const appUrlRaw = cleanSecret("FRONTEND_URL") || "https://payvora-tan.vercel.app/";
+            const appUrl = appUrlRaw.startsWith("https://") ? appUrlRaw : "https://payvora-tan.vercel.app/";
+            const notifByUser = new Map<string, string>();
+            for (const r of insertedRows || []) notifByUser.set(r.user_id, r.id);
+
+            if (botToken) {
+              const htmlText = `📢 <b>${escapeHtml(title)}</b>\n\n${escapeHtml(message)}`;
+              const deliveredIds: string[] = [];
+              const pushable = targets.filter((u: any) => Number(u.telegram_id) > 0);
+              for (let i = 0; i < pushable.length; i += 20) {
+                const batch = pushable.slice(i, i + 20);
+                await Promise.all(
+                  batch.map(async (u: any) => {
+                    try {
+                      const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          chat_id: u.telegram_id,
+                          text: htmlText,
+                          parse_mode: "HTML",
+                          disable_web_page_preview: true,
+                          reply_markup: {
+                            inline_keyboard: [[{ text: "🚀 Open Payvora", web_app: { url: appUrl } }]],
+                          },
+                        }),
+                        signal: AbortSignal.timeout(4000),
+                      });
+                      const json = await res.json().catch(() => null);
+                      if (res.ok && json?.ok) {
+                        telegramDelivered += 1;
+                        const nId = notifByUser.get(u.id);
+                        if (nId) deliveredIds.push(nId);
+                      }
+                    } catch {
+                      // non-blocking per recipient
+                    }
+                  })
+                );
+              }
+              if (deliveredIds.length > 0) {
+                await supabaseAdmin
+                  .from("user_notifications")
+                  .update({ telegram_sent: true })
+                  .in("id", deliveredIds);
+              }
+            }
+          }
+        }
+      } else {
+        const { data: advs, error: advErr } = await supabaseAdmin
+          .from("advertisers")
+          .select("id, telegram_id")
+          .eq("status", "active")
+          .order("last_active_at", { ascending: false })
+          .limit(300);
+        if (advErr) throw advErr;
+
+        const advList = (advs || []).filter((a: any) => Number(a.telegram_id) > 0);
+        totalTargeted = advList.length;
+        const advText = `📢 <b>Payvora Advertiser Announcement</b>\n\n<b>${escapeHtml(title)}</b>\n${escapeHtml(message)}`;
+        for (let i = 0; i < advList.length; i += 15) {
+          const batch = advList.slice(i, i + 15);
+          await Promise.all(
+            batch.map(async (a: any) => {
+              const res = await sendLoggedAdvertiserMessage(supabaseAdmin, {
+                telegramId: Number(a.telegram_id),
+                advertiserId: a.id,
+                eventKey: "admin_broadcast",
+                referenceId: admin.id,
+                text: advText,
+              });
+              if (res.delivered) {
+                notificationsStored += 1;
+                telegramDelivered += 1;
+              }
+            })
+          );
+        }
+      }
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "admin_broadcast_sent",
+        targetType: "broadcast",
+        targetId: target,
+        details: { title, totalTargeted, notificationsStored, telegramDelivered, sendTelegram },
+        ipAddress: clientIp,
+      });
+
+      return successResponse(
+        {
+          target,
+          totalTargeted,
+          notificationsStored,
+          telegramDelivered,
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "get_system_health") {
+      await verifyAdminRequest(req, "manage_settings");
+      const probeWebhooks = body.probeWebhooks === true || url.searchParams.get("probeWebhooks") === "true";
+
+      const workerToken = cleanSecret("TELEGRAM_BOT_TOKEN");
+      const advertiserToken = cleanSecret("ADVERTISER_BOT_TOKEN");
+
+      const integrations = {
+        telegramWorkerBot: {
+          botTokenConfigured: Boolean(workerToken),
+          webhookSecretConfigured: Boolean(cleanSecret("TELEGRAM_WEBHOOK_SECRET")),
+        },
+        telegramAdvertiserBot: {
+          botTokenConfigured: Boolean(advertiserToken),
+          webhookSecretConfigured: Boolean(cleanSecret("ADVERTISER_WEBHOOK_SECRET")),
+        },
+        nowpayments: {
+          apiKeyConfigured: Boolean(cleanSecret("NOWPAYMENTS_API_KEY")),
+          ipnSecretConfigured: Boolean(cleanSecret("NOWPAYMENTS_IPN_SECRET")),
+          apiUrlConfigured: Boolean(cleanSecret("NOWPAYMENTS_API_URL")),
+        },
+        faucetpay: {
+          merchantUsernameConfigured: Boolean(cleanSecret("FAUCETPAY_MERCHANT_USERNAME")),
+          merchantApiKeyConfigured: Boolean(cleanSecret("FAUCETPAY_MERCHANT_API_KEY")),
+          ipnSecretConfigured: Boolean(cleanSecret("FAUCETPAY_IPN_SECRET")),
+        },
+        antiFraud: getVpnSecretsStatus(),
+        securityAndCron: {
+          syncCronSecretConfigured: Boolean(cleanSecret("SYNC_CRON_SECRET")),
+          customJwtSecretConfigured: Boolean(cleanSecret("CUSTOM_JWT_SECRET") || cleanSecret("JWT_SECRET")),
+          adminAllowedOriginsConfigured: Boolean(cleanSecret("ADMIN_ALLOWED_ORIGINS")),
+        },
+      };
+
+      const webhookProbes = probeWebhooks
+        ? await Promise.all([
+            probeTelegramWebhookHealth(workerToken),
+            probeTelegramWebhookHealth(advertiserToken),
+          ])
+        : null;
+
+      return successResponse(
+        {
+          integrations,
+          webhooks: webhookProbes
+            ? {
+                workerBot: webhookProbes[0],
+                advertiserBot: webhookProbes[1],
+              }
+            : null,
+          checkedAt: new Date().toISOString(),
         },
         200,
         req

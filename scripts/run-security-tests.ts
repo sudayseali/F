@@ -1813,6 +1813,46 @@ async function runAllSecurityTests() {
       "All 8 audit hardening controls active",
       `Ip=${ipRightmostOk && ipEdgePriorityOk}, Cors=${corsScopedOk}, Rls=${rlsLocked}, Revoke=${revocationOk}, Geo=${noClientCountryOverride}, Csp=${cspStrict}, Toml=${configTomlSynced}`
     );
+
+    const slaMigSrc = fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20260606000000_admin_upgrades_and_advertiser_sla.sql"), "utf8");
+    const slaCronSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/advertiser-sla-cron/index.ts"), "utf8");
+
+    const slaSqlLocked =
+      slaMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.auto_approve_stale_advertiser_submissions(INTEGER, INTEGER) FROM PUBLIC, anon, authenticated") &&
+      slaMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.admin_resolve_deposit_discrepancy_atomic(UUID, UUID, TEXT, NUMERIC, TEXT) FROM PUBLIC, anon, authenticated") &&
+      slaMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.get_admin_unit_economics() FROM PUBLIC, anon, authenticated") &&
+      slaMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.get_admin_fraud_radar() FROM PUBLIC, anon, authenticated") &&
+      slaMigSrc.includes("FOR UPDATE SKIP LOCKED");
+
+    const noBulkSubReview =
+      !adminApiSrc.includes("bulk_review_submissions") &&
+      !adminApiSrc.includes("bulk_approve_submissions");
+
+    const adminRbacGatesOk =
+      adminApiSrc.includes('action === "resolve_deposit_discrepancy"') &&
+      adminApiSrc.includes('verifyAdminRequest(req, "manage_balances")') &&
+      adminApiSrc.includes('action === "get_fraud_radar"') &&
+      adminApiSrc.includes('action === "suspend_fraud_cluster"') &&
+      adminApiSrc.includes('action === "send_admin_broadcast"') &&
+      adminApiSrc.includes('action === "get_system_health"') &&
+      adminApiSrc.includes("botTokenConfigured: Boolean(") &&
+      !adminApiSrc.includes("deno.land") &&
+      !slaCronSrc.includes("deno.land");
+
+    const slaTomlAndCronOk =
+      configTomlSrc.includes("[functions.advertiser-sla-cron]") &&
+      slaCronSrc.includes("Deno.serve(") &&
+      slaCronSrc.includes("SYNC_CRON_SECRET");
+
+    const rem35Passed = slaSqlLocked && noBulkSubReview && adminRbacGatesOk && slaTomlAndCronOk;
+    recordTest(
+      "REMED-35",
+      "Admin upgrade security: SLA & reconciliation service_role locks, RBAC gates, no bulk submission review, no deno.land",
+      "Defense In Depth",
+      rem35Passed,
+      "All admin upgrade security controls verified",
+      `SqlLocked=${slaSqlLocked}, NoBulkSub=${noBulkSubReview}, Rbac=${adminRbacGatesOk}, Cron=${slaTomlAndCronOk}`
+    );
   }
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
@@ -1857,6 +1897,7 @@ async function runAllSecurityTests() {
   if (failedCount > 0) {
     process.exit(1);
   }
+  process.exit(0);
 }
 
 runAllSecurityTests().catch(err => {
