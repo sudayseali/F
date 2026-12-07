@@ -2963,12 +2963,175 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    if (action === "get_advertiser_deposit_settings") {
+      await verifyAdminRequest(req, "manage_settings");
+      const { data: row, error } = await supabaseAdmin
+        .from("app_settings")
+        .select("value, updated_at")
+        .eq("key", "advertiser_config")
+        .maybeSingle();
+      if (error) throw error;
+
+      const raw = (row?.value && typeof row.value === "object" ? row.value : {}) as Record<string, unknown>;
+      const config = {
+        platform_fee_percent: Number(raw.platform_fee_percent ?? 5.0),
+        min_deposit_usd: Number(raw.min_deposit_usd ?? 5.0),
+        max_deposit_usd: Number(raw.max_deposit_usd ?? 5000.0),
+        sla_auto_approve_hours: Number(raw.sla_auto_approve_hours ?? 72),
+        enable_nowpayments_deposit: raw.enable_nowpayments_deposit !== false,
+        enable_faucetpay_deposit: raw.enable_faucetpay_deposit !== false,
+        support_handle: String(raw.support_handle ?? "@PayvoraSupport"),
+      };
+
+      return successResponse(
+        {
+          config,
+          providers: {
+            nowpayments: {
+              enabled: config.enable_nowpayments_deposit,
+              apiKeyConfigured: Boolean(cleanSecret("NOWPAYMENTS_API_KEY")),
+              ipnSecretConfigured: Boolean(cleanSecret("NOWPAYMENTS_IPN_SECRET")),
+              apiUrlConfigured: Boolean(cleanSecret("NOWPAYMENTS_API_URL")),
+            },
+            faucetpay: {
+              enabled: config.enable_faucetpay_deposit,
+              merchantUsernameConfigured: Boolean(cleanSecret("FAUCETPAY_MERCHANT_USERNAME")),
+              merchantApiKeyConfigured: Boolean(cleanSecret("FAUCETPAY_MERCHANT_API_KEY")),
+              ipnSecretConfigured: Boolean(cleanSecret("FAUCETPAY_IPN_SECRET")),
+            },
+          },
+          updatedAt: row?.updated_at ?? null,
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "update_advertiser_deposit_settings") {
+      const admin = await verifyAdminRequest(req, "manage_settings");
+
+      const { data: existingRow, error: readErr } = await supabaseAdmin
+        .from("app_settings")
+        .select("value")
+        .eq("key", "advertiser_config")
+        .maybeSingle();
+      if (readErr) throw readErr;
+
+      const current = (existingRow?.value && typeof existingRow.value === "object"
+        ? existingRow.value
+        : {}) as Record<string, unknown>;
+
+      const rawEnableNow =
+        body.enableNowpaymentsDeposit !== undefined
+          ? body.enableNowpaymentsDeposit
+          : body.enable_nowpayments_deposit;
+      const rawEnableFp =
+        body.enableFaucetpayDeposit !== undefined
+          ? body.enableFaucetpayDeposit
+          : body.enable_faucetpay_deposit;
+
+      if (rawEnableNow !== undefined && typeof rawEnableNow !== "boolean") {
+        throw new AppError("enableNowpaymentsDeposit must be a boolean.", 400, "INVALID_SETTING_VALUE");
+      }
+      if (rawEnableFp !== undefined && typeof rawEnableFp !== "boolean") {
+        throw new AppError("enableFaucetpayDeposit must be a boolean.", 400, "INVALID_SETTING_VALUE");
+      }
+
+      const rawMinDeposit =
+        body.minDepositUsd !== undefined ? body.minDepositUsd : body.min_deposit_usd;
+      const rawMaxDeposit =
+        body.maxDepositUsd !== undefined ? body.maxDepositUsd : body.max_deposit_usd;
+
+      const nextMinDeposit =
+        rawMinDeposit !== undefined
+          ? Number(rawMinDeposit)
+          : Number(current.min_deposit_usd ?? 5.0);
+      const nextMaxDeposit =
+        rawMaxDeposit !== undefined
+          ? Number(rawMaxDeposit)
+          : Number(current.max_deposit_usd ?? 5000.0);
+
+      if (!Number.isFinite(nextMinDeposit) || nextMinDeposit < 0.5 || nextMinDeposit > 10000) {
+        throw new AppError("minDepositUsd must be between $0.50 and $10,000.", 400, "INVALID_SETTING_VALUE");
+      }
+      if (!Number.isFinite(nextMaxDeposit) || nextMaxDeposit < nextMinDeposit || nextMaxDeposit > 100000) {
+        throw new AppError("maxDepositUsd must be >= minDepositUsd and <= $100,000.", 400, "INVALID_SETTING_VALUE");
+      }
+
+      const updatedValue: Record<string, unknown> = {
+        platform_fee_percent: 5.0,
+        min_task_reward_usd: 0.005,
+        max_task_reward_usd: 50.0,
+        min_task_slots: 5,
+        max_task_slots: 10000,
+        underpayment_tolerance_percent: 1.0,
+        auto_credit_overpayments: true,
+        invoice_expiry_minutes: 60,
+        sla_auto_approve_hours: 72,
+        support_handle: "@PayvoraSupport",
+        ...current,
+        min_deposit_usd: Math.round(nextMinDeposit * 100) / 100,
+        max_deposit_usd: Math.round(nextMaxDeposit * 100) / 100,
+        enable_nowpayments_deposit:
+          rawEnableNow !== undefined ? rawEnableNow : current.enable_nowpayments_deposit !== false,
+        enable_faucetpay_deposit:
+          rawEnableFp !== undefined ? rawEnableFp : current.enable_faucetpay_deposit !== false,
+      };
+
+      const { error: upsertErr } = await supabaseAdmin
+        .from("app_settings")
+        .upsert(
+          {
+            key: "advertiser_config",
+            value: updatedValue,
+            description:
+              "Advertiser Telegram Bot, task budget fee, 72h SLA auto-approval, and deposit provider visibility configuration",
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "key" }
+        );
+      if (upsertErr) throw upsertErr;
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "advertiser_deposit_settings_updated",
+        targetType: "setting",
+        targetId: "advertiser_config",
+        details: {
+          enable_nowpayments_deposit: updatedValue.enable_nowpayments_deposit,
+          enable_faucetpay_deposit: updatedValue.enable_faucetpay_deposit,
+          min_deposit_usd: updatedValue.min_deposit_usd,
+          max_deposit_usd: updatedValue.max_deposit_usd,
+        },
+        ipAddress: clientIp,
+      });
+
+      return successResponse(
+        {
+          config: updatedValue,
+          message: "Advertiser deposit provider settings updated.",
+        },
+        200,
+        req
+      );
+    }
+
     if (action === "get_system_health") {
       await verifyAdminRequest(req, "manage_settings");
       const probeWebhooks = body.probeWebhooks === true || url.searchParams.get("probeWebhooks") === "true";
 
       const workerToken = cleanSecret("TELEGRAM_BOT_TOKEN");
       const advertiserToken = cleanSecret("ADVERTISER_BOT_TOKEN");
+
+      const { data: advCfgRow } = await supabaseAdmin
+        .from("app_settings")
+        .select("value")
+        .eq("key", "advertiser_config")
+        .maybeSingle();
+      const advCfg = (advCfgRow?.value && typeof advCfgRow.value === "object"
+        ? advCfgRow.value
+        : {}) as Record<string, unknown>;
 
       const integrations = {
         telegramWorkerBot: {
@@ -2980,11 +3143,13 @@ Deno.serve(async (req: Request) => {
           webhookSecretConfigured: Boolean(cleanSecret("ADVERTISER_WEBHOOK_SECRET")),
         },
         nowpayments: {
+          enabled: advCfg.enable_nowpayments_deposit !== false,
           apiKeyConfigured: Boolean(cleanSecret("NOWPAYMENTS_API_KEY")),
           ipnSecretConfigured: Boolean(cleanSecret("NOWPAYMENTS_IPN_SECRET")),
           apiUrlConfigured: Boolean(cleanSecret("NOWPAYMENTS_API_URL")),
         },
         faucetpay: {
+          enabled: advCfg.enable_faucetpay_deposit !== false,
           merchantUsernameConfigured: Boolean(cleanSecret("FAUCETPAY_MERCHANT_USERNAME")),
           merchantApiKeyConfigured: Boolean(cleanSecret("FAUCETPAY_MERCHANT_API_KEY")),
           ipnSecretConfigured: Boolean(cleanSecret("FAUCETPAY_IPN_SECRET")),

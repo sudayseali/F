@@ -1696,6 +1696,103 @@ async function runTests() {
     `sla=${slaRun.slaHours}, count=${slaRun.processedCount}, stale=${staleSubAfter?.status}, fresh=${freshSubAfter?.status}, paid=${round4(workerAfterSla - workerBeforeSla)}, refPaid=${round4(referrerAfterSla - referrerBeforeSla)}, review=${Boolean(slaReviewRow)}, advNotif=${advNotifiedSla}`
   );
 
+  // --------------------------------------------------------------------------
+  // TEST 26: Admin toggle hides FaucetPay or NOWPayments (or both) in Advertiser Deposit Menu
+  // --------------------------------------------------------------------------
+  const advCfgSetting = db.app_settings.find((s) => s.key === "advertiser_config");
+  const { loadAdvertiserRuntimeConfig } = await import("../supabase/functions/_shared/advertiser/auth-and-state.ts");
+
+  // Case 1: Hide FaucetPay, keep NOWPayments visible
+  advCfgSetting.value.enable_nowpayments_deposit = true;
+  advCfgSetting.value.enable_faucetpay_deposit = false;
+  const cfgNoFp = await loadAdvertiserRuntimeConfig(db as any);
+  const callsBeforeMenu1 = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgNoFp,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-hide-fp-1", data: "menu:deposit", message: { message_id: 901 } }
+  );
+  const menuCall1 = sentTelegramCalls.slice(callsBeforeMenu1).at(-1);
+  const kb1 = JSON.stringify(menuCall1?.body?.reply_markup?.inline_keyboard || []);
+  const onlyNowShown = kb1.includes("dep:prov:nowpayments") && !kb1.includes("dep:prov:faucetpay");
+
+  // Also test stale FaucetPay callback gets blocked
+  const callsBeforeBlockFp = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgNoFp,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-stale-fp-1", data: "dep:prov:faucetpay", message: { message_id: 902 } }
+  );
+  const blockFpCall = sentTelegramCalls.slice(callsBeforeBlockFp).at(-1);
+  const fpBlockedMsg = String(blockFpCall?.body?.text || "").includes("Temporarily Disabled");
+
+  // Case 2: Hide NOWPayments, keep FaucetPay visible
+  advCfgSetting.value.enable_nowpayments_deposit = false;
+  advCfgSetting.value.enable_faucetpay_deposit = true;
+  const cfgNoNow = await loadAdvertiserRuntimeConfig(db as any);
+  const callsBeforeMenu2 = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgNoNow,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-hide-now-1", data: "menu:deposit", message: { message_id: 903 } }
+  );
+  const menuCall2 = sentTelegramCalls.slice(callsBeforeMenu2).at(-1);
+  const kb2 = JSON.stringify(menuCall2?.body?.reply_markup?.inline_keyboard || []);
+  const onlyFpShown = kb2.includes("dep:prov:faucetpay") && !kb2.includes("dep:prov:nowpayments");
+
+  // Case 3: Both hidden
+  advCfgSetting.value.enable_nowpayments_deposit = false;
+  advCfgSetting.value.enable_faucetpay_deposit = false;
+  const cfgNone = await loadAdvertiserRuntimeConfig(db as any);
+  const callsBeforeMenu3 = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgNone,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-hide-both-1", data: "menu:deposit", message: { message_id: 904 } }
+  );
+  const menuCall3 = sentTelegramCalls.slice(callsBeforeMenu3).at(-1);
+  const kb3 = JSON.stringify(menuCall3?.body?.reply_markup?.inline_keyboard || []);
+  const bothHiddenClean =
+    !kb3.includes("dep:prov:faucetpay") &&
+    !kb3.includes("dep:prov:nowpayments") &&
+    String(menuCall3?.body?.text || "").includes("paused");
+
+  // Restore defaults
+  advCfgSetting.value.enable_nowpayments_deposit = true;
+  advCfgSetting.value.enable_faucetpay_deposit = true;
+
+  recordTest(
+    "ADV-TEST-26",
+    "Admin can independently hide FaucetPay or NOWPayments (or both) in Advertiser Deposit menu & block stale callbacks",
+    onlyNowShown && fpBlockedMsg && onlyFpShown && bothHiddenClean,
+    "onlyNow=true, fpBlocked=true, onlyFp=true, bothHidden=true",
+    `onlyNow=${onlyNowShown}, fpBlocked=${fpBlockedMsg}, onlyFp=${onlyFpShown}, bothHidden=${bothHiddenClean}`
+  );
+
   // Summary
   const passedCount = results.filter((r) => r.passed).length;
   console.log("\n========================================================");

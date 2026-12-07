@@ -72,6 +72,8 @@ export interface AdvertiserRuntimeConfig {
   auto_credit_overpayments: boolean;
   invoice_expiry_minutes: number;
   sla_auto_approve_hours: number;
+  enable_nowpayments_deposit: boolean;
+  enable_faucetpay_deposit: boolean;
   support_handle: string;
 }
 
@@ -87,6 +89,8 @@ export const DEFAULT_ADVERTISER_CONFIG: AdvertiserRuntimeConfig = {
   auto_credit_overpayments: true,
   invoice_expiry_minutes: 60,
   sla_auto_approve_hours: 72,
+  enable_nowpayments_deposit: true,
+  enable_faucetpay_deposit: true,
   support_handle: "@PayvoraSupport",
 };
 
@@ -225,6 +229,8 @@ export async function loadAdvertiserRuntimeConfig(supabaseAdmin: any): Promise<A
         auto_credit_overpayments: v.auto_credit_overpayments !== false,
         invoice_expiry_minutes: Math.min(180, Math.max(15, Math.floor(Number(v.invoice_expiry_minutes ?? DEFAULT_ADVERTISER_CONFIG.invoice_expiry_minutes)))),
         sla_auto_approve_hours: Math.min(336, Math.max(24, Math.floor(Number(v.sla_auto_approve_hours ?? DEFAULT_ADVERTISER_CONFIG.sla_auto_approve_hours)))),
+        enable_nowpayments_deposit: v.enable_nowpayments_deposit !== false,
+        enable_faucetpay_deposit: v.enable_faucetpay_deposit !== false,
         support_handle: String(v.support_handle || DEFAULT_ADVERTISER_CONFIG.support_handle).slice(0, 64),
       };
     }

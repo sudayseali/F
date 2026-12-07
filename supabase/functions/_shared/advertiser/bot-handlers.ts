@@ -254,18 +254,67 @@ async function renderWalletScreen(ctx: AdvertiserBotContext, editMessageId?: num
   });
 }
 
+function isDepositProviderEnabled(
+  config: AdvertiserBotContext["config"],
+  provider: "nowpayments" | "faucetpay"
+): boolean {
+  return provider === "nowpayments"
+    ? config.enable_nowpayments_deposit !== false
+    : config.enable_faucetpay_deposit !== false;
+}
+
 async function renderDepositProviderMenu(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { config, chatId, supabaseAdmin } = ctx;
+  const showNow = config.enable_nowpayments_deposit !== false;
+  const showFp = config.enable_faucetpay_deposit !== false;
+
+  if (!showNow && !showFp) {
+    await sendLoggedAdvertiserMessage(supabaseAdmin, {
+      telegramId: chatId,
+      text: [
+        "💳 <b>Deposit Funds</b>",
+        "",
+        "⏸ <b>Deposits are currently paused by Payvora Administration.</b>",
+        "Please check back later or contact support if you need assistance.",
+      ].join("\n"),
+      inlineKeyboard: [[{ text: "⬅️ Main Menu", callback_data: "menu:home" }]],
+      editMessageId,
+    });
+    return;
+  }
+
   const nowOk = isNowPaymentsConfigured();
   const fpOk = isFaucetPayConfigured();
+
+  const providerLines: string[] = [];
+  const keyboard: InlineButton[][] = [];
+
+  if (showNow) {
+    providerLines.push(`• <b>NOWPayments:</b> ${nowOk ? "🟢 Active (USDT / USDC)" : "🟡 Pending API credentials"}`);
+    keyboard.push([
+      {
+        text: nowOk ? "💎 NOWPayments (USDT / USDC)" : "💎 NOWPayments (Check Status)",
+        callback_data: "dep:prov:nowpayments",
+      },
+    ]);
+  }
+  if (showFp) {
+    providerLines.push(`• <b>FaucetPay Merchant:</b> ${fpOk ? "🟢 Active (Merchant Checkout)" : "🟡 Pending merchant configuration"}`);
+    keyboard.push([
+      {
+        text: fpOk ? "⚡ FaucetPay Merchant" : "⚡ FaucetPay Merchant (Check Status)",
+        callback_data: "dep:prov:faucetpay",
+      },
+    ]);
+  }
+  keyboard.push([{ text: "⬅️ Main Menu", callback_data: "menu:home" }]);
 
   const text = [
     "💳 <b>Deposit Funds</b>",
     `Minimum Deposit: <b>$${config.min_deposit_usd.toFixed(2)}</b>  |  Maximum: <b>$${config.max_deposit_usd.toFixed(2)}</b>`,
     "",
     "Choose your automatic payment provider:",
-    `• <b>NOWPayments:</b> ${nowOk ? "🟢 Active (USDT / USDC)" : "🟡 Pending API credentials"}`,
-    `• <b>FaucetPay Merchant:</b> ${fpOk ? "🟢 Active (Merchant Checkout)" : "🟡 Pending merchant configuration"}`,
+    ...providerLines,
     "",
     "<i>Wallet balances are credited automatically only after final verified payment confirmation.</i>",
   ].join("\n");
@@ -273,11 +322,7 @@ async function renderDepositProviderMenu(ctx: AdvertiserBotContext, editMessageI
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text,
-    inlineKeyboard: [
-      [{ text: nowOk ? "💎 NOWPayments (USDT / USDC)" : "💎 NOWPayments (Check Status)", callback_data: "dep:prov:nowpayments" }],
-      [{ text: fpOk ? "⚡ FaucetPay Merchant" : "⚡ FaucetPay Merchant (Check Status)", callback_data: "dep:prov:faucetpay" }],
-      [{ text: "⬅️ Main Menu", callback_data: "menu:home" }],
-    ],
+    inlineKeyboard: keyboard,
     editMessageId,
   });
 }
@@ -287,7 +332,26 @@ async function handleDepositProviderSelection(
   provider: "nowpayments" | "faucetpay",
   editMessageId?: number | null
 ) {
-  const { advertiser, chatId, supabaseAdmin } = ctx;
+  const { advertiser, config, chatId, supabaseAdmin } = ctx;
+
+  if (!isDepositProviderEnabled(config, provider)) {
+    await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
+    const label = provider === "nowpayments" ? "NOWPayments" : "FaucetPay Merchant";
+    await sendLoggedAdvertiserMessage(supabaseAdmin, {
+      telegramId: chatId,
+      text: [
+        `⏸ <b>${label} Temporarily Disabled</b>`,
+        "",
+        `${label} deposits are currently hidden by Payvora Admin. Please select another available payment method.`,
+      ].join("\n"),
+      inlineKeyboard: [
+        [{ text: "💳 View Available Providers", callback_data: "menu:deposit" }],
+        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+      ],
+      editMessageId,
+    });
+    return;
+  }
 
   if (provider === "nowpayments") {
     const res = await fetchSupportedNowPaymentsNetworks();
@@ -391,6 +455,11 @@ async function promptDepositAmount(
   editMessageId?: number | null
 ) {
   const { advertiser, config, chatId, supabaseAdmin } = ctx;
+  if (!isDepositProviderEnabled(config, provider)) {
+    await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
+    await renderDepositProviderMenu(ctx, editMessageId);
+    return;
+  }
   const option =
     provider === "nowpayments"
       ? NOWPAYMENTS_CANDIDATE_NETWORKS.find((n) => n.providerCode.toLowerCase() === providerCode.toLowerCase())
@@ -453,7 +522,7 @@ async function createAndShowDepositInvoice(
   const network = String(sessionDraft.network || "");
   const providerCode = String(sessionDraft.providerCode || "");
 
-  if (!provider || !asset || !network || !providerCode) {
+  if (!provider || !asset || !network || !providerCode || !isDepositProviderEnabled(config, provider)) {
     await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
     await renderDepositProviderMenu(ctx, editMessageId);
     return;
