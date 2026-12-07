@@ -29,6 +29,7 @@ import {
   MAIN_MENU_BUTTONS,
   sendLoggedAdvertiserMessage,
   sendLoggedAdvertiserPhoto,
+  sendLoggedAdvertiserQrPhoto,
 } from "./bot-ui.ts";
 import {
   buildFaucetPayCheckoutUrl,
@@ -42,6 +43,7 @@ import {
   FAUCETPAY_CANDIDATE_ASSETS,
 } from "./payments.ts";
 import { notifyWorkerOfAdvertiserDecision } from "./notifications.ts";
+import { generateQrPngBytes } from "./qr.ts";
 
 const TASK_CATEGORIES = ["Social", "Telegram", "YouTube", "App", "Sign Up", "Website", "Other"];
 const QUICK_REJECT_REASONS = [
@@ -595,24 +597,31 @@ async function createAndShowDepositInvoice(
       ipAddress: clientIp,
     });
 
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
+    const nowPaymentsCaption = [
+      "🧾 <b>NOWPayments Deposit Invoice</b>",
+      "",
+      `🆔 <b>Order ID:</b> <code>${escapeHtml(orderId)}</code>`,
+      `💵 <b>Amount:</b> $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
+      `💎 <b>Send Exactly:</b> <code>${created.payAmount}</code> <b>${escapeHtml(asset)} (${escapeHtml(network)})</b>`,
+      "",
+      `📬 <b>Deposit Address (tap to copy):</b>`,
+      `<code>${escapeHtml(created.payAddress)}</code>`,
+      "",
+      `📷 <i>Scan the QR code above or tap the address to copy.</i>`,
+      `⚠️ Send ONLY <b>${escapeHtml(asset)}</b> on the <b>${escapeHtml(network)}</b> network. Sending another coin or network can cause permanent loss.`,
+      `⏳ Your wallet credits automatically once the network confirms &amp; NOWPayments finalizes the transaction.`,
+    ].join("\n");
+
+    const nowQrPng = await generateQrPngBytes(created.payAddress);
+
+    await sendLoggedAdvertiserQrPhoto(supabaseAdmin, {
       telegramId: chatId,
       advertiserId: advertiser.id,
       eventKey: "deposit_invoice_created",
       referenceId: orderId,
-      text: [
-        "🧾 <b>NOWPayments Deposit Invoice</b>",
-        "",
-        `🆔 <b>Order ID:</b> <code>${escapeHtml(orderId)}</code>`,
-        `💵 <b>Amount:</b> $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
-        `💎 <b>Send Exactly:</b> <code>${created.payAmount}</code> <b>${escapeHtml(asset)} (${escapeHtml(network)})</b>`,
-        "",
-        `📬 <b>Deposit Address (tap to copy):</b>`,
-        `<code>${escapeHtml(created.payAddress)}</code>`,
-        "",
-        `⚠️ Send ONLY <b>${escapeHtml(asset)}</b> on the <b>${escapeHtml(network)}</b> network. Sending another coin or network can cause permanent loss.`,
-        `⏳ Your wallet credits automatically once the network confirms &amp; NOWPayments finalizes the transaction.`,
-      ].join("\n"),
+      pngBytes: nowQrPng,
+      filename: `${orderId}-qr.png`,
+      caption: nowPaymentsCaption,
       inlineKeyboard: [
         [{ text: "💼 Check Wallet", callback_data: "menu:wallet" }],
         [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
@@ -672,20 +681,26 @@ async function createAndShowDepositInvoice(
     ipAddress: clientIp,
   });
 
-  await sendLoggedAdvertiserMessage(supabaseAdmin, {
+  const faucetPayCaption = [
+    "⚡ <b>FaucetPay Merchant Deposit Invoice</b>",
+    "",
+    `🆔 <b>Order ID:</b> <code>${escapeHtml(orderId)}</code>`,
+    `💵 <b>Amount:</b> $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
+    `💎 <b>Asset:</b> ${escapeHtml(asset)} (FaucetPay)`,
+    "",
+    "📷 <i>Scan the QR code above or tap the button below to complete payment on FaucetPay. Your Payvora Advertiser Wallet will credit automatically once verified.</i>",
+  ].join("\n");
+
+  const fpQrPng = await generateQrPngBytes(fpCheckout.checkoutUrl);
+
+  await sendLoggedAdvertiserQrPhoto(supabaseAdmin, {
     telegramId: chatId,
     advertiserId: advertiser.id,
     eventKey: "deposit_invoice_created",
     referenceId: orderId,
-    text: [
-      "⚡ <b>FaucetPay Merchant Deposit Invoice</b>",
-      "",
-      `🆔 <b>Order ID:</b> <code>${escapeHtml(orderId)}</code>`,
-      `💵 <b>Amount:</b> $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
-      `💎 <b>Asset:</b> ${escapeHtml(asset)} (FaucetPay)`,
-      "",
-      "Tap the button below to complete payment on FaucetPay. Your Payvora Advertiser Wallet will credit automatically as soon as FaucetPay verifies the callback.",
-    ].join("\n"),
+    pngBytes: fpQrPng,
+    filename: `${orderId}-faucetpay-qr.png`,
+    caption: faucetPayCaption,
     inlineKeyboard: [
       [{ text: "⚡ Pay via FaucetPay Checkout", url: fpCheckout.checkoutUrl }],
       [{ text: "💼 Check Wallet", callback_data: "menu:wallet" }],

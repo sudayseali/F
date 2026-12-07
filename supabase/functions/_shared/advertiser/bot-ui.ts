@@ -82,6 +82,36 @@ export async function callAdvertiserTelegramApi(
   }
 }
 
+export async function callAdvertiserTelegramMultipartApi(
+  method: string,
+  formData: FormData
+): Promise<{ ok: boolean; result?: any; description?: string; errorCode?: number }> {
+  const token = getAdvertiserBotToken();
+  if (!token) {
+    console.error(`[ADVERTISER_BOT_TOKEN_MISSING] ${method}`);
+    return { ok: false, description: "ADVERTISER_BOT_TOKEN not configured" };
+  }
+
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: "POST",
+      body: formData,
+      signal: AbortSignal.timeout(10000),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok) {
+      return {
+        ok: false,
+        description: json?.description || `HTTP ${res.status}`,
+        errorCode: json?.error_code || res.status,
+      };
+    }
+    return { ok: true, result: json.result };
+  } catch (err: any) {
+    return { ok: false, description: err?.message || "Network exception" };
+  }
+}
+
 export async function sendLoggedAdvertiserMessage(
   supabaseAdmin: any,
   params: {
@@ -193,6 +223,73 @@ export async function sendLoggedAdvertiserPhoto(
     referenceId: params.referenceId,
     text: `${params.caption}\n\n🖼 <a href="${escapeHtml(params.photoUrl)}">Open Proof Screenshot</a>`,
     inlineKeyboard: params.inlineKeyboard,
+  });
+}
+
+export async function sendLoggedAdvertiserQrPhoto(
+  supabaseAdmin: any,
+  params: {
+    telegramId: number;
+    advertiserId?: string | null;
+    eventKey?: string;
+    referenceId?: string | null;
+    pngBytes: Uint8Array | null;
+    filename?: string;
+    caption: string;
+    inlineKeyboard?: InlineButton[][];
+    editMessageId?: number | null;
+  }
+): Promise<{ delivered: boolean; messageId?: number }> {
+  if (params.pngBytes && params.pngBytes.byteLength > 0) {
+    const formData = new FormData();
+    formData.append("chat_id", String(params.telegramId));
+    formData.append(
+      "photo",
+      new Blob([new Uint8Array(params.pngBytes)], { type: "image/png" }),
+      params.filename || "deposit-qr.png"
+    );
+    formData.append("caption", params.caption.slice(0, 1024));
+    formData.append("parse_mode", "HTML");
+    if (params.inlineKeyboard && params.inlineKeyboard.length > 0) {
+      formData.append("reply_markup", JSON.stringify({ inline_keyboard: params.inlineKeyboard }));
+    }
+
+    const photoRes = await callAdvertiserTelegramMultipartApi("sendPhoto", formData);
+    if (photoRes.ok) {
+      const msgId = photoRes.result?.message_id ? Number(photoRes.result.message_id) : undefined;
+      if (params.advertiserId && params.eventKey) {
+        try {
+          await supabaseAdmin.from("advertiser_notifications").insert({
+            advertiser_id: params.advertiserId,
+            event_key: params.eventKey,
+            reference_id: params.referenceId || null,
+            message_preview: params.caption.replace(/<[^>]+>/g, "").slice(0, 300),
+            delivered: true,
+            telegram_message_id: msgId || null,
+          });
+        } catch {
+          // Non-blocking audit record
+        }
+      }
+      if (params.editMessageId) {
+        await callAdvertiserTelegramApi("deleteMessage", {
+          chat_id: params.telegramId,
+          message_id: params.editMessageId,
+        }).catch(() => {});
+      }
+      return { delivered: true, messageId: msgId };
+    }
+  }
+
+  // Fallback to clean HTML text invoice if QR upload failed or exceeded bounds
+  return await sendLoggedAdvertiserMessage(supabaseAdmin, {
+    telegramId: params.telegramId,
+    advertiserId: params.advertiserId,
+    eventKey: params.eventKey,
+    referenceId: params.referenceId,
+    text: params.caption,
+    inlineKeyboard: params.inlineKeyboard,
+    editMessageId: params.editMessageId,
   });
 }
 

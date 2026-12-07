@@ -69,6 +69,8 @@ let faucetPayVerifyResponse: Record<string, any> = {
   status: "paid",
 };
 
+let mockFailTelegramSendPhoto = false;
+
 (globalThis as any).fetch = async (input: string | URL, init?: RequestInit) => {
   const url = String(input);
   if (url.startsWith("https://api.telegram.org/bot")) {
@@ -76,8 +78,33 @@ let faucetPayVerifyResponse: Record<string, any> = {
     const slashIdx = afterBot.indexOf("/");
     const token = afterBot.slice(0, slashIdx);
     const method = afterBot.slice(slashIdx + 1);
-    const body = init?.body ? JSON.parse(String(init.body)) : {};
-    sentTelegramCalls.push({ bot: token.startsWith("999") ? "advertiser" : "worker", method, body });
+    let body: any = {};
+    let photoBytes: Uint8Array | null = null;
+    if (init?.body instanceof FormData) {
+      for (const [k, v] of init.body.entries()) {
+        if (k === "photo" && v instanceof Blob) {
+          photoBytes = new Uint8Array(await v.arrayBuffer());
+          body.photo = { size: photoBytes.byteLength, type: v.type };
+        } else if (k === "reply_markup" && typeof v === "string") {
+          try {
+            body[k] = JSON.parse(v);
+          } catch {
+            body[k] = v;
+          }
+        } else {
+          body[k] = v;
+        }
+      }
+    } else if (init?.body) {
+      body = JSON.parse(String(init.body));
+    }
+    sentTelegramCalls.push({ bot: token.startsWith("999") ? "advertiser" : "worker", method, body, photoBytes } as any);
+    if (method === "sendPhoto" && mockFailTelegramSendPhoto) {
+      return new Response(JSON.stringify({ ok: false, description: "Mock sendPhoto failure" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     return new Response(
       JSON.stringify({ ok: true, result: { message_id: sentTelegramCalls.length + 100 } }),
       { status: 200, headers: { "Content-Type": "application/json" } }
@@ -94,6 +121,23 @@ let faucetPayVerifyResponse: Record<string, any> = {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
+  }
+  if (url.startsWith("https://api.nowpayments.io/v1/min-amount")) {
+    return new Response(JSON.stringify({ min_amount: 1, fiat_equivalent: 1 }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  if (url.startsWith("https://api.nowpayments.io/v1/payment")) {
+    return new Response(
+      JSON.stringify({
+        payment_id: "NP-TEST-998877",
+        pay_address: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+        pay_amount: 25.15,
+        valid_until: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
   }
   return new Response(JSON.stringify({ ok: false }), { status: 404 });
 };
@@ -1791,6 +1835,104 @@ async function runTests() {
     onlyNowShown && fpBlockedMsg && onlyFpShown && bothHiddenClean,
     "onlyNow=true, fpBlocked=true, onlyFp=true, bothHidden=true",
     `onlyNow=${onlyNowShown}, fpBlocked=${fpBlockedMsg}, onlyFp=${onlyFpShown}, bothHidden=${bothHiddenClean}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 27: Deposit QR Code PNG generation & Telegram sendPhoto + fallback
+  // ------------------------------------------------------------------
+  const { saveBotSession } = await import("../supabase/functions/_shared/advertiser/auth-and-state.ts");
+  const isValidPng = (bytes: Uint8Array | null | undefined) =>
+    Boolean(bytes && bytes.length > 100 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71);
+
+  // 27a. NOWPayments QR deposit invoice
+  await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_enter_amount", {
+    provider: "nowpayments",
+    asset: "USDT",
+    network: "TRC20",
+    providerCode: "usdttrc20",
+  });
+  const cfgAllEnabled = await loadAdvertiserRuntimeConfig(db as any);
+  const callsBeforeNowQr = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgAllEnabled,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-dep-now-qr", data: "dep:amt:25", message: { message_id: 950 } }
+  );
+  const nowQrCalls = sentTelegramCalls.slice(callsBeforeNowQr);
+  const nowPhotoCall = nowQrCalls.find((c) => c.method === "sendPhoto") as any;
+  const nowDeletePrompt = nowQrCalls.some((c) => c.method === "deleteMessage" && c.body?.message_id === 950);
+  const nowQrValid =
+    isValidPng(nowPhotoCall?.photoBytes) &&
+    String(nowPhotoCall?.body?.caption || "").includes("TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf") &&
+    String(nowPhotoCall?.body?.caption || "").length <= 1024 &&
+    !JSON.stringify(nowPhotoCall?.body?.reply_markup || {}).includes("web_app");
+
+  // 27b. FaucetPay QR deposit invoice
+  await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_enter_amount", {
+    provider: "faucetpay",
+    asset: "USDT",
+    network: "FaucetPay",
+    providerCode: "USDT",
+  });
+  const callsBeforeFpQr = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgAllEnabled,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-dep-fp-qr", data: "dep:amt:50", message: { message_id: 951 } }
+  );
+  const fpQrCalls = sentTelegramCalls.slice(callsBeforeFpQr);
+  const fpPhotoCall = fpQrCalls.find((c) => c.method === "sendPhoto") as any;
+  const fpQrValid =
+    isValidPng(fpPhotoCall?.photoBytes) &&
+    String(fpPhotoCall?.body?.caption || "").length <= 1024 &&
+    JSON.stringify(fpPhotoCall?.body?.reply_markup || {}).includes("https://faucetpay.io/merchant/webscr") &&
+    !JSON.stringify(fpPhotoCall?.body?.reply_markup || {}).includes("web_app");
+
+  // 27c. Fallback to clean text message if sendPhoto fails
+  mockFailTelegramSendPhoto = true;
+  await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_enter_amount", {
+    provider: "nowpayments",
+    asset: "USDT",
+    network: "TRC20",
+    providerCode: "usdttrc20",
+  });
+  const callsBeforeFallback = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgAllEnabled,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-dep-qr-fallback", data: "dep:amt:25", message: { message_id: 952 } }
+  );
+  mockFailTelegramSendPhoto = false;
+  const fallbackCalls = sentTelegramCalls.slice(callsBeforeFallback);
+  const fallbackMsg = fallbackCalls.find((c) => c.method === "editMessageText" || c.method === "sendMessage");
+  const fallbackValid =
+    Boolean(fallbackMsg) &&
+    String(fallbackMsg?.body?.text || "").includes("TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf");
+
+  recordTest(
+    "ADV-TEST-27",
+    "NOWPayments & FaucetPay deposit invoices send valid scannable QR PNG via sendPhoto + safe text fallback",
+    nowQrValid && nowDeletePrompt && fpQrValid && fallbackValid,
+    "nowQr=true, deletePrompt=true, fpQr=true, fallback=true",
+    `nowQr=${nowQrValid}, deletePrompt=${nowDeletePrompt}, fpQr=${fpQrValid}, fallback=${fallbackValid}`
   );
 
   // Summary
