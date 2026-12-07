@@ -3,17 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#0e1621" />
+    <meta name="theme-color" content="#030712" />
     <meta name="color-scheme" content="dark" />
     <title>Payvora - Telegram Mini App</title>
     <meta name="description" content="Telegram Mini App and Web Dashboard for micro-tasks with a Supabase backend" />
     <meta property="og:title" content="Payvora" />
     <meta property="og:description" content="Telegram Mini App and Web Dashboard for micro-tasks with a Supabase backend" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preload" as="image" href="/assets/payvora/file_00000000f08082119bdf139bd2ef6756_c37d142e.png" />
     <script src="/theme-init.js"></script>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="background-color:#030712;margin:0;">
+    <div id="root">
+      <div
+        aria-hidden="true"
+        style="position:fixed;inset:0;background:#030712;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;"
+      >
+        <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#0284c7 0%,#1e40af 55%,#4c1d95 100%);border:1px solid rgba(255,255,255,0.16);box-shadow:0 12px 32px rgba(2,132,199,0.38);display:flex;align-items:center;justify-content:center;">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+            <path d="M7 18V6h6.2a4.3 4.3 0 0 1 0 8.6H7" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M11 10.3h2.2a1.8 1.8 0 0 1 0 3.6H11" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;color:#f8fafc;">
+          <span>Pay</span><span style="color:#38bdf8;">vora</span>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

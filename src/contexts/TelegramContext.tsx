@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef, ReactNode } from 'react';
+import { AnimatePresence } from 'motion/react';
 import {
   supabase,
   setSupabaseToken,
@@ -13,7 +14,7 @@ import {
   runWithTransientRetry,
   type AuthAttemptOutcome,
 } from '../lib/telegramAuth';
-import { SplashScreen } from '../components/SplashScreen';
+import { SplashScreen, type StartupStage } from '../components/SplashScreen';
 import { ChannelJoinGate } from '../components/ChannelJoinGate';
 import { APP_CONFIG } from '../config/appConfig';
 
@@ -172,6 +173,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const [isVpnBlock, setIsVpnBlock] = useState(false);
   const [isTelegramInitDone, setIsTelegramInitDone] = useState(false);
   const [isSplashMinDone, setIsSplashMinDone] = useState(false);
+  const [startupStage, setStartupStage] = useState<StartupStage>('telegram');
   const [isInsideTelegram, setIsInsideTelegram] = useState(false);
   const inFlightInitRef = useRef<Promise<void> | null>(null);
 
@@ -274,6 +276,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         setIsVerifyingChannel(true);
       } else {
         setIsRetryingAuth(true);
+        setStartupStage('telegram');
       }
 
       const tg = await waitForTelegramWebApp();
@@ -286,6 +289,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
 
       if (tg && tg.initData) {
         setIsInsideTelegram(true);
+        setStartupStage('auth');
         tg.ready?.();
         tg.expand?.();
         tg.setHeaderColor?.('#030712');
@@ -332,6 +336,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
           }
 
           if (outcome.kind === 'success') {
+            setStartupStage('sync');
             setChannelGate(null);
             setIsVpnBlock(false);
             const payloadData = outcome.data;
@@ -411,6 +416,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         }
       } else {
         setIsInsideTelegram(false);
+        setStartupStage('sync');
         // Outside Telegram WebApp: ONLY restore if a valid non-expired signed JWT exists for the owner.
         const validToken = getSupabaseToken();
         const payload = validToken && !isTokenExpired(validToken) ? decodeJwtPayload(validToken) : null;
@@ -429,6 +435,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
       inFlightInitRef.current = null;
       setIsVerifyingChannel(false);
       setIsRetryingAuth(false);
+      setStartupStage('ready');
       setIsTelegramInitDone(true);
     });
 
@@ -458,12 +465,21 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
     initTelegram();
   }, [initTelegram]);
 
-  if (!isTelegramInitDone || !isSplashMinDone) {
-    return <SplashScreen minDuration={1800} onComplete={() => setIsSplashMinDone(true)} />;
-  }
+  const handleSplashRetry = useCallback(() => {
+    inFlightInitRef.current = null;
+    setAuthError(null);
+    setStartupStage('telegram');
+    setIsTelegramInitDone(false);
+    initTelegram();
+  }, [initTelegram]);
 
-  if (isVpnBlock) {
-    return (
+  const showSplash = !isTelegramInitDone || !isSplashMinDone;
+
+  let mainView: ReactNode;
+  if (!isTelegramInitDone) {
+    mainView = null;
+  } else if (isVpnBlock) {
+    mainView = (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#030712] text-center">
         <div className="w-16 h-16 bg-red-500/10 text-red-500 rounded-2xl flex items-center justify-center mb-6 border border-red-500/20">
           <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -476,10 +492,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         </p>
       </div>
     );
-  }
-
-  if (channelGate) {
-    return (
+  } else if (channelGate) {
+    mainView = (
       <ChannelJoinGate
         channelUrl={channelGate.url}
         channelUsername={channelGate.username}
@@ -488,10 +502,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         onVerify={() => initTelegram({ isChannelRetry: true })}
       />
     );
-  }
-
-  if (!user) {
-    return (
+  } else if (!user) {
+    mainView = (
       <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-[#030712] text-center">
         <div className="w-16 h-16 bg-[#2481cc]/15 text-[#2481cc] rounded-2xl flex items-center justify-center mb-6 border border-[#2481cc]/25 shadow-lg">
           <svg className="w-9 h-9" fill="currentColor" viewBox="0 0 24 24">
@@ -515,6 +527,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
               disabled={isRetryingAuth}
               onClick={() => {
                 setAuthError(null);
+                setStartupStage('telegram');
+                setIsSplashMinDone(false);
                 setIsTelegramInitDone(false);
                 initTelegram();
               }}
@@ -535,11 +549,24 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         </div>
       </div>
     );
+  } else {
+    mainView = children;
   }
 
   return (
     <TelegramContext.Provider value={{ user, location, runtimeConfig, authError, refreshUser }}>
-      {children}
+      {mainView}
+      <AnimatePresence>
+        {showSplash && (
+          <SplashScreen
+            stage={startupStage}
+            isReady={isTelegramInitDone}
+            minDuration={650}
+            onComplete={() => setIsSplashMinDone(true)}
+            onRetry={handleSplashRetry}
+          />
+        )}
+      </AnimatePresence>
     </TelegramContext.Provider>
   );
 }
