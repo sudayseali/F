@@ -703,15 +703,15 @@ async function runAllSecurityTests() {
     recordTest("REMED-03", "PostgREST .or() filter injection neutralization", "Input Validation", !hasFilterMetaChars, "METACHARS_STRIPPED", hasFilterMetaChars ? "UNSANITIZED" : "METACHARS_STRIPPED");
   }
 
-  // REMED-04: Verify wildcard CORS blocking on attacker & foreign AI Studio subdomains
+  // REMED-04: Verify wildcard CORS blocking on attacker & foreign preview subdomains
   {
     const phishingVercel = isOriginAllowed("https://attacker-payvora.vercel.app");
     const phishingRunApp = isOriginAllowed("https://attacker-service.us-central1.run.app");
-    const foreignAiStudio = isOriginAllowed("https://ais-dev-otherapplet-123.us-west2.run.app");
-    const legitimateAiStudio = isOriginAllowed("https://ais-dev-6ubfwgaqyjrl5xcwok4d43-36962674947.europe-west2.run.app");
+    const foreignPreviewHost = isOriginAllowed("https://ais-dev-otherapplet-123.us-west2.run.app");
+    const legitimatePreviewHost = isOriginAllowed("https://ais-dev-6ubfwgaqyjrl5xcwok4d43-36962674947.europe-west2.run.app");
     const legitimateProd = isOriginAllowed("https://payvora-tan.vercel.app");
-    const passed = !phishingVercel && !phishingRunApp && !foreignAiStudio && legitimateAiStudio && legitimateProd;
-    recordTest("REMED-04", "CORS wildcard & foreign AI Studio subdomain rejection", "Network Security", passed, "PHISHING_SUBDOMAINS_BLOCKED", passed ? "PHISHING_SUBDOMAINS_BLOCKED" : "WILDCARD_LEAK");
+    const passed = !phishingVercel && !phishingRunApp && !foreignPreviewHost && legitimatePreviewHost && legitimateProd;
+    recordTest("REMED-04", "CORS wildcard & foreign preview subdomain rejection", "Network Security", passed, "PHISHING_SUBDOMAINS_BLOCKED", passed ? "PHISHING_SUBDOMAINS_BLOCKED" : "WILDCARD_LEAK");
   }
 
   // REMED-05: Storage owner-scoped path validation
@@ -1763,9 +1763,9 @@ async function runAllSecurityTests() {
     const ipRightmostOk = getClientIp(spoofedXffReq) === "198.51.100.42";
     const ipEdgePriorityOk = getClientIp(cfEdgeReq) === "203.0.113.99";
 
-    const corsOwnAiStudio = realCorsAllowed("https://ais-dev-6ubfwgaqyjrl5xcwok4d43-36962674947.europe-west2.run.app");
-    const corsForeignAiStudio = realCorsAllowed("https://ais-dev-attacker999999999999-123.europe-west2.run.app");
-    const corsScopedOk = corsOwnAiStudio && !corsForeignAiStudio;
+    const corsOwnPreview = realCorsAllowed("https://ais-dev-6ubfwgaqyjrl5xcwok4d43-36962674947.europe-west2.run.app");
+    const corsForeignPreview = realCorsAllowed("https://ais-dev-attacker999999999999-123.europe-west2.run.app");
+    const corsScopedOk = corsOwnPreview && !corsForeignPreview;
 
     const auditSql = fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20260605000000_security_audit_fixes.sql"), "utf8");
     const sharedAuthSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/_shared/auth.ts"), "utf8");

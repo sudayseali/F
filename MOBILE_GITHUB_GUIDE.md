@@ -23,7 +23,7 @@ Edge functions-ku waa inay ogaadaan Bot Token-kaaga si ay u xaqiijiyaan users-ka
    - Name: `TELEGRAM_BOT_TOKEN` | Value: (Geli token-ka dhabta ah ee bot-kaaga)
 
 ## Tillaabada 3aad: U Dhoofi Project-gan GitHub (Export)
-Ku noqo meesha aad hadda ila hadlayso (Google AI Studio Preview):
+Ku noqo meesha aad hadda wax ka dhisayso (Preview Environment):
 1. Dhanka sare ee midigta (Settings menu), guji **Export to GitHub**.
 2. Sii magac aad u baxsatay (Tusaale: `telegram-mini-app-backend`).
 3. Sug ilaa uu wada geynayo GitHub.
