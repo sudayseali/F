@@ -1232,9 +1232,79 @@ Deno.serve(async (req: Request) => {
         throw new AppError("Setting key and value are required.", 400, "INVALID_SETTINGS");
       }
 
+      let nextValue: unknown = value;
+
+      if (cleanKey === "advertiser_config") {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          throw new AppError("advertiser_config value must be a JSON object.", 400, "INVALID_SETTINGS");
+        }
+        const v = value as Record<string, unknown>;
+        const feePct = Number(v.platform_fee_percent ?? 5.0);
+        const refPct = Number(v.advertiser_referral_commission_percent ?? 10.0);
+        const minReward = Number(v.min_task_reward_usd ?? 0.05);
+        const maxReward = Number(v.max_task_reward_usd ?? 50.0);
+        const minSlots = Math.floor(Number(v.min_task_slots ?? 10));
+        const maxSlots = Math.floor(Number(v.max_task_slots ?? 10000));
+        const minDeposit = Number(v.min_deposit_usd ?? 5.0);
+        const maxDeposit = Number(v.max_deposit_usd ?? 5000.0);
+        const slaHours = Math.floor(Number(v.sla_auto_approve_hours ?? 72));
+
+        if (!Number.isFinite(feePct) || feePct < 0 || feePct > 50) {
+          throw new AppError("platform_fee_percent must be between 0 and 50.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(refPct) || refPct < 0 || refPct > 50) {
+          throw new AppError("advertiser_referral_commission_percent must be between 0 and 50.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(minReward) || minReward < 0.05 || minReward > 500) {
+          throw new AppError("Minimum task reward cannot be below $0.05.", 400, "MIN_REWARD_VIOLATION");
+        }
+        if (!Number.isFinite(maxReward) || maxReward < minReward || maxReward > 500) {
+          throw new AppError("max_task_reward_usd must be >= min_task_reward_usd and <= $500.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(minSlots) || minSlots < 10 || minSlots > 100000) {
+          throw new AppError("Minimum campaign size cannot be below 10 tasks.", 400, "MIN_SLOTS_VIOLATION");
+        }
+        if (!Number.isFinite(maxSlots) || maxSlots < minSlots || maxSlots > 100000) {
+          throw new AppError("max_task_slots must be >= min_task_slots and <= 100,000.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(minDeposit) || minDeposit < 0.5 || maxDeposit < minDeposit) {
+          throw new AppError("Invalid deposit bounds in advertiser_config.", 400, "INVALID_SETTING_VALUE");
+        }
+
+        nextValue = {
+          ...v,
+          platform_fee_percent: Math.round(feePct * 100) / 100,
+          advertiser_referral_commission_percent: Math.round(refPct * 100) / 100,
+          min_task_reward_usd: Math.round(minReward * 10000) / 10000,
+          max_task_reward_usd: Math.round(maxReward * 10000) / 10000,
+          min_task_slots: minSlots,
+          max_task_slots: maxSlots,
+          min_deposit_usd: Math.round(minDeposit * 100) / 100,
+          max_deposit_usd: Math.round(maxDeposit * 100) / 100,
+          sla_auto_approve_hours: Number.isFinite(slaHours) ? Math.min(336, Math.max(24, slaHours)) : 72,
+          enable_nowpayments_deposit: v.enable_nowpayments_deposit !== false,
+          enable_faucetpay_deposit: v.enable_faucetpay_deposit !== false,
+          support_handle: sanitizeString(String(v.support_handle || "@PayvoraSupport"), 64) || "@PayvoraSupport",
+        };
+      } else if (cleanKey === "referral_config") {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          throw new AppError("referral_config value must be a JSON object.", 400, "INVALID_SETTINGS");
+        }
+        const rv = value as Record<string, unknown>;
+        const pct = Number(rv.commission_percent ?? 10);
+        if (!Number.isFinite(pct) || pct < 0 || pct > 50) {
+          throw new AppError("referral_config.commission_percent must be between 0 and 50.", 400, "INVALID_SETTING_VALUE");
+        }
+        nextValue = {
+          ...rv,
+          active: rv.active !== false,
+          commission_percent: Math.round(pct * 100) / 100,
+        };
+      }
+
       const payload: Record<string, unknown> = {
         key: cleanKey,
-        value,
+        value: nextValue,
         updated_at: new Date().toISOString(),
       };
       if (typeof description === "string" && description.trim()) {
@@ -1253,11 +1323,11 @@ Deno.serve(async (req: Request) => {
         action: "app_setting_updated",
         targetType: "setting",
         targetId: cleanKey,
-        details: { value },
+        details: { value: nextValue },
         ipAddress: clientIp,
       });
 
-      return successResponse({ message: `Setting '${cleanKey}' updated successfully.` }, 200, req);
+      return successResponse({ message: `Setting '${cleanKey}' updated successfully.`, value: nextValue }, 200, req);
     }
 
     if (action === "get_audit_logs") {
@@ -2309,6 +2379,7 @@ Deno.serve(async (req: Request) => {
         { data: invoices },
         { data: campaigns },
         { data: notifications },
+        { data: referralCommissions },
       ] = await Promise.all([
         supabaseAdmin.from("advertisers").select("*").eq("id", advertiserId).maybeSingle(),
         supabaseAdmin.from("advertiser_wallets").select("*").eq("advertiser_id", advertiserId).maybeSingle(),
@@ -2336,6 +2407,12 @@ Deno.serve(async (req: Request) => {
           .eq("advertiser_id", advertiserId)
           .order("created_at", { ascending: false })
           .limit(20),
+        supabaseAdmin
+          .from("advertiser_referral_commissions")
+          .select("*")
+          .eq("advertiser_id", advertiserId)
+          .order("created_at", { ascending: false })
+          .limit(20),
       ]);
 
       if (advErr) throw advErr;
@@ -2349,6 +2426,7 @@ Deno.serve(async (req: Request) => {
           invoices: invoices || [],
           campaigns: campaigns || [],
           notifications: notifications || [],
+          referralCommissions: referralCommissions || [],
         },
         200,
         req
@@ -2397,7 +2475,7 @@ Deno.serve(async (req: Request) => {
       const status = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
       let query = supabaseAdmin
         .from("advertiser_campaigns")
-        .select("*, advertiser:advertisers(id, telegram_id, username, first_name, status), task:tasks(id, current_completions, max_completions, status)")
+        .select("*, advertiser:advertisers(id, telegram_id, username, first_name, status, referred_by_user_id), task:tasks(id, current_completions, max_completions, status), referral_commission:advertiser_referral_commissions(id, referrer_user_id, commission_rate, commission_amount, payvora_net_revenue, reversed_amount, status, released_at, reversed_at)")
         .order("created_at", { ascending: false })
         .limit(100);
 
@@ -2604,11 +2682,107 @@ Deno.serve(async (req: Request) => {
             totalReservedUsd: Math.round(totalReserved * 10000) / 10000,
             totalDepositedUsd: Math.round(totalDeposited * 10000) / 10000,
             totalSpentUsd: Math.round(totalSpent * 10000) / 10000,
+            advertiserFeeRevenueUsd: Number(econData?.advertiserFeeRevenueUsd || 0),
+            advertiserFeeRefundedUsd: Number(econData?.advertiserFeeRefundedUsd || 0),
+            advertiserReferralPendingUsd: Number(econData?.advertiserReferralPendingUsd || 0),
+            advertiserReferralAvailableUsd: Number(econData?.advertiserReferralAvailableUsd || 0),
+            advertiserReferralReversedUsd: Number(econData?.advertiserReferralReversedUsd || 0),
+            advertiserReferralTotalUsd: Number(econData?.advertiserReferralTotalUsd || 0),
+            advertiserNetFeeRevenueUsd: Number(econData?.advertiserNetFeeRevenueUsd || 0),
           },
         },
         200,
         req
       );
+    }
+
+    if (action === "get_advertiser_referral_analytics") {
+      await verifyAdminRequest(req, "view_dashboard");
+      const statusFilter = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
+
+      let commQuery = supabaseAdmin
+        .from("advertiser_referral_commissions")
+        .select("*, campaign:advertiser_campaigns(id, title, status, billing_model, worker_pool_amount, platform_fee_amount, gross_budget, created_at), advertiser:advertisers(id, telegram_id, username, first_name), referrer:users(id, telegram_id, username, first_name)")
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (["pending", "available", "reversed"].includes(statusFilter)) {
+        commQuery = commQuery.eq("status", statusFilter);
+      }
+
+      const [{ data: commissions, error: commErr }, { data: econData }] = await Promise.all([
+        commQuery,
+        supabaseAdmin.rpc("get_admin_unit_economics"),
+      ]);
+      if (commErr) throw commErr;
+
+      return successResponse(
+        {
+          summary: {
+            totalCommissionsUsd: Number(econData?.advertiserReferralTotalUsd || 0),
+            pendingCommissionsUsd: Number(econData?.advertiserReferralPendingUsd || 0),
+            availableCommissionsUsd: Number(econData?.advertiserReferralAvailableUsd || 0),
+            reversedCommissionsUsd: Number(econData?.advertiserReferralReversedUsd || 0),
+            grossPlatformFeeUsd: Number(econData?.advertiserFeeRevenueUsd || 0),
+            payvoraNetFeeRevenueUsd: Number(econData?.advertiserNetFeeRevenueUsd || 0),
+          },
+          commissions: commissions || [],
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "refund_advertiser_campaign_fee") {
+      const admin = await verifyAdminRequest(req, "manage_balances");
+      const campaignId = body.campaignId;
+      const cleanReason = sanitizeString(body.reason || "", 250);
+      if (!campaignId || !isValidUuid(campaignId)) {
+        throw new AppError("Valid campaignId is required.", 400, "INVALID_CAMPAIGN_ID");
+      }
+
+      let refundFeeUsd: number | null = null;
+      if (body.refundFeeUsd !== undefined && body.refundFeeUsd !== null && body.refundFeeUsd !== "") {
+        refundFeeUsd = validatePositiveAmount(body.refundFeeUsd, 0.0001, 10000.0, 4);
+      }
+
+      const { data: rpcRes, error } = await supabaseAdmin.rpc("admin_refund_advertiser_campaign_fee_atomic", {
+        p_admin_id: admin.id,
+        p_campaign_id: campaignId,
+        p_refund_fee_usd: refundFeeUsd,
+        p_reason: cleanReason || `Admin platform fee refund by ${admin.email}`,
+      });
+
+      if (error) throw error;
+      if (!rpcRes?.success) {
+        throw new AppError(rpcRes?.error || "Platform fee refund failed.", 400, rpcRes?.code || "FEE_REFUND_FAILED");
+      }
+
+      const { data: campInfo } = await supabaseAdmin
+        .from("advertiser_campaigns")
+        .select("title, advertiser_id, advertiser:advertisers(telegram_id)")
+        .eq("id", campaignId)
+        .maybeSingle();
+
+      const advObj = campInfo ? (Array.isArray(campInfo.advertiser) ? campInfo.advertiser[0] : campInfo.advertiser) : null;
+      if (advObj?.telegram_id) {
+        await sendLoggedAdvertiserMessage(supabaseAdmin, {
+          telegramId: Number(advObj.telegram_id),
+          advertiserId: campInfo.advertiser_id,
+          eventKey: "admin_campaign_fee_refund",
+          referenceId: campaignId,
+          text: [
+            "↩️ <b>Platform Fee Refund Approved</b>",
+            "",
+            `📢 Campaign: <b>${escapeHtml(campInfo?.title || "Campaign")}</b>`,
+            `💰 Fee Refunded: <b>${escapeHtml(formatMoneyWithCoins(rpcRes.refunded_fee_usd))}</b>`,
+            `💳 Available Balance: <b>${escapeHtml(formatMoneyWithCoins(rpcRes.available_balance))}</b>`,
+            cleanReason ? `📝 Note: ${escapeHtml(cleanReason)}` : "",
+          ].filter(Boolean).join("\n"),
+        });
+      }
+
+      return successResponse(rpcRes, 200, req);
     }
 
     // ========================================================================
@@ -2975,6 +3149,11 @@ Deno.serve(async (req: Request) => {
       const raw = (row?.value && typeof row.value === "object" ? row.value : {}) as Record<string, unknown>;
       const config = {
         platform_fee_percent: Number(raw.platform_fee_percent ?? 5.0),
+        advertiser_referral_commission_percent: Number(raw.advertiser_referral_commission_percent ?? 10.0),
+        min_task_reward_usd: Math.max(0.05, Number(raw.min_task_reward_usd ?? 0.05)),
+        max_task_reward_usd: Math.max(0.05, Number(raw.max_task_reward_usd ?? 50.0)),
+        min_task_slots: Math.max(10, Math.floor(Number(raw.min_task_slots ?? 10))),
+        max_task_slots: Math.max(10, Math.floor(Number(raw.max_task_slots ?? 10000))),
         min_deposit_usd: Number(raw.min_deposit_usd ?? 5.0),
         max_deposit_usd: Number(raw.max_deposit_usd ?? 5000.0),
         sla_auto_approve_hours: Number(raw.sla_auto_approve_hours ?? 72),
@@ -3060,9 +3239,10 @@ Deno.serve(async (req: Request) => {
 
       const updatedValue: Record<string, unknown> = {
         platform_fee_percent: 5.0,
-        min_task_reward_usd: 0.005,
+        advertiser_referral_commission_percent: 10.0,
+        min_task_reward_usd: 0.05,
         max_task_reward_usd: 50.0,
-        min_task_slots: 5,
+        min_task_slots: 10,
         max_task_slots: 10000,
         underpayment_tolerance_percent: 1.0,
         auto_credit_overpayments: true,
@@ -3070,6 +3250,8 @@ Deno.serve(async (req: Request) => {
         sla_auto_approve_hours: 72,
         support_handle: "@PayvoraSupport",
         ...current,
+        min_task_reward_usd: Math.max(0.05, Number(current.min_task_reward_usd ?? 0.05)),
+        min_task_slots: Math.max(10, Math.floor(Number(current.min_task_slots ?? 10))),
         min_deposit_usd: Math.round(nextMinDeposit * 100) / 100,
         max_deposit_usd: Math.round(nextMaxDeposit * 100) / 100,
         enable_nowpayments_deposit:

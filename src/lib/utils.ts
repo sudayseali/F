@@ -32,7 +32,7 @@ export function formatCoins(usdAmount: unknown, withUnit = true): string {
 export function formatUsd(amount: unknown, maxDecimals = 4): string {
   const num = typeof amount === "number" ? amount : Number(amount ?? 0);
   if (!Number.isFinite(num)) return "0.00";
-  const safeDecimals = Math.min(6, Math.max(2, Math.floor(maxDecimals)));
+  const safeDecimals = Math.min(8, Math.max(2, Math.floor(maxDecimals)));
   const factor = 10 ** safeDecimals;
   const rounded = Math.round((num + Number.EPSILON * Math.sign(num)) * factor) / factor;
   const fixed = Math.abs(rounded) < 1e-9 ? (0).toFixed(safeDecimals) : rounded.toFixed(safeDecimals);

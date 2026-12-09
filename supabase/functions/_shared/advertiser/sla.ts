@@ -10,6 +10,7 @@ export interface SlaProcessedItem {
   task_id: string;
   task_title: string;
   campaign_id: string;
+  billing_model?: string;
   worker_id: string;
   advertiser_id: string;
   advertiser_telegram_id: number | null;
@@ -56,6 +57,7 @@ export async function executeAdvertiserSlaAutoApprove(
       decision: "approved",
       rewardUsd,
       reason: `Auto-approved after ${slaHours}h advertiser review SLA`,
+      skipWorkerReferralBonus: item.billing_model === "upfront_fee",
     });
 
     if (item.advertiser_telegram_id) {

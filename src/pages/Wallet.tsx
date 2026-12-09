@@ -525,9 +525,12 @@ export function Wallet() {
               {visibleTransactions.map((tx) => {
                 const rawAmount = Number(tx.amount || 0);
                 const isWithdrawalTx = tx.type === "withdrawal_request" || tx.type === "withdrawal";
+                const isAdvRefTx =
+                  tx.type === "advertiser_referral_commission" ||
+                  tx.type === "advertiser_referral_reversal";
                 const linkedWithdrawal = tx.reference_id ? withdrawalsById[String(tx.reference_id)] : undefined;
                 const isDebit = rawAmount < 0 || isWithdrawalTx;
-                const absAmount = formatUsd(Math.abs(rawAmount));
+                const absAmount = formatUsd(Math.abs(rawAmount), isAdvRefTx ? 6 : 4);
                 const effectiveStatus = linkedWithdrawal?.status || tx.status || "completed";
                 const statusLower = String(effectiveStatus).toLowerCase();
                 const statusStyle =
@@ -536,6 +539,12 @@ export function Wallet() {
                     : statusLower === "rejected" || statusLower === "reversed" || statusLower === "failed"
                     ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
                     : "badge-green-pill";
+                const typeLabel =
+                  tx.type === "advertiser_referral_commission"
+                    ? "Advertiser Referral Commission"
+                    : tx.type === "advertiser_referral_reversal"
+                    ? "Advertiser Referral Reversal"
+                    : String(tx.type || "transaction").replace(/_/g, " ");
 
                 return (
                   <div
@@ -559,11 +568,12 @@ export function Wallet() {
                         </div>
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white capitalize truncate">
-                            {String(tx.type || "transaction").replace(/_/g, " ")}
+                            {typeLabel}
                           </div>
                           <div className="text-[10px] text-slate-400">
                             {new Date(tx.created_at).toLocaleDateString()}
                             {linkedWithdrawal?.method ? ` · ${linkedWithdrawal.method.toUpperCase()}` : ""}
+                            {isAdvRefTx ? ` · $${absAmount}` : ""}
                           </div>
                         </div>
                       </div>

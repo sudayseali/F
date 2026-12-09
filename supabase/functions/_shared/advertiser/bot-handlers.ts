@@ -759,12 +759,17 @@ async function renderTaskConfirmationSummary(
   const feeAmount = Math.round(workerPool * feeRate * 10000) / 10000;
   const grossBudget = Math.round((workerPool + feeAmount) * 10000) / 10000;
   const hasFunds = wallet.available_balance >= grossBudget;
+  const confirmIdempotencyKey =
+    typeof draft.confirmIdempotencyKey === "string" && draft.confirmIdempotencyKey.length > 0
+      ? draft.confirmIdempotencyKey
+      : `camp_${advertiser.id.slice(0, 8)}_${crypto.randomUUID()}`;
 
   await saveBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id, "task_confirm", {
     ...draft,
     workerPool,
     feeAmount,
     grossBudget,
+    confirmIdempotencyKey,
   });
 
   const text = [
@@ -777,13 +782,13 @@ async function renderTaskConfirmationSummary(
     "",
     `🪙 <b>Reward / Worker:</b> ${escapeHtml(formatMoneyWithCoins(rewardUsd))}`,
     `👥 <b>Total Slots:</b> ${slots}`,
-    `💵 <b>Worker Pool:</b> $${formatUsdAmount(workerPool, 4)}`,
-    `🏛 <b>Platform Fee (${config.platform_fee_percent}%):</b> $${formatUsdAmount(feeAmount, 4)}`,
-    `💰 <b>Total Reserved Budget:</b> <b>${escapeHtml(formatMoneyWithCoins(grossBudget))}</b>`,
+    `🔒 <b>Worker Reward Pool (Escrow):</b> $${formatUsdAmount(workerPool, 4)}`,
+    `🏛 <b>Platform Fee (${config.platform_fee_percent}% Upfront):</b> $${formatUsdAmount(feeAmount, 4)}`,
+    `💰 <b>Total Charged Now:</b> <b>${escapeHtml(formatMoneyWithCoins(grossBudget))}</b>`,
     "",
     `💼 <b>Your Available Balance:</b> ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
     hasFunds
-      ? "✅ Ready to reserve budget and publish immediately to Payvora workers."
+      ? "✅ Worker rewards are protected in escrow; platform fee is billed once upon launch."
       : "❌ <b>Insufficient available balance.</b> Please deposit funds first.",
   ].join("\n");
 
@@ -912,8 +917,9 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
     `✅ <b>Completed:</b> ${Number(tObj?.current_completions || 0)} / ${Number(camp.total_slots)}`,
     `⏳ <b>Pending Review:</b> ${Number(pendingCnt || 0)}`,
     `🪙 <b>Reward / Worker:</b> ${escapeHtml(formatMoneyWithCoins(camp.reward_per_worker))}`,
-    `💰 <b>Gross Budget:</b> $${formatUsdAmount(camp.gross_budget, 4)}`,
-    `🔒 <b>Reserved Remaining:</b> $${formatUsdAmount(camp.reserved_remaining, 4)}`,
+    `💵 <b>Worker Pool:</b> $${formatUsdAmount(camp.worker_pool_amount, 4)} | 🏛 <b>Fee:</b> $${formatUsdAmount(camp.platform_fee_amount, 4)}`,
+    `💰 <b>Total Billed:</b> $${formatUsdAmount(camp.gross_budget, 4)}`,
+    `🔒 <b>Escrow Remaining:</b> $${formatUsdAmount(camp.reserved_remaining, 4)}`,
     `💸 <b>Spent:</b> $${formatUsdAmount(camp.spent_amount, 4)} | ↩️ <b>Refunded:</b> $${formatUsdAmount(camp.refunded_amount, 4)}`,
   ].join("\n");
 
@@ -1103,6 +1109,7 @@ async function executeAdvertiserSubmissionReview(
     decision,
     rewardUsd: Number(res.reward_credited || 0),
     reason,
+    skipWorkerReferralBonus: res.billing_model === "upfront_fee",
   });
 
   const msgText =
@@ -1178,11 +1185,12 @@ async function renderHelpScreen(ctx: AdvertiserBotContext, editMessageId?: numbe
     "🆘 <b>Payvora Advertiser Help &amp; Policy</b>",
     "",
     "• <b>100% Telegram Bot Flow:</b> Manage deposits, campaigns, tasks, and proof reviews directly here.",
-    "• <b>Currency &amp; Coins:</b> <b>1,000 Coins = $1.00 USD</b>. All deposits &amp; worker payouts use 4-decimal precision.",
-    `• <b>Platform Fee:</b> ${config.platform_fee_percent}% reserved alongside worker rewards and only charged on approved completions.`,
+    "• <b>Currency &amp; Coins:</b> <b>1,000 Coins = $1.00 USD</b>. All deposits &amp; worker payouts use exact decimal precision.",
+    `• <b>Campaign Minimums:</b> Minimum <b>${config.min_task_slots} slots</b> and minimum <b>$${config.min_task_reward_usd.toFixed(2)}</b> (${formatCoinsAmount(config.min_task_reward_usd)}) reward per worker.`,
+    `• <b>Platform Fee:</b> ${config.platform_fee_percent}% billed once at campaign launch; worker reward pools remain protected separately in escrow.`,
     "• <b>Automatic Deposits:</b> Credits apply strictly after verified blockchain/merchant confirmation. Pending or underpaid transfers are never auto-credited.",
     "• <b>Task Isolation:</b> Only you approve or reject submissions for your own advertiser tasks.",
-    "• <b>Cancellations:</b> Unspent budget from unused slots refunds automatically back to your Available Balance.",
+    "• <b>Cancellations:</b> Unused worker reward escrow from open slots refunds automatically to your Available Balance; upfront launch fees are non-refundable unless reversed by admin.",
     "",
     `📩 Support: <b>${escapeHtml(config.support_handle)}</b>`,
     "💡 Tip: Type <code>/cancel</code> anytime to exit a wizard.",
@@ -1350,12 +1358,12 @@ export async function handleAdvertiserMessage(
       ].join("\n"),
       inlineKeyboard: [
         [
-          { text: "10 Coins ($0.01)", callback_data: "tsk:rwd:0.01" },
-          { text: "25 Coins ($0.025)", callback_data: "tsk:rwd:0.025" },
+          { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
+          { text: "75 Coins ($0.075)", callback_data: "tsk:rwd:0.075" },
         ],
         [
-          { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
           { text: "100 Coins ($0.10)", callback_data: "tsk:rwd:0.1" },
+          { text: "250 Coins ($0.25)", callback_data: "tsk:rwd:0.25" },
         ],
         [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
       ],
@@ -1550,12 +1558,12 @@ export async function handleAdvertiserCallback(
       ].join("\n"),
       inlineKeyboard: [
         [
-          { text: "10 Coins ($0.01)", callback_data: "tsk:rwd:0.01" },
-          { text: "25 Coins ($0.025)", callback_data: "tsk:rwd:0.025" },
+          { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
+          { text: "75 Coins ($0.075)", callback_data: "tsk:rwd:0.075" },
         ],
         [
-          { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
           { text: "100 Coins ($0.10)", callback_data: "tsk:rwd:0.1" },
+          { text: "250 Coins ($0.25)", callback_data: "tsk:rwd:0.25" },
         ],
         [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
       ],
@@ -1635,6 +1643,11 @@ export async function handleAdvertiserCallback(
       return;
     }
 
+    const idempotencyKey =
+      typeof d.confirmIdempotencyKey === "string" && d.confirmIdempotencyKey.length > 0
+        ? d.confirmIdempotencyKey
+        : `camp_${advertiser.id.slice(0, 8)}_${callbackQuery.id || Date.now()}`;
+
     const { data: rpcRes, error } = await supabaseAdmin.rpc("create_advertiser_campaign_and_task_atomic", {
       p_advertiser_id: advertiser.id,
       p_title: d.title,
@@ -1646,6 +1659,7 @@ export async function handleAdvertiserCallback(
       p_proof_instructions: d.proofInstructions || "Upload a clear screenshot proving completion.",
       p_allowed_countries: ["International"],
       p_job_length: 5,
+      p_idempotency_key: idempotencyKey,
     });
 
     if (error || !rpcRes?.success) {
@@ -1663,6 +1677,9 @@ export async function handleAdvertiserCallback(
 
     await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
 
+    const workerEscrowAmt = Number(rpcRes.worker_pool_amount ?? d.workerPool ?? Number(d.rewardUsd) * Number(d.slots));
+    const feeChargedAmt = Number(rpcRes.platform_fee_amount ?? d.feeAmount ?? 0);
+
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       advertiserId: advertiser.id,
@@ -1674,7 +1691,9 @@ export async function handleAdvertiserCallback(
         `📝 <b>Task:</b> ${escapeHtml(d.title)}`,
         `🪙 <b>Reward / Worker:</b> ${escapeHtml(formatMoneyWithCoins(d.rewardUsd))}`,
         `👥 <b>Slots:</b> ${d.slots}`,
-        `🔒 <b>Reserved Budget:</b> ${escapeHtml(formatMoneyWithCoins(rpcRes.gross_budget))}`,
+        `🔒 <b>Worker Escrow Reserved:</b> ${escapeHtml(formatMoneyWithCoins(workerEscrowAmt))}`,
+        `🏛 <b>Platform Fee Charged:</b> ${escapeHtml(formatMoneyWithCoins(feeChargedAmt))}`,
+        `💰 <b>Total Charged:</b> ${escapeHtml(formatMoneyWithCoins(rpcRes.gross_budget))}`,
         `💼 <b>Remaining Available:</b> ${escapeHtml(formatMoneyWithCoins(rpcRes.available_balance))}`,
         "",
         "You will receive instant alerts right here whenever a worker submits proof for review.",
@@ -1712,9 +1731,9 @@ export async function handleAdvertiserCallback(
     if (isValidUuid(cid)) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "🛑 <b>Confirm Campaign Cancellation?</b>\n\nUnused funds from open slots will be refunded immediately to your Available Balance. Any pending worker submissions remain held until you review them.",
+        text: "🛑 <b>Confirm Campaign Cancellation?</b>\n\nUnused worker reward funds from open slots will refund immediately to your Available Balance. Pending worker submissions remain held until reviewed, and the upfront campaign platform fee is non-refundable.",
         inlineKeyboard: [
-          [{ text: "✅ Yes, Cancel & Refund", callback_data: `cmp:cancel_ok:${cid}` }],
+          [{ text: "✅ Yes, Cancel & Refund Escrow", callback_data: `cmp:cancel_ok:${cid}` }],
           [{ text: "⬅️ Keep Campaign", callback_data: `cmp:view:${cid}` }],
         ],
         editMessageId: messageId,

@@ -89,6 +89,30 @@ export interface ReferralItem {
   };
 }
 
+export interface AdvertiserReferralCommissionItem {
+  id: string;
+  campaign_id: string;
+  campaign_ref: string;
+  source_type: "advertiser_campaign";
+  platform_fee_amount: number;
+  commission_rate: number;
+  commission_amount: number;
+  reversed_amount: number;
+  status: "pending" | "available" | "reversed";
+  created_at: string;
+  released_at?: string | null;
+}
+
+export interface AdvertiserReferralSummary {
+  commission_percent: number;
+  referred_advertisers_count: number;
+  pending_usd: number;
+  available_usd: number;
+  reversed_usd: number;
+  fractional_remainder_usd: number;
+  items: AdvertiserReferralCommissionItem[];
+}
+
 export interface ModalState {
   isOpen: boolean;
   title: string;

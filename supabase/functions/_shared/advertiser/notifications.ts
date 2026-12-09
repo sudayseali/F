@@ -126,6 +126,7 @@ export async function notifyWorkerOfAdvertiserDecision(
     decision: "approved" | "rejected";
     rewardUsd: number;
     reason?: string | null;
+    skipWorkerReferralBonus?: boolean;
   }
 ): Promise<void> {
   try {
@@ -145,12 +146,14 @@ export async function notifyWorkerOfAdvertiserDecision(
           reviewed_by: "advertiser",
         },
       });
-      await notifyReferrerOfCommission(
-        supabaseAdmin,
-        params.workerUserId,
-        params.rewardUsd,
-        `task "${params.taskTitle}"`
-      );
+      if (!params.skipWorkerReferralBonus) {
+        await notifyReferrerOfCommission(
+          supabaseAdmin,
+          params.workerUserId,
+          params.rewardUsd,
+          `task "${params.taskTitle}"`
+        );
+      }
     } else {
       await sendUserAlert(supabaseAdmin, {
         userId: params.workerUserId,

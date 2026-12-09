@@ -22,6 +22,8 @@ export interface AdvertiserRecord {
   language_code: string | null;
   status: "active" | "suspended" | "pending_review";
   fraud_flags: number;
+  referred_by_user_id?: string | null;
+  referral_attributed_at?: string | null;
   created_at: string;
   last_active_at: string;
 }
@@ -62,6 +64,7 @@ export interface BotSession {
 
 export interface AdvertiserRuntimeConfig {
   platform_fee_percent: number;
+  advertiser_referral_commission_percent: number;
   min_deposit_usd: number;
   max_deposit_usd: number;
   min_task_reward_usd: number;
@@ -79,11 +82,12 @@ export interface AdvertiserRuntimeConfig {
 
 export const DEFAULT_ADVERTISER_CONFIG: AdvertiserRuntimeConfig = {
   platform_fee_percent: 5.0,
+  advertiser_referral_commission_percent: 10.0,
   min_deposit_usd: 5.0,
   max_deposit_usd: 5000.0,
-  min_task_reward_usd: 0.005,
+  min_task_reward_usd: 0.05,
   max_task_reward_usd: 50.0,
-  min_task_slots: 5,
+  min_task_slots: 10,
   max_task_slots: 10000,
   underpayment_tolerance_percent: 1.0,
   auto_credit_overpayments: true,
@@ -177,14 +181,24 @@ export async function claimTelegramUpdateIdempotency(
 
 export async function syncAdvertiserAccount(
   supabaseAdmin: any,
-  sender: TelegramUpdateSender
+  sender: TelegramUpdateSender,
+  referrerTelegramId?: number | null
 ): Promise<{ advertiser: AdvertiserRecord; wallet: AdvertiserWalletRecord; isNew: boolean }> {
+  const safeReferrerTgId =
+    typeof referrerTelegramId === "number" &&
+    Number.isFinite(referrerTelegramId) &&
+    referrerTelegramId > 0 &&
+    referrerTelegramId !== sender.id
+      ? Math.floor(referrerTelegramId)
+      : null;
+
   const { data, error } = await supabaseAdmin.rpc("register_or_sync_advertiser", {
     p_telegram_id: sender.id,
     p_username: sender.username || null,
     p_first_name: sender.first_name || null,
     p_last_name: sender.last_name || null,
     p_language_code: sender.language_code || null,
+    p_referrer_telegram_id: safeReferrerTgId,
   });
 
   if (error || !data?.success) {
@@ -217,14 +231,26 @@ export async function loadAdvertiserRuntimeConfig(supabaseAdmin: any): Promise<A
 
     if (data?.value && typeof data.value === "object") {
       const v = data.value as Record<string, unknown>;
+      const minTaskReward = Math.max(
+        0.05,
+        Number(v.min_task_reward_usd ?? DEFAULT_ADVERTISER_CONFIG.min_task_reward_usd)
+      );
+      const minTaskSlots = Math.max(
+        10,
+        Math.floor(Number(v.min_task_slots ?? DEFAULT_ADVERTISER_CONFIG.min_task_slots))
+      );
       return {
         platform_fee_percent: Math.min(50, Math.max(0, Number(v.platform_fee_percent ?? DEFAULT_ADVERTISER_CONFIG.platform_fee_percent))),
+        advertiser_referral_commission_percent: Math.min(
+          50,
+          Math.max(0, Number(v.advertiser_referral_commission_percent ?? DEFAULT_ADVERTISER_CONFIG.advertiser_referral_commission_percent))
+        ),
         min_deposit_usd: Math.max(0.5, Number(v.min_deposit_usd ?? DEFAULT_ADVERTISER_CONFIG.min_deposit_usd)),
         max_deposit_usd: Math.max(10, Number(v.max_deposit_usd ?? DEFAULT_ADVERTISER_CONFIG.max_deposit_usd)),
-        min_task_reward_usd: Math.max(0.001, Number(v.min_task_reward_usd ?? DEFAULT_ADVERTISER_CONFIG.min_task_reward_usd)),
-        max_task_reward_usd: Math.max(0.1, Number(v.max_task_reward_usd ?? DEFAULT_ADVERTISER_CONFIG.max_task_reward_usd)),
-        min_task_slots: Math.max(1, Math.floor(Number(v.min_task_slots ?? DEFAULT_ADVERTISER_CONFIG.min_task_slots))),
-        max_task_slots: Math.max(5, Math.floor(Number(v.max_task_slots ?? DEFAULT_ADVERTISER_CONFIG.max_task_slots))),
+        min_task_reward_usd: minTaskReward,
+        max_task_reward_usd: Math.max(minTaskReward, Number(v.max_task_reward_usd ?? DEFAULT_ADVERTISER_CONFIG.max_task_reward_usd)),
+        min_task_slots: minTaskSlots,
+        max_task_slots: Math.max(minTaskSlots, Math.floor(Number(v.max_task_slots ?? DEFAULT_ADVERTISER_CONFIG.max_task_slots))),
         underpayment_tolerance_percent: Math.min(5, Math.max(0, Number(v.underpayment_tolerance_percent ?? DEFAULT_ADVERTISER_CONFIG.underpayment_tolerance_percent))),
         auto_credit_overpayments: v.auto_credit_overpayments !== false,
         invoice_expiry_minutes: Math.min(180, Math.max(15, Math.floor(Number(v.invoice_expiry_minutes ?? DEFAULT_ADVERTISER_CONFIG.invoice_expiry_minutes)))),

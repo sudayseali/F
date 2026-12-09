@@ -54,6 +54,8 @@ function recordTest(id: string, name: string, passed: boolean, expected: string,
 }
 
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
+const round8 = (n: number) => Math.round(n * 1e8) / 1e8;
+const trunc4 = (n: number) => Math.floor(n * 10000 + 1e-12) / 10000;
 
 // Track outbound Telegram API & provider HTTP calls made by shared modules
 const sentTelegramCalls: Array<{ bot: string; method: string; body: any }> = [];
@@ -158,9 +160,11 @@ class MockPayvoraSupabase {
   payment_reconciliation_logs: any[] = [];
   advertiser_campaigns: any[] = [];
   advertiser_notifications: any[] = [];
+  advertiser_referral_commissions: any[] = [];
   task_reviews: any[] = [];
   audit_logs: any[] = [];
   users: any[] = [];
+  transactions: any[] = [];
   tasks: any[] = [];
   submissions: any[] = [];
   admin_users: any[] = [];
@@ -173,15 +177,17 @@ class MockPayvoraSupabase {
       key: "advertiser_config",
       value: {
         platform_fee_percent: 5.0,
+        advertiser_referral_commission_percent: 10.0,
         min_deposit_usd: 5.0,
         max_deposit_usd: 5000.0,
-        min_task_reward_usd: 0.005,
+        min_task_reward_usd: 0.05,
         max_task_reward_usd: 50.0,
-        min_task_slots: 5,
+        min_task_slots: 10,
         max_task_slots: 10000,
         underpayment_tolerance_percent: 1.0,
         auto_credit_overpayments: true,
         invoice_expiry_minutes: 60,
+        sla_auto_approve_hours: 72,
         support_handle: "@PayvoraSupport",
       },
     },
@@ -343,6 +349,46 @@ class MockPayvoraSupabase {
     }
   }
 
+  private releaseAdvertiserReferralCommission(campaignId: string) {
+    const comm = this.advertiser_referral_commissions.find((c) => c.campaign_id === campaignId);
+    if (!comm || comm.status !== "pending") return { success: true, already_settled: true };
+
+    const referrer = this.users.find((u) => u.id === comm.referrer_user_id);
+    if (!referrer || referrer.status === "suspended") return { success: false, code: "REFERRER_INELIGIBLE" };
+
+    const exactPool = round8(Number(referrer.fractional_referral_remainder || 0) + Number(comm.commission_amount || 0));
+    const creditNow = trunc4(exactPool);
+    const newRemainder = Math.max(0, round8(exactPool - creditNow));
+
+    referrer.fractional_referral_remainder = newRemainder;
+    if (creditNow > 0) {
+      const balBefore = Number(referrer.wallet_balance || 0);
+      referrer.wallet_balance = round4(balBefore + creditNow);
+      referrer.total_earned = round4((referrer.total_earned || 0) + creditNow);
+      this.transactions.push({
+        id: crypto.randomUUID(),
+        user_id: referrer.id,
+        amount: creditNow,
+        type: "advertiser_referral_commission",
+        status: "completed",
+        balance_before: balBefore,
+        balance_after: referrer.wallet_balance,
+        idempotency_key: `adv_ref_pay_${comm.id}`,
+        reference_id: comm.campaign_id,
+        created_at: new Date().toISOString(),
+      });
+    }
+
+    comm.status = "available";
+    comm.released_at = new Date().toISOString();
+    return {
+      success: true,
+      credited_usd: creditNow,
+      fractional_remainder_usd: newRemainder,
+      exact_commission_usd: comm.commission_amount,
+    };
+  }
+
   async rpc(fnName: string, args: Record<string, any>): Promise<{ data: any; error: any }> {
     if (fnName === "register_or_sync_advertiser") {
       const tgId = Number(args.p_telegram_id);
@@ -352,6 +398,25 @@ class MockPayvoraSupabase {
       return await this.withLock(`adv_${tgId}`, async () => {
         let adv = this.advertisers.find((a) => a.telegram_id === tgId);
         let isNew = false;
+
+        let resolvedReferrerId: string | null = null;
+        const rawRefTg = args.p_referrer_telegram_id ? Number(args.p_referrer_telegram_id) : 0;
+        if (rawRefTg > 0 && rawRefTg !== tgId) {
+          const refU = this.users.find((u) => u.telegram_id === rawRefTg && u.status !== "suspended");
+          if (refU) resolvedReferrerId = refU.id;
+        }
+        if (!resolvedReferrerId) {
+          const existingWorker = this.users.find((u) => u.telegram_id === tgId);
+          if (existingWorker) {
+            const refRow = this.referrals.find((r) => r.referred_user_id === existingWorker.id);
+            const fallbackRefId = refRow?.referrer_id || existingWorker.referred_by;
+            if (fallbackRefId) {
+              const refU = this.users.find((u) => u.id === fallbackRefId && u.status !== "suspended" && u.telegram_id !== tgId);
+              if (refU) resolvedReferrerId = refU.id;
+            }
+          }
+        }
+
         if (!adv) {
           isNew = true;
           adv = {
@@ -361,6 +426,8 @@ class MockPayvoraSupabase {
             first_name: args.p_first_name || null,
             last_name: args.p_last_name || null,
             language_code: args.p_language_code || null,
+            referred_by_user_id: resolvedReferrerId,
+            referral_attributed_at: resolvedReferrerId ? new Date().toISOString() : null,
             status: "active",
             fraud_flags: 0,
             created_at: new Date().toISOString(),
@@ -379,6 +446,10 @@ class MockPayvoraSupabase {
         } else {
           if (args.p_username) adv.username = args.p_username;
           if (args.p_first_name) adv.first_name = args.p_first_name;
+          if (!adv.referred_by_user_id && resolvedReferrerId) {
+            adv.referred_by_user_id = resolvedReferrerId;
+            adv.referral_attributed_at = new Date().toISOString();
+          }
           adv.last_active_at = new Date().toISOString();
         }
         const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === adv.id);
@@ -434,29 +505,132 @@ class MockPayvoraSupabase {
       });
     }
 
+    if (fnName === "atomic_wallet_credit") {
+      const user = this.users.find((u) => u.id === args.p_user_id);
+      if (!user || user.status === "suspended") {
+        return { data: { success: false, code: "ACCOUNT_SUSPENDED" }, error: null };
+      }
+      if (this.transactions.some((t) => t.idempotency_key === args.p_idempotency_key)) {
+        return { data: { success: true, already_processed: true, wallet_balance: user.wallet_balance }, error: null };
+      }
+      const amt = round4(Number(args.p_amount));
+      const before = Number(user.wallet_balance || 0);
+      user.wallet_balance = round4(before + amt);
+      user.total_earned = round4((user.total_earned || 0) + amt);
+      this.transactions.push({
+        id: crypto.randomUUID(),
+        user_id: user.id,
+        amount: amt,
+        type: args.p_type,
+        status: "completed",
+        balance_before: before,
+        balance_after: user.wallet_balance,
+        idempotency_key: args.p_idempotency_key,
+        reference_id: args.p_reference_id,
+        created_at: new Date().toISOString(),
+      });
+      if (!args.p_skip_referral && user.referred_by && ["offer_reward", "survey_reward", "task_reward"].includes(args.p_type)) {
+        const refUser = this.users.find((u) => u.id === user.referred_by && u.status !== "suspended");
+        if (refUser) {
+          const refAmt = round4(amt * 0.1);
+          const refBefore = Number(refUser.wallet_balance || 0);
+          refUser.wallet_balance = round4(refBefore + refAmt);
+          this.transactions.push({
+            id: crypto.randomUUID(),
+            user_id: refUser.id,
+            amount: refAmt,
+            type: "referral_bonus",
+            status: "completed",
+            balance_before: refBefore,
+            balance_after: refUser.wallet_balance,
+            idempotency_key: `ref_${args.p_idempotency_key}`,
+            reference_id: args.p_reference_id,
+            created_at: new Date().toISOString(),
+          });
+        }
+      }
+      return { data: { success: true, already_processed: false, wallet_balance: user.wallet_balance }, error: null };
+    }
+
     if (fnName === "create_advertiser_campaign_and_task_atomic") {
       return await this.withLock(`wallet_${args.p_advertiser_id}`, async () => {
-        // Yield once so concurrent callers genuinely contend on lock
         await new Promise((r) => setTimeout(r, 15));
         const adv = this.advertisers.find((a) => a.id === args.p_advertiser_id);
         if (!adv || adv.status !== "active") {
           return { data: { success: false, code: "ADVERTISER_SUSPENDED" }, error: null };
         }
-        const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === args.p_advertiser_id);
-        const reward = round4(Number(args.p_reward_per_worker));
-        const slots = Number(args.p_total_slots);
-        const workerPool = round4(reward * slots);
-        const feeAmount = round4(workerPool * 0.05);
-        const grossBudget = round4(workerPool + feeAmount);
+        const cfg = this.app_settings.find((s) => s.key === "advertiser_config")?.value || {};
+        const minReward = Math.max(0.05, Number(cfg.min_task_reward_usd ?? 0.05));
+        const maxReward = Number(cfg.max_task_reward_usd ?? 50);
+        const minSlots = Math.max(10, Math.floor(Number(cfg.min_task_slots ?? 10)));
+        const maxSlots = Number(cfg.max_task_slots ?? 10000);
+        const feePct = Math.min(25, Math.max(0, Number(cfg.platform_fee_percent ?? 5.0)));
+        const refCommPct = Math.min(50, Math.max(0, Number(cfg.advertiser_referral_commission_percent ?? 10.0)));
 
-        if (!wallet || wallet.available_balance < grossBudget) {
+        const reward = round4(Number(args.p_reward_per_worker));
+        const slots = Math.floor(Number(args.p_total_slots));
+
+        if (!Number.isFinite(reward) || reward < minReward || reward > maxReward) {
+          return { data: { success: false, code: "INVALID_REWARD", error: "Invalid reward" }, error: null };
+        }
+        if (!Number.isInteger(slots) || slots < minSlots || slots > maxSlots) {
+          return { data: { success: false, code: "INVALID_SLOTS", error: "Invalid slots" }, error: null };
+        }
+
+        const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === args.p_advertiser_id);
+        const cleanIdem = args.p_idempotency_key ? String(args.p_idempotency_key).trim() : null;
+        if (cleanIdem) {
+          const existing = this.advertiser_campaigns.find(
+            (c) => c.advertiser_id === args.p_advertiser_id && c.idempotency_key === cleanIdem
+          );
+          if (existing) {
+            return {
+              data: {
+                success: true,
+                already_processed: true,
+                campaign_id: existing.id,
+                task_id: existing.task_id,
+                billing_model: existing.billing_model,
+                worker_pool_amount: existing.worker_pool_amount,
+                platform_fee_amount: existing.platform_fee_amount,
+                gross_budget: existing.gross_budget,
+                referral_commission_amount: existing.referral_commission_amount,
+                payvora_net_revenue: existing.payvora_net_revenue,
+                available_balance: wallet.available_balance,
+                reserved_balance: wallet.reserved_balance,
+              },
+              error: null,
+            };
+          }
+        }
+
+        const workerPool = round4(reward * slots);
+        const feeRate = feePct / 100;
+        const feeAmount = round4(workerPool * feeRate);
+        const advertiserTotal = round4(workerPool + feeAmount);
+
+        if (!wallet || wallet.available_balance < advertiserTotal) {
           return { data: { success: false, code: "INSUFFICIENT_FUNDS", error: "Insufficient funds" }, error: null };
         }
 
+        const refRate = refCommPct / 100;
+        let refCommAmount = 0;
+        let referrerUser: any = null;
+        if (adv.referred_by_user_id && feeAmount > 0 && refRate > 0) {
+          referrerUser = this.users.find(
+            (u) => u.id === adv.referred_by_user_id && u.status !== "suspended" && u.telegram_id !== adv.telegram_id
+          );
+          if (referrerUser) {
+            refCommAmount = round8(feeAmount * refRate);
+          }
+        }
+        const payvoraNet = Math.max(0, round8(feeAmount - refCommAmount));
+
         const availBefore = wallet.available_balance;
         const resBefore = wallet.reserved_balance;
-        wallet.available_balance = round4(wallet.available_balance - grossBudget);
-        wallet.reserved_balance = round4(wallet.reserved_balance + grossBudget);
+        wallet.available_balance = round4(availBefore - advertiserTotal);
+        wallet.reserved_balance = round4(resBefore + workerPool);
+        wallet.total_spent = round4((wallet.total_spent || 0) + feeAmount);
 
         const campId = crypto.randomUUID();
         const taskId = crypto.randomUUID();
@@ -487,13 +661,19 @@ class MockPayvoraSupabase {
           category: args.p_category,
           reward_per_worker: reward,
           total_slots: slots,
-          platform_fee_rate: 0.05,
+          platform_fee_rate: round4(feeRate),
           platform_fee_amount: feeAmount,
           worker_pool_amount: workerPool,
-          gross_budget: grossBudget,
-          reserved_remaining: grossBudget,
-          spent_amount: 0,
+          gross_budget: advertiserTotal,
+          reserved_remaining: workerPool,
+          spent_amount: feeAmount,
           refunded_amount: 0,
+          refunded_fee_amount: 0,
+          billing_model: "upfront_fee",
+          idempotency_key: cleanIdem,
+          referral_commission_rate: round8(refRate),
+          referral_commission_amount: refCommAmount,
+          payvora_net_revenue: payvoraNet,
           status: "active",
           created_at: new Date().toISOString(),
         });
@@ -501,9 +681,9 @@ class MockPayvoraSupabase {
           id: crypto.randomUUID(),
           advertiser_id: adv.id,
           entry_type: "campaign_reserve",
-          amount: -grossBudget,
+          amount: -workerPool,
           balance_before: availBefore,
-          balance_after: wallet.available_balance,
+          balance_after: round4(availBefore - workerPool),
           reserved_before: resBefore,
           reserved_after: wallet.reserved_balance,
           idempotency_key: `camp_res_${campId}`,
@@ -511,13 +691,54 @@ class MockPayvoraSupabase {
           reference_id: campId,
           created_at: new Date().toISOString(),
         });
+        if (feeAmount > 0) {
+          this.advertiser_wallet_ledger.push({
+            id: crypto.randomUUID(),
+            advertiser_id: adv.id,
+            entry_type: "fee_charge",
+            amount: -feeAmount,
+            balance_before: round4(availBefore - workerPool),
+            balance_after: wallet.available_balance,
+            reserved_before: wallet.reserved_balance,
+            reserved_after: wallet.reserved_balance,
+            idempotency_key: `camp_fee_${campId}`,
+            reference_type: "advertiser_campaign",
+            reference_id: campId,
+            created_at: new Date().toISOString(),
+          });
+        }
+        if (referrerUser && refCommAmount > 0) {
+          this.advertiser_referral_commissions.push({
+            id: crypto.randomUUID(),
+            campaign_id: campId,
+            advertiser_id: adv.id,
+            referrer_user_id: referrerUser.id,
+            source_type: "advertiser_campaign",
+            worker_pool_amount: workerPool,
+            platform_fee_rate: feeRate,
+            platform_fee_amount: feeAmount,
+            commission_rate: refRate,
+            commission_amount: refCommAmount,
+            payvora_net_revenue: payvoraNet,
+            reversed_amount: 0,
+            status: "pending",
+            idempotency_key: `adv_camp_ref_${campId}`,
+            created_at: new Date().toISOString(),
+          });
+        }
 
         return {
           data: {
             success: true,
+            already_processed: false,
             campaign_id: campId,
             task_id: taskId,
-            gross_budget: grossBudget,
+            billing_model: "upfront_fee",
+            worker_pool_amount: workerPool,
+            platform_fee_amount: feeAmount,
+            gross_budget: advertiserTotal,
+            referral_commission_amount: refCommAmount,
+            payvora_net_revenue: payvoraNet,
             available_balance: wallet.available_balance,
             reserved_balance: wallet.reserved_balance,
           },
@@ -544,12 +765,14 @@ class MockPayvoraSupabase {
 
         const camp = this.advertiser_campaigns.find((c) => c.task_id === task.id && c.advertiser_id === args.p_advertiser_id);
         const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === args.p_advertiser_id);
+        const isUpfront = (camp.billing_model || "legacy_per_completion") === "upfront_fee";
 
         if (args.p_decision === "approved") {
           const nextDone = (task.current_completions || 0) + 1;
-          const feePortion = round4(task.reward * camp.platform_fee_rate);
-          const releaseTotal =
-            nextDone >= camp.total_slots
+          const feePortion = isUpfront ? 0 : round4(task.reward * camp.platform_fee_rate);
+          const releaseTotal = isUpfront
+            ? task.reward
+            : nextDone >= camp.total_slots
               ? camp.reserved_remaining
               : Math.min(camp.reserved_remaining, round4(task.reward + feePortion));
 
@@ -559,7 +782,7 @@ class MockPayvoraSupabase {
           task.current_completions = nextDone;
           if (nextDone >= task.max_completions) {
             task.status = "completed";
-            camp.status = "completed";
+            if (!["cancelled", "suspended"].includes(camp.status)) camp.status = "completed";
           }
 
           const resBefore = wallet.reserved_balance;
@@ -599,17 +822,17 @@ class MockPayvoraSupabase {
             });
           }
 
-          // Pay worker + 10% referral bonus via simulated atomic_wallet_credit
+          await this.rpc("atomic_wallet_credit", {
+            p_user_id: sub.user_id,
+            p_amount: task.reward,
+            p_type: "task_reward",
+            p_idempotency_key: `sub_${sub.id}`,
+            p_reference_id: sub.id,
+            p_description: `Task completed: ${task.title}`,
+            p_skip_referral: isUpfront,
+          });
           const worker = this.users.find((u) => u.id === sub.user_id);
-          if (worker) {
-            worker.wallet_balance = round4((worker.wallet_balance || 0) + task.reward);
-            if (worker.referred_by) {
-              const referrer = this.users.find((u) => u.id === worker.referred_by);
-              if (referrer) {
-                referrer.wallet_balance = round4((referrer.wallet_balance || 0) + round4(task.reward * 0.1));
-              }
-            }
-          }
+
           this.task_reviews.push({
             submission_id: sub.id,
             task_id: task.id,
@@ -620,17 +843,25 @@ class MockPayvoraSupabase {
             reward_amount: task.reward,
           });
 
-          // Post-cancellation auto-refund check if zero pending remain
+          if (isUpfront && nextDone >= camp.total_slots) {
+            this.releaseAdvertiserReferralCommission(camp.id);
+          }
+
           let autoRefund = 0;
           if (["cancelled", "suspended"].includes(camp.status)) {
             const pendingAfter = this.submissions.filter((s) => s.task_id === task.id && s.status === "pending").length;
-            if (pendingAfter === 0 && camp.reserved_remaining > 0) {
-              autoRefund = Math.min(camp.reserved_remaining, wallet.reserved_balance);
-              wallet.available_balance = round4(wallet.available_balance + autoRefund);
-              wallet.reserved_balance = round4(wallet.reserved_balance - autoRefund);
-              wallet.total_refunded = round4(wallet.total_refunded + autoRefund);
-              camp.reserved_remaining = round4(camp.reserved_remaining - autoRefund);
-              camp.refunded_amount = round4(camp.refunded_amount + autoRefund);
+            if (pendingAfter === 0) {
+              if (camp.reserved_remaining > 0) {
+                autoRefund = Math.min(camp.reserved_remaining, wallet.reserved_balance);
+                wallet.available_balance = round4(wallet.available_balance + autoRefund);
+                wallet.reserved_balance = round4(wallet.reserved_balance - autoRefund);
+                wallet.total_refunded = round4(wallet.total_refunded + autoRefund);
+                camp.reserved_remaining = round4(camp.reserved_remaining - autoRefund);
+                camp.refunded_amount = round4(camp.refunded_amount + autoRefund);
+              }
+              if (isUpfront) {
+                this.releaseAdvertiserReferralCommission(camp.id);
+              }
             }
           }
 
@@ -638,6 +869,7 @@ class MockPayvoraSupabase {
             data: {
               success: true,
               decision: "approved",
+              billing_model: camp.billing_model || "legacy_per_completion",
               submission_id: sub.id,
               task_id: task.id,
               task_title: task.title,
@@ -662,10 +894,15 @@ class MockPayvoraSupabase {
             reason: sub.admin_comment,
             reward_amount: 0,
           });
+          if (isUpfront && ["cancelled", "suspended"].includes(camp.status)) {
+            const pendingAfter = this.submissions.filter((s) => s.task_id === task.id && s.status === "pending").length;
+            if (pendingAfter === 0) this.releaseAdvertiserReferralCommission(camp.id);
+          }
           return {
             data: {
               success: true,
               decision: "rejected",
+              billing_model: camp.billing_model || "legacy_per_completion",
               submission_id: sub.id,
               task_id: task.id,
               task_title: task.title,
@@ -705,40 +942,51 @@ class MockPayvoraSupabase {
       if (args.p_actor_type === "advertiser" && camp.advertiser_id !== args.p_actor_id) {
         return { data: { success: false, code: "UNAUTHORIZED" }, error: null };
       }
+      if (["completed", "cancelled"].includes(camp.status)) {
+        return { data: { success: false, code: "ALREADY_TERMINAL" }, error: null };
+      }
       const task = this.tasks.find((t) => t.id === camp.task_id);
       const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === camp.advertiser_id);
+      const isUpfront = (camp.billing_model || "legacy_per_completion") === "upfront_fee";
       if (task && task.status !== "completed") {
         task.status = args.p_new_status === "active" ? "active" : args.p_new_status === "paused" ? "paused" : "archived";
       }
       let refundAmt = 0;
       let pendingCnt = 0;
-      if (["cancelled", "suspended"].includes(args.p_new_status) && camp.reserved_remaining > 0) {
+      if (["cancelled", "suspended"].includes(args.p_new_status)) {
         pendingCnt = this.submissions.filter((s) => s.task_id === camp.task_id && s.status === "pending").length;
-        const perSlotCap = Math.ceil((camp.gross_budget / Math.max(1, camp.total_slots)) * 10000) / 10000;
-        const requiredHold = pendingCnt === 0 ? 0 : Math.min(camp.reserved_remaining, round4(pendingCnt * perSlotCap));
-        refundAmt = Math.min(wallet.reserved_balance, Math.max(0, round4(camp.reserved_remaining - requiredHold)));
-        if (refundAmt > 0) {
-          const availBefore = wallet.available_balance;
-          const resBefore = wallet.reserved_balance;
-          wallet.available_balance = round4(wallet.available_balance + refundAmt);
-          wallet.reserved_balance = round4(wallet.reserved_balance - refundAmt);
-          wallet.total_refunded = round4(wallet.total_refunded + refundAmt);
-          camp.reserved_remaining = round4(camp.reserved_remaining - refundAmt);
-          camp.refunded_amount = round4(camp.refunded_amount + refundAmt);
-          this.advertiser_wallet_ledger.push({
-            id: crypto.randomUUID(),
-            advertiser_id: camp.advertiser_id,
-            entry_type: "campaign_refund",
-            amount: refundAmt,
-            balance_before: availBefore,
-            balance_after: wallet.available_balance,
-            reserved_before: resBefore,
-            reserved_after: wallet.reserved_balance,
-            idempotency_key: `camp_cancel_ref_${camp.id}_${Date.now()}`,
-            reference_type: "advertiser_campaign",
-            reference_id: camp.id,
-            created_at: new Date().toISOString(),
-          });
+        if (camp.reserved_remaining > 0) {
+          const perSlotCap = isUpfront
+            ? camp.reward_per_worker
+            : Math.ceil((camp.gross_budget / Math.max(1, camp.total_slots)) * 10000) / 10000;
+          const requiredHold = pendingCnt === 0 ? 0 : Math.min(camp.reserved_remaining, round4(pendingCnt * perSlotCap));
+          refundAmt = Math.min(wallet.reserved_balance, Math.max(0, round4(camp.reserved_remaining - requiredHold)));
+          if (refundAmt > 0) {
+            const availBefore = wallet.available_balance;
+            const resBefore = wallet.reserved_balance;
+            wallet.available_balance = round4(wallet.available_balance + refundAmt);
+            wallet.reserved_balance = round4(wallet.reserved_balance - refundAmt);
+            wallet.total_refunded = round4(wallet.total_refunded + refundAmt);
+            camp.reserved_remaining = round4(camp.reserved_remaining - refundAmt);
+            camp.refunded_amount = round4(camp.refunded_amount + refundAmt);
+            this.advertiser_wallet_ledger.push({
+              id: crypto.randomUUID(),
+              advertiser_id: camp.advertiser_id,
+              entry_type: "campaign_refund",
+              amount: refundAmt,
+              balance_before: availBefore,
+              balance_after: wallet.available_balance,
+              reserved_before: resBefore,
+              reserved_after: wallet.reserved_balance,
+              idempotency_key: `camp_cancel_ref_${camp.id}_${args.p_new_status}`,
+              reference_type: "advertiser_campaign",
+              reference_id: camp.id,
+              created_at: new Date().toISOString(),
+            });
+          }
+        }
+        if (isUpfront && pendingCnt === 0) {
+          this.releaseAdvertiserReferralCommission(camp.id);
         }
       }
       camp.status = args.p_new_status;
@@ -751,6 +999,80 @@ class MockPayvoraSupabase {
           pending_held_count: pendingCnt,
           available_balance: wallet.available_balance,
           reserved_balance: wallet.reserved_balance,
+        },
+        error: null,
+      };
+    }
+
+    if (fnName === "admin_refund_advertiser_campaign_fee_atomic") {
+      const admin = this.admin_users.find((a) => a.id === args.p_admin_id && a.status === "active");
+      if (!admin) return { data: { success: false, code: "UNAUTHORIZED" }, error: null };
+      const camp = this.advertiser_campaigns.find((c) => c.id === args.p_campaign_id);
+      if (!camp) return { data: { success: false, code: "CAMPAIGN_NOT_FOUND" }, error: null };
+      const remainingFee = Math.max(0, round4((camp.platform_fee_amount || 0) - (camp.refunded_fee_amount || 0)));
+      if (remainingFee <= 0) return { data: { success: false, code: "NO_REFUNDABLE_FEE" }, error: null };
+      const refundFee = Math.min(remainingFee, round4(Number(args.p_refund_fee_usd ?? remainingFee)));
+      const ratio = camp.platform_fee_amount > 0 ? refundFee / camp.platform_fee_amount : 1;
+
+      const wallet = this.advertiser_wallets.find((w) => w.advertiser_id === camp.advertiser_id);
+      const availBefore = wallet.available_balance;
+      wallet.available_balance = round4(availBefore + refundFee);
+      wallet.total_refunded = round4((wallet.total_refunded || 0) + refundFee);
+      this.advertiser_wallet_ledger.push({
+        id: crypto.randomUUID(),
+        advertiser_id: camp.advertiser_id,
+        entry_type: "fee_refund",
+        amount: refundFee,
+        balance_before: availBefore,
+        balance_after: wallet.available_balance,
+        idempotency_key: `admin_fee_ref_${camp.id}_${Date.now()}`,
+        reference_type: "advertiser_campaign",
+        reference_id: camp.id,
+      });
+
+      let commReverse = 0;
+      const comm = this.advertiser_referral_commissions.find((c) => c.campaign_id === camp.id && c.status !== "reversed");
+      if (comm && comm.commission_amount > 0) {
+        commReverse = Math.min(comm.commission_amount, round8(comm.commission_amount * ratio));
+        if (comm.status === "available") {
+          const ref = this.users.find((u) => u.id === comm.referrer_user_id);
+          if (ref) {
+            const remBefore = Number(ref.fractional_referral_remainder || 0);
+            const fromRem = Math.min(remBefore, commReverse);
+            ref.fractional_referral_remainder = round8(remBefore - fromRem);
+            const walletDeduct = Math.min(ref.wallet_balance, round4(commReverse - fromRem));
+            if (walletDeduct > 0) {
+              const wb = ref.wallet_balance;
+              ref.wallet_balance = round4(wb - walletDeduct);
+              this.transactions.push({
+                id: crypto.randomUUID(),
+                user_id: ref.id,
+                amount: -walletDeduct,
+                type: "advertiser_referral_reversal",
+                status: "reversed",
+                balance_before: wb,
+                balance_after: ref.wallet_balance,
+                reference_id: camp.id,
+              });
+            }
+          }
+        }
+        comm.commission_amount = Math.max(0, round8(comm.commission_amount - commReverse));
+        comm.reversed_amount = round8((comm.reversed_amount || 0) + commReverse);
+        if (remainingFee - refundFee <= 0 || comm.commission_amount <= 0) comm.status = "reversed";
+      }
+
+      camp.refunded_fee_amount = round4((camp.refunded_fee_amount || 0) + refundFee);
+      camp.refunded_amount = round4((camp.refunded_amount || 0) + refundFee);
+      camp.payvora_net_revenue = Math.max(0, round8((camp.payvora_net_revenue || 0) - (refundFee - commReverse)));
+
+      return {
+        data: {
+          success: true,
+          campaign_id: camp.id,
+          refunded_fee_usd: refundFee,
+          reversed_referral_commission: commReverse,
+          available_balance: wallet.available_balance,
         },
         error: null,
       };
@@ -780,18 +1102,23 @@ class MockPayvoraSupabase {
         if ((task.current_completions || 0) >= (task.max_completions || 1)) continue;
         if (camp.reserved_remaining < task.reward || wallet.reserved_balance < task.reward) continue;
 
+        const isUpfront = (camp.billing_model || "legacy_per_completion") === "upfront_fee";
         const nextCompletions = (task.current_completions || 0) + 1;
-        const releaseTotal =
-          nextCompletions >= camp.total_slots
+        const releaseTotal = isUpfront
+          ? task.reward
+          : nextCompletions >= camp.total_slots
             ? camp.reserved_remaining
             : Math.min(camp.reserved_remaining, round4(task.reward + round4(task.reward * camp.platform_fee_rate)));
-        const feePortion = Math.max(0, round4(releaseTotal - task.reward));
+        const feePortion = isUpfront ? 0 : Math.max(0, round4(releaseTotal - task.reward));
 
         sub.status = "approved";
         sub.admin_comment = `Auto-approved after ${slaHours}h advertiser review SLA`;
         sub.reviewed_at = new Date().toISOString();
         task.current_completions = nextCompletions;
-        if (nextCompletions >= task.max_completions) task.status = "completed";
+        if (nextCompletions >= task.max_completions) {
+          task.status = "completed";
+          if (!["cancelled", "suspended"].includes(camp.status)) camp.status = "completed";
+        }
 
         camp.reserved_remaining = round4(camp.reserved_remaining - releaseTotal);
         camp.spent_amount = round4(camp.spent_amount + releaseTotal);
@@ -819,14 +1146,15 @@ class MockPayvoraSupabase {
           });
         }
 
-        const worker = this.users.find((u) => u.id === sub.user_id);
-        if (worker) {
-          worker.wallet_balance = round4((worker.wallet_balance || 0) + task.reward);
-          if (worker.referred_by) {
-            const ref = this.users.find((u) => u.id === worker.referred_by);
-            if (ref) ref.wallet_balance = round4((ref.wallet_balance || 0) + round4(task.reward * 0.1));
-          }
-        }
+        await this.rpc("atomic_wallet_credit", {
+          p_user_id: sub.user_id,
+          p_amount: task.reward,
+          p_type: "task_reward",
+          p_idempotency_key: `sub_${sub.id}`,
+          p_reference_id: sub.id,
+          p_description: `SLA Auto-Approved: ${task.title}`,
+          p_skip_referral: isUpfront,
+        });
 
         this.task_reviews.push({
           submission_id: sub.id,
@@ -838,11 +1166,16 @@ class MockPayvoraSupabase {
           reward_amount: task.reward,
         });
 
+        if (isUpfront && nextCompletions >= camp.total_slots) {
+          this.releaseAdvertiserReferralCommission(camp.id);
+        }
+
         items.push({
           submission_id: sub.id,
           task_id: task.id,
           task_title: task.title,
           campaign_id: camp.id,
+          billing_model: camp.billing_model || "legacy_per_completion",
           worker_id: sub.user_id,
           advertiser_id: adv.id,
           advertiser_telegram_id: adv.telegram_id,
@@ -1246,9 +1579,9 @@ async function runTests() {
   );
 
   // --------------------------------------------------------------------------
-  // TEST 13: Task budget reservation (1000 Coins = $1, 5% platform fee)
+  // TEST 13: Upfront Task Billing (1000 Coins = $1, 5% upfront platform fee)
   // --------------------------------------------------------------------------
-  // Reward = 100 Coins ($0.10) x 10 slots = $1.00 pool + $0.05 fee = $1.05 gross
+  // Reward = 100 Coins ($0.10) x 10 slots = $1.00 worker pool (reserved) + $0.05 upfront fee (charged immediately) = $1.05 total
   const campRes = await db.rpc("create_advertiser_campaign_and_task_atomic", {
     p_advertiser_id: reg1.advertiser.id,
     p_title: "Join @PayvoraAdvertiserTest",
@@ -1258,28 +1591,32 @@ async function runTests() {
     p_reward_per_worker: 0.1,
     p_total_slots: 10,
     p_proof_instructions: "Screenshot joined channel",
+    p_idempotency_key: "test13_idem_key",
   });
   const advTaskId = campRes.data.task_id;
   const advCampId = campRes.data.campaign_id;
   const createdTask = db.tasks.find((t) => t.id === advTaskId);
   recordTest(
     "ADV-TEST-13",
-    "Task creation atomically reserves reward+fee ($1.05) & creates isolated advertiser task",
+    "Task creation atomically reserves worker pool ($1.00), charges 5% upfront fee ($0.05), & isolates task",
     campRes.data.success &&
+      campRes.data.billing_model === "upfront_fee" &&
+      campRes.data.platform_fee_amount === 0.05 &&
       campRes.data.gross_budget === 1.05 &&
       campRes.data.available_balance === 18.95 &&
-      campRes.data.reserved_balance === 1.05 &&
+      campRes.data.reserved_balance === 1.0 &&
+      wAfterDep.total_spent === 0.05 &&
       createdTask?.source_type === "advertiser" &&
       createdTask?.funding_source === "advertiser_wallet" &&
       createdTask?.review_owner_type === "advertiser",
-    "avail=$18.95, reserved=$1.05, source_type=advertiser",
-    `avail=$${campRes.data.available_balance}, res=$${campRes.data.reserved_balance}, src=${createdTask?.source_type}`
+    "avail=$18.95, reserved=$1.00, spent_fee=$0.05, source_type=advertiser",
+    `avail=$${campRes.data.available_balance}, res=$${campRes.data.reserved_balance}, fee=$${campRes.data.platform_fee_amount}, src=${createdTask?.source_type}`
   );
 
   // --------------------------------------------------------------------------
   // TEST 14: Concurrent campaign budget race condition defense
   // --------------------------------------------------------------------------
-  // Remaining available is $18.95 -> two concurrent tasks each costing $15.75 ($1.50 * 10 + 5%)
+  // Remaining available is $18.95 -> two concurrent tasks each costing $15.75 ($1.50 * 10 + 5% upfront fee)
   const [raceA, raceB] = await Promise.all([
     db.rpc("create_advertiser_campaign_and_task_atomic", {
       p_advertiser_id: reg1.advertiser.id,
@@ -1306,9 +1643,9 @@ async function runTests() {
   recordTest(
     "ADV-TEST-14",
     "Concurrent campaign budget race condition permits strictly 1 launch (no negative wallet)",
-    raceWinners === 1 && wAfterDep.available_balance === 3.2 && wAfterDep.reserved_balance === 16.8,
-    "1 winner, avail=$3.20, reserved=$16.80",
-    `winners=${raceWinners}, avail=$${wAfterDep.available_balance}, res=$${wAfterDep.reserved_balance}`
+    raceWinners === 1 && wAfterDep.available_balance === 3.2 && wAfterDep.reserved_balance === 16.0 && wAfterDep.total_spent === 0.8,
+    "1 winner, avail=$3.20, reserved=$16.00, fee_spent=$0.80",
+    `winners=${raceWinners}, avail=$${wAfterDep.available_balance}, res=$${wAfterDep.reserved_balance}, spent=$${wAfterDep.total_spent}`
   );
 
   // --------------------------------------------------------------------------
@@ -1346,7 +1683,7 @@ async function runTests() {
   );
 
   // --------------------------------------------------------------------------
-  // TEST 16: Advertiser approving submission credits worker + referral + releases reserve
+  // TEST 16: Advertiser approval credits worker ONLY (+$0.10), charges NO duplicate fee, releases $0.10 worker escrow
   // --------------------------------------------------------------------------
   const advWorkerBalBefore = db.users.find((u) => u.id === workerId).wallet_balance;
   const refBalBefore = db.users.find((u) => u.id === referrerId).wallet_balance;
@@ -1363,20 +1700,21 @@ async function runTests() {
     taskTitle: "Join @PayvoraAdvertiserTest",
     decision: "approved",
     rewardUsd: 0.1,
+    skipWorkerReferralBonus: advApproveRes.data.billing_model === "upfront_fee",
   });
   const workerAfter = db.users.find((u) => u.id === workerId);
   const refAfter = db.users.find((u) => u.id === referrerId);
   const campAfterApprove = db.advertiser_campaigns.find((c) => c.id === advCampId);
   recordTest(
     "ADV-TEST-16",
-    "Advertiser approval credits worker (+$0.10), referrer (+$0.01), deducts reserve ($0.105)",
+    "Upfront campaign approval credits worker (+$0.10), does NOT pay worker referral bonus from reward or recharge fee",
     advApproveRes.data.success &&
       round4(workerAfter.wallet_balance - advWorkerBalBefore) === 0.1 &&
-      round4(refAfter.wallet_balance - refBalBefore) === 0.01 &&
-      campAfterApprove.spent_amount === 0.105 &&
-      campAfterApprove.reserved_remaining === 0.945,
-    "worker +$0.10, ref +$0.01, camp spent=$0.105, res=$0.945",
-    `worker=+$${round4(workerAfter.wallet_balance - advWorkerBalBefore)}, ref=+$${round4(refAfter.wallet_balance - refBalBefore)}, spent=$${campAfterApprove.spent_amount}`
+      round4(refAfter.wallet_balance - refBalBefore) === 0 &&
+      campAfterApprove.spent_amount === 0.15 &&
+      campAfterApprove.reserved_remaining === 0.9,
+    "worker +$0.10, workerRef +$0.00, camp spent=$0.15 (fee+payout), res=$0.90",
+    `worker=+$${round4(workerAfter.wallet_balance - advWorkerBalBefore)}, workerRef=+$${round4(refAfter.wallet_balance - refBalBefore)}, spent=$${campAfterApprove.spent_amount}, res=$${campAfterApprove.reserved_remaining}`
   );
 
   // --------------------------------------------------------------------------
@@ -1477,17 +1815,17 @@ async function runTests() {
   );
 
   // --------------------------------------------------------------------------
-  // TEST 22: Campaign cancellation & unspent reserved funds refund (keeping pending held -> post-review refund)
+  // TEST 22: Campaign cancellation & unspent worker pool refund (keeping pending held -> post-review refund)
   // --------------------------------------------------------------------------
-  // advSub3Id is still pending on advCampId (reserved_remaining = 0.945, avail = 3.20)
-  // 1 slot = 0.105 held for advSub3Id -> refund 0.945 - 0.105 = 0.840 immediately!
+  // advSub3Id is still pending on advCampId (reserved_remaining = 0.90, avail = 3.20)
+  // 1 slot = 0.10 worker reward held for advSub3Id -> refund 0.90 - 0.10 = 0.80 immediately!
   const cancelRes = await db.rpc("update_advertiser_campaign_status_atomic", {
     p_campaign_id: advCampId,
     p_actor_type: "advertiser",
     p_actor_id: reg1.advertiser.id,
     p_new_status: "cancelled",
   });
-  // Now approve the final pending submission advSub3Id -> releases 0.105 -> 0 remaining -> task archived
+  // Now approve the final pending submission advSub3Id -> releases 0.10 -> 0 remaining -> task archived
   const settleFinal = await db.rpc("advertiser_review_submission_atomic", {
     p_advertiser_id: reg1.advertiser.id,
     p_submission_id: advSub3Id,
@@ -1495,13 +1833,13 @@ async function runTests() {
   });
   recordTest(
     "ADV-TEST-22",
-    "Campaign cancellation refunds unencumbered funds ($0.84) while holding 1 pending slot ($0.105)",
+    "Campaign cancellation refunds unencumbered worker budget ($0.80) while holding 1 pending slot ($0.10)",
     cancelRes.data.success &&
-      cancelRes.data.refunded_amount === 0.84 &&
+      cancelRes.data.refunded_amount === 0.8 &&
       cancelRes.data.pending_held_count === 1 &&
       settleFinal.data.success &&
       campAfterApprove.reserved_remaining === 0,
-    "Refunded=$0.84, held=1, remaining after settle=$0",
+    "Refunded=$0.80, held=1, remaining after settle=$0",
     `refund=$${cancelRes.data.refunded_amount}, held=${cancelRes.data.pending_held_count}, rem=$${campAfterApprove.reserved_remaining}`
   );
 
@@ -1681,7 +2019,7 @@ async function runTests() {
     p_category: "Telegram",
     p_target_url: "https://t.me/payvora_sla_test",
     p_reward_per_worker: 0.25,
-    p_total_slots: 5,
+    p_total_slots: 10,
     p_proof_instructions: "Upload proof",
   });
   const slaTask = db.tasks.find((t) => t.id === slaCampRes.data?.task_id);
@@ -1728,16 +2066,16 @@ async function runTests() {
     staleSubAfter?.status === "approved" &&
     freshSubAfter?.status === "pending" &&
     round4(workerAfterSla - workerBeforeSla) === 0.25 &&
-    round4(referrerAfterSla - referrerBeforeSla) === 0.025 &&
+    round4(referrerAfterSla - referrerBeforeSla) === 0 &&
     Boolean(slaReviewRow) &&
     advNotifiedSla;
 
   recordTest(
     "ADV-TEST-25",
-    "72h Advertiser SLA auto-approves >72h pending submission, pays worker+referrer, skips <72h, notifies advertiser",
+    "72h Advertiser SLA auto-approves >72h pending submission, pays worker ($0.25) without double fee/reward ref leak, skips <72h",
     slaPassed,
-    "sla=72h, count=1, stale=approved, fresh=pending, paid=$0.25, ref=$0.025, review=system_sla, advNotified=true",
-    `sla=${slaRun.slaHours}, count=${slaRun.processedCount}, stale=${staleSubAfter?.status}, fresh=${freshSubAfter?.status}, paid=${round4(workerAfterSla - workerBeforeSla)}, refPaid=${round4(referrerAfterSla - referrerBeforeSla)}, review=${Boolean(slaReviewRow)}, advNotif=${advNotifiedSla}`
+    "sla=72h, count=1, stale=approved, fresh=pending, paid=$0.25, workerRef=$0, review=system_sla",
+    `sla=${slaRun.slaHours}, count=${slaRun.processedCount}, stale=${staleSubAfter?.status}, fresh=${freshSubAfter?.status}, paid=${round4(workerAfterSla - workerBeforeSla)}, workerRefPaid=${round4(referrerAfterSla - referrerBeforeSla)}, review=${Boolean(slaReviewRow)}, advNotif=${advNotifiedSla}`
   );
 
   // --------------------------------------------------------------------------
@@ -1933,6 +2271,296 @@ async function runTests() {
     nowQrValid && nowDeletePrompt && fpQrValid && fallbackValid,
     "nowQr=true, deletePrompt=true, fpQr=true, fallback=true",
     `nowQr=${nowQrValid}, deletePrompt=${nowDeletePrompt}, fpQr=${fpQrValid}, fallback=${fallbackValid}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 28: Upfront billing minimums (10 tasks, $0.05) + exact prompt example math
+  // ------------------------------------------------------------------
+  const referredAdvSync = await syncAdvertiserAccount(
+    db,
+    { id: 8300003, username: "referred_adv", first_name: "Nadia" },
+    4440001 // referrerId's telegram_id
+  );
+  const selfRefSync = await syncAdvertiserAccount(
+    db,
+    { id: 4440001, username: "self_adv", first_name: "SelfRef" },
+    4440001 // attempted self-referral must be rejected
+  );
+  await db.rpc("credit_advertiser_deposit_atomic", {
+    p_invoice_id: (() => {
+      const invId = crypto.randomUUID();
+      db.deposit_invoices.push({
+        id: invId,
+        advertiser_id: referredAdvSync.advertiser.id,
+        provider: "nowpayments",
+        external_order_id: `REF-ADV-DEP-${Date.now()}`,
+        expected_amount_usd: 10,
+        expected_asset: "USDT",
+        expected_network: "TRC20",
+        status: "waiting",
+        is_credited: false,
+      });
+      return invId;
+    })(),
+    p_credit_usd: 10.0,
+    p_received_usd: 10.0,
+    p_final_status: "finished",
+  });
+
+  const rejectSlots9 = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: referredAdvSync.advertiser.id,
+    p_title: "Too Few Slots",
+    p_description: "Should fail min slots 10",
+    p_category: "Telegram",
+    p_reward_per_worker: 0.05,
+    p_total_slots: 9,
+  });
+  const rejectReward049 = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: referredAdvSync.advertiser.id,
+    p_title: "Too Low Reward",
+    p_description: "Should fail min reward $0.05",
+    p_category: "Telegram",
+    p_reward_per_worker: 0.049,
+    p_total_slots: 10,
+  });
+
+  // Exact prompt example: 10 tasks x $0.05 = $0.50 worker pool, $0.025 fee, $0.525 total, $0.0025 ref comm, $0.0225 net
+  const exampleCampIdem = "prompt_example_10x005_key";
+  const exampleCampRes = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: referredAdvSync.advertiser.id,
+    p_title: "Exact Math Verification",
+    p_description: "10 tasks x $0.05",
+    p_category: "Telegram",
+    p_reward_per_worker: 0.05,
+    p_total_slots: 10,
+    p_idempotency_key: exampleCampIdem,
+  });
+  const exampleCommRow = db.advertiser_referral_commissions.find(
+    (c) => c.campaign_id === exampleCampRes.data?.campaign_id
+  );
+  recordTest(
+    "ADV-TEST-28",
+    "Enforces >=10 tasks & >=$0.05 minimums, blocks self-referral, and matches exact $0.50/$0.025/$0.525/$0.0025/$0.0225 math",
+    !rejectSlots9.data.success &&
+      rejectSlots9.data.code === "INVALID_SLOTS" &&
+      !rejectReward049.data.success &&
+      rejectReward049.data.code === "INVALID_REWARD" &&
+      referredAdvSync.advertiser.referred_by_user_id === referrerId &&
+      !selfRefSync.advertiser.referred_by_user_id &&
+      exampleCampRes.data.success &&
+      exampleCampRes.data.worker_pool_amount === 0.5 &&
+      exampleCampRes.data.platform_fee_amount === 0.025 &&
+      exampleCampRes.data.gross_budget === 0.525 &&
+      exampleCampRes.data.referral_commission_amount === 0.0025 &&
+      exampleCampRes.data.payvora_net_revenue === 0.0225 &&
+      exampleCommRow?.status === "pending",
+    "9 slots/0.049 rejected, self-ref null, pool=$0.50, fee=$0.025, tot=$0.525, ref=$0.0025 (pending), net=$0.0225",
+    `s9=${rejectSlots9.data.code}, r049=${rejectReward049.data.code}, selfRef=${selfRefSync.advertiser.referred_by_user_id}, fee=${exampleCampRes.data.platform_fee_amount}, ref=${exampleCampRes.data.referral_commission_amount}, net=${exampleCampRes.data.payvora_net_revenue}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 29: Idempotent campaign creation replay + Offerwall referral preservation
+  // ------------------------------------------------------------------
+  const referredAdvWallet = db.advertiser_wallets.find((w) => w.advertiser_id === referredAdvSync.advertiser.id);
+  const availBeforeReplay = referredAdvWallet.available_balance;
+  const replayCampRes = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: referredAdvSync.advertiser.id,
+    p_title: "Exact Math Verification",
+    p_description: "10 tasks x $0.05",
+    p_category: "Telegram",
+    p_reward_per_worker: 0.05,
+    p_total_slots: 10,
+    p_idempotency_key: exampleCampIdem,
+  });
+  // Verify Offerwall referral bonus still works (p_skip_referral = false)
+  const offerRefBefore = db.users.find((u) => u.id === referrerId).wallet_balance;
+  await db.rpc("atomic_wallet_credit", {
+    p_user_id: workerId,
+    p_amount: 1.0,
+    p_type: "offer_reward",
+    p_idempotency_key: "offer_preserve_test_1",
+    p_reference_id: "offer_1",
+    p_description: "Offerwall reward",
+    p_skip_referral: false,
+  });
+  const offerRefAfter = db.users.find((u) => u.id === referrerId).wallet_balance;
+  recordTest(
+    "ADV-TEST-29",
+    "Campaign creation idempotency prevents duplicate charges & commissions; Offerwall referrals remain untouched (+10%)",
+    replayCampRes.data.success &&
+      replayCampRes.data.already_processed === true &&
+      replayCampRes.data.campaign_id === exampleCampRes.data.campaign_id &&
+      referredAdvWallet.available_balance === availBeforeReplay &&
+      round4(offerRefAfter - offerRefBefore) === 0.1,
+    "already_processed=true, zero extra debit, Offerwall ref +$0.10",
+    `replay=${replayCampRes.data.already_processed}, balUnchanged=${referredAdvWallet.available_balance === availBeforeReplay}, offerRef=+$${round4(offerRefAfter - offerRefBefore)}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 30: Campaign completion releases pending $0.0025 referral commission to referrer wallet (zero rounding loss)
+  // ------------------------------------------------------------------
+  const refBalPreRelease = db.users.find((u) => u.id === referrerId).wallet_balance;
+  for (let i = 0; i < 10; i++) {
+    const sId = crypto.randomUUID();
+    db.submissions.push({
+      id: sId,
+      task_id: exampleCampRes.data.task_id,
+      user_id: workerId,
+      status: "pending",
+      proof_text: `shot_${i}.png`,
+      submitted_at: new Date().toISOString(),
+    });
+    await db.rpc("advertiser_review_submission_atomic", {
+      p_advertiser_id: referredAdvSync.advertiser.id,
+      p_submission_id: sId,
+      p_decision: "approved",
+    });
+  }
+  const refBalPostRelease = db.users.find((u) => u.id === referrerId).wallet_balance;
+  const exampleCampAfterAll = db.advertiser_campaigns.find((c) => c.id === exampleCampRes.data.campaign_id);
+  recordTest(
+    "ADV-TEST-30",
+    "Completed campaign releases pending $0.0025 referral commission accurately to referrer USD balance",
+    exampleCampAfterAll.status === "completed" &&
+      exampleCommRow.status === "available" &&
+      round4(refBalPostRelease - refBalPreRelease) === 0.0025 &&
+      exampleCampAfterAll.reserved_remaining === 0,
+    "status=completed, comm=available, referrer +$0.0025, reserved_remaining=$0",
+    `status=${exampleCampAfterAll.status}, commStatus=${exampleCommRow.status}, refPaid=+$${round4(refBalPostRelease - refBalPreRelease)}, rem=$${exampleCampAfterAll.reserved_remaining}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 31: Sub-4-decimal referral accumulation (fractional_referral_remainder) prevents micro-loss
+  // ------------------------------------------------------------------
+  // Create two campaigns at 10 slots x $0.055 -> worker_pool=$0.55, fee=$0.0275, 10% comm=$0.00275!
+  // Campaign 1: $0.0027 credited immediately + $0.00005000 saved in fractional_referral_remainder
+  // Campaign 2: $0.00275 + $0.00005 = $0.0028 credited immediately + remainder returns to 0!
+  const refUserObj = db.users.find((u) => u.id === referrerId);
+  const balBeforeSubCent = refUserObj.wallet_balance;
+  const microCamps: string[] = [];
+  for (let cIdx = 0; cIdx < 2; cIdx++) {
+    const mc = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+      p_advertiser_id: referredAdvSync.advertiser.id,
+      p_title: `Micro Precision Camp ${cIdx + 1}`,
+      p_description: "10 x $0.055",
+      p_category: "Website",
+      p_reward_per_worker: 0.055,
+      p_total_slots: 10,
+      p_idempotency_key: `micro_prec_${cIdx + 1}`,
+    });
+    microCamps.push(mc.data.campaign_id);
+    for (let sIdx = 0; sIdx < 10; sIdx++) {
+      const subId = crypto.randomUUID();
+      db.submissions.push({
+        id: subId,
+        task_id: mc.data.task_id,
+        user_id: workerId,
+        status: "pending",
+        proof_text: `m_${cIdx}_${sIdx}.png`,
+      });
+      await db.rpc("advertiser_review_submission_atomic", {
+        p_advertiser_id: referredAdvSync.advertiser.id,
+        p_submission_id: subId,
+        p_decision: "approved",
+      });
+    }
+    if (cIdx === 0) {
+      // Check intermediate remainder = 0.00005 after first campaign
+      if (refUserObj.fractional_referral_remainder !== 0.00005) {
+        throw new Error(`Expected intermediate remainder 0.00005, got ${refUserObj.fractional_referral_remainder}`);
+      }
+    }
+  }
+  const balAfterSubCent = refUserObj.wallet_balance;
+  recordTest(
+    "ADV-TEST-31",
+    "8-decimal fractional accumulator preserves sub-4-decimal $0.00005 remainder across campaigns & pays full $0.0055",
+    round4(balAfterSubCent - balBeforeSubCent) === 0.0055 && refUserObj.fractional_referral_remainder === 0,
+    "paid total=+$0.0055 ($0.0027 + $0.0028), final remainder=0",
+    `paid=+$${round4(balAfterSubCent - balBeforeSubCent)}, remainder=${refUserObj.fractional_referral_remainder}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 32: Cancellation preserves upfront fee; Admin fee refund reverses proportional referral commission
+  // ------------------------------------------------------------------
+  const availBeforeRefundFlow = referredAdvWallet.available_balance;
+  const partialCamp = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: referredAdvSync.advertiser.id,
+    p_title: "Cancel + Fee Refund Test",
+    p_description: "10 x $0.10",
+    p_category: "Telegram",
+    p_reward_per_worker: 0.1,
+    p_total_slots: 10,
+    p_idempotency_key: "cancel_fee_refund_key",
+  });
+  // Approve 2 of 10 workers ($0.20), cancel remaining ($0.80 unused worker pool refunded; $0.05 fee stays; $0.005 ref released)
+  for (let i = 0; i < 2; i++) {
+    const sId = crypto.randomUUID();
+    db.submissions.push({
+      id: sId,
+      task_id: partialCamp.data.task_id,
+      user_id: workerId,
+      status: "pending",
+      proof_text: `partial_${i}.png`,
+    });
+    await db.rpc("advertiser_review_submission_atomic", {
+      p_advertiser_id: referredAdvSync.advertiser.id,
+      p_submission_id: sId,
+      p_decision: "approved",
+    });
+  }
+  const cancelPartial = await db.rpc("update_advertiser_campaign_status_atomic", {
+    p_campaign_id: partialCamp.data.campaign_id,
+    p_actor_type: "advertiser",
+    p_actor_id: referredAdvSync.advertiser.id,
+    p_new_status: "cancelled",
+  });
+  // Now admin explicitly refunds the $0.05 upfront fee -> reverses $0.005 referral commission from referrer
+  const refBalBeforeRev = refUserObj.wallet_balance;
+  const adminFeeRefund = await db.rpc("admin_refund_advertiser_campaign_fee_atomic", {
+    p_admin_id: adminId,
+    p_campaign_id: partialCamp.data.campaign_id,
+    p_reason: "Goodwill fee reversal",
+  });
+  const refBalAfterRev = refUserObj.wallet_balance;
+  const partialCommAfterRev = db.advertiser_referral_commissions.find(
+    (c) => c.campaign_id === partialCamp.data.campaign_id
+  );
+  recordTest(
+    "ADV-TEST-32",
+    "Cancellation refunds unused $0.80 worker pool only; Admin fee refund returns $0.05 & reverses $0.005 referral commission",
+    cancelPartial.data.success &&
+      cancelPartial.data.refunded_amount === 0.8 &&
+      adminFeeRefund.data.success &&
+      adminFeeRefund.data.refunded_fee_usd === 0.05 &&
+      adminFeeRefund.data.reversed_referral_commission === 0.005 &&
+      round4(refBalBeforeRev - refBalAfterRev) === 0.005 &&
+      partialCommAfterRev?.status === "reversed" &&
+      round4(availBeforeRefundFlow - referredAdvWallet.available_balance) === 0.2,
+    "poolRefund=$0.80, feeRefund=$0.05, refReversed=$0.005, net adv spend=$0.20 (2 approved)",
+    `poolRef=$${cancelPartial.data.refunded_amount}, feeRef=$${adminFeeRefund.data.refunded_fee_usd}, refRev=$${adminFeeRefund.data.reversed_referral_commission}, advDelta=$${round4(availBeforeRefundFlow - referredAdvWallet.available_balance)}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 33: Upfront billing SQL migration RLS, security revokes & precision schema integrity
+  // ------------------------------------------------------------------
+  const billingSql = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20260609000000_advertiser_upfront_billing_and_referral_commissions.sql"),
+    "utf8"
+  );
+  const billingSqlValid =
+    billingSql.includes("ALTER TABLE public.advertiser_referral_commissions ENABLE ROW LEVEL SECURITY;") &&
+    billingSql.includes("NUMERIC(20, 8)") &&
+    billingSql.includes("fractional_referral_remainder") &&
+    billingSql.includes("REVOKE EXECUTE ON FUNCTION public.admin_refund_advertiser_campaign_fee_atomic") &&
+    billingSql.includes("REVOKE EXECUTE ON FUNCTION public.release_advertiser_referral_commission_atomic") &&
+    billingSql.includes("GRANT EXECUTE ON FUNCTION public.get_my_advertiser_referral_summary() TO authenticated");
+  recordTest(
+    "ADV-TEST-33",
+    "20260609 billing & referral migration enforces RLS, NUMERIC(20,8) precision, and strict RPC REVOKE/GRANT boundaries",
+    billingSqlValid,
+    "RLS=true, NUMERIC(20,8)=true, RPC grants strict",
+    `valid=${billingSqlValid}`
   );
 
   // Summary
