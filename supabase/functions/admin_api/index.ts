@@ -2377,7 +2377,7 @@ Deno.serve(async (req: Request) => {
         { data: wallet },
         { data: ledger },
         { data: invoices },
-        { data: campaigns },
+        { data: campaigns, error: campErr },
         { data: notifications },
         { data: referralCommissions },
       ] = await Promise.all([
@@ -2397,7 +2397,7 @@ Deno.serve(async (req: Request) => {
           .limit(20),
         supabaseAdmin
           .from("advertiser_campaigns")
-          .select("*, task:tasks(id, current_completions, max_completions, status)")
+          .select("*")
           .eq("advertiser_id", advertiserId)
           .order("created_at", { ascending: false })
           .limit(20),
@@ -2416,7 +2416,27 @@ Deno.serve(async (req: Request) => {
       ]);
 
       if (advErr) throw advErr;
+      if (campErr) throw campErr;
       if (!advertiser) throw new AppError("Advertiser not found.", 404, "ADVERTISER_NOT_FOUND");
+
+      const detailTaskIds = Array.from(
+        new Set((campaigns || []).map((c: any) => String(c?.task_id || "")).filter((id: string) => isValidUuid(id)))
+      );
+      const detailTaskMap = new Map<string, any>();
+      if (detailTaskIds.length > 0) {
+        const { data: detailTasks } = await supabaseAdmin
+          .from("tasks")
+          .select("id, title, current_completions, max_completions, status")
+          .in("id", detailTaskIds);
+        for (const t of detailTasks || []) {
+          detailTaskMap.set(t.id, t);
+        }
+      }
+
+      const enrichedDetailCampaigns = (campaigns || []).map((c: any) => ({
+        ...c,
+        task: c?.task_id ? detailTaskMap.get(c.task_id) ?? null : null,
+      }));
 
       return successResponse(
         {
@@ -2424,7 +2444,7 @@ Deno.serve(async (req: Request) => {
           wallet: wallet || null,
           ledger: ledger || [],
           invoices: invoices || [],
-          campaigns: campaigns || [],
+          campaigns: enrichedDetailCampaigns,
           notifications: notifications || [],
           referralCommissions: referralCommissions || [],
         },
@@ -2475,7 +2495,7 @@ Deno.serve(async (req: Request) => {
       const status = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
       let query = supabaseAdmin
         .from("advertiser_campaigns")
-        .select("*, advertiser:advertisers(id, telegram_id, username, first_name, status, referred_by_user_id), task:tasks(id, current_completions, max_completions, status), referral_commission:advertiser_referral_commissions(id, referrer_user_id, commission_rate, commission_amount, payvora_net_revenue, reversed_amount, status, released_at, reversed_at)")
+        .select("*")
         .order("created_at", { ascending: false })
         .limit(100);
 
@@ -2483,9 +2503,78 @@ Deno.serve(async (req: Request) => {
         query = query.eq("status", status);
       }
 
-      const { data: campaigns, error } = await query;
+      const { data: rawCampaigns, error } = await query;
       if (error) throw error;
-      return successResponse({ campaigns: campaigns || [] }, 200, req);
+
+      const campaignList = rawCampaigns || [];
+      const advIds = Array.from(
+        new Set(campaignList.map((c: any) => String(c?.advertiser_id || "")).filter((id: string) => isValidUuid(id)))
+      );
+      const taskIds = Array.from(
+        new Set(campaignList.map((c: any) => String(c?.task_id || "")).filter((id: string) => isValidUuid(id)))
+      );
+      const campaignIds = Array.from(
+        new Set(campaignList.map((c: any) => String(c?.id || "")).filter((id: string) => isValidUuid(id)))
+      );
+
+      const [advRes, taskRes, refRes] = await Promise.all([
+        advIds.length > 0
+          ? supabaseAdmin.from("advertisers").select("*").in("id", advIds)
+          : Promise.resolve({ data: [] as any[], error: null }),
+        taskIds.length > 0
+          ? supabaseAdmin
+              .from("tasks")
+              .select("id, title, current_completions, max_completions, status")
+              .in("id", taskIds)
+          : Promise.resolve({ data: [] as any[], error: null }),
+        campaignIds.length > 0
+          ? supabaseAdmin
+              .from("advertiser_referral_commissions")
+              .select("id, campaign_id, referrer_user_id, commission_rate, commission_amount, payvora_net_revenue, reversed_amount, status, released_at, reversed_at")
+              .in("campaign_id", campaignIds)
+          : Promise.resolve({ data: [] as any[], error: null }),
+      ]);
+
+      if (advRes.error) {
+        console.warn("[ADMIN_CAMPAIGNS_ADV_LOOKUP_WARN]", advRes.error.message || advRes.error);
+      }
+      if (taskRes.error) {
+        console.warn("[ADMIN_CAMPAIGNS_TASK_LOOKUP_WARN]", taskRes.error.message || taskRes.error);
+      }
+      if (refRes.error) {
+        console.warn("[ADMIN_CAMPAIGNS_REF_LOOKUP_WARN]", refRes.error.message || refRes.error);
+      }
+
+      const advMap = new Map<string, any>();
+      for (const a of advRes.data || []) {
+        advMap.set(a.id, {
+          id: a.id,
+          telegram_id: a.telegram_id ?? null,
+          username: a.username ?? null,
+          first_name: a.first_name ?? null,
+          status: a.status ?? "active",
+          referred_by_user_id: a.referred_by_user_id ?? null,
+        });
+      }
+
+      const taskMap = new Map<string, any>();
+      for (const t of taskRes.data || []) {
+        taskMap.set(t.id, t);
+      }
+
+      const refMap = new Map<string, any>();
+      for (const rc of refRes.data || []) {
+        refMap.set(rc.campaign_id, rc);
+      }
+
+      const campaigns = campaignList.map((c: any) => ({
+        ...c,
+        advertiser: c?.advertiser_id ? advMap.get(c.advertiser_id) ?? null : null,
+        task: c?.task_id ? taskMap.get(c.task_id) ?? null : null,
+        referral_commission: c?.id ? refMap.get(c.id) ?? null : null,
+      }));
+
+      return successResponse({ campaigns }, 200, req);
     }
 
     if (action === "update_advertiser_campaign_status") {
