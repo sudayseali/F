@@ -29,12 +29,20 @@ const mockEnv: Record<string, string> = {
   FAUCETPAY_MERCHANT_USERNAME: "PayvoraMerchant",
   FAUCETPAY_IPN_SECRET: "faucetpay-secret-123",
   TELEGRAM_BOT_TOKEN: "111222333:AAFakeUserBotTokenForTests",
+  TELEGRAM_WEBHOOK_SECRET: "worker-webhook-secret-token-32chars",
 };
 
-// Polyfill Deno.env for Node tsx execution of Edge Function shared modules
+let capturedWorkerServeHandler: ((req: Request) => Promise<Response>) | null = null;
+let mockWorkerChannelStatus = "member";
+const mockWorkerPreferredLangByTg = new Map<number, string>();
+
+// Polyfill Deno.env + Deno.serve for Node tsx execution of Edge Function modules
 (globalThis as any).Deno = {
   env: {
     get: (key: string) => mockEnv[key] ?? process.env[key] ?? "",
+  },
+  serve: (handler: (req: Request) => Promise<Response>) => {
+    capturedWorkerServeHandler = handler;
   },
 };
 
@@ -107,10 +115,33 @@ let mockFailTelegramSendPhoto = false;
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (method === "getChatMember") {
+      return new Response(
+        JSON.stringify({ ok: true, result: { status: mockWorkerChannelStatus, user: { id: body.user_id } } }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
     return new Response(
       JSON.stringify({ ok: true, result: { message_id: sentTelegramCalls.length + 100 } }),
       { status: 200, headers: { "Content-Type": "application/json" } }
     );
+  }
+  if (url.startsWith("https://mock-project.supabase.co/rest/v1/users")) {
+    const u = new URL(url);
+    const eqParam = u.searchParams.get("telegram_id") || "";
+    const tgId = Number(eqParam.replace(/^eq\./, ""));
+    if (init?.method === "PATCH" && init?.body) {
+      const parsed = JSON.parse(String(init.body));
+      if (tgId && parsed?.preferred_language) {
+        mockWorkerPreferredLangByTg.set(tgId, String(parsed.preferred_language));
+      }
+      return new Response(null, { status: 204 });
+    }
+    const saved = tgId ? mockWorkerPreferredLangByTg.get(tgId) || null : null;
+    return new Response(JSON.stringify(tgId ? [{ preferred_language: saved }] : []), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
   }
   if (url.startsWith("https://faucetpay.io/merchant/get-payment/")) {
     return new Response(JSON.stringify(faucetPayVerifyResponse), {
@@ -1854,6 +1885,7 @@ async function runTests() {
     "supabase/functions/advertiser-bot-webhook/index.ts",
     "supabase/functions/_shared/advertiser/auth-and-state.ts",
     "supabase/functions/_shared/advertiser/bot-ui.ts",
+    "supabase/functions/_shared/advertiser/i18n.ts",
     "supabase/functions/_shared/advertiser/bot-handlers.ts",
     "supabase/functions/_shared/advertiser/notifications.ts",
   ];
@@ -1894,6 +1926,7 @@ async function runTests() {
     config: db.app_settings[0].value,
     chatId: reg1.advertiser.telegram_id,
     clientIp: "127.0.0.1",
+    lang: "en" as const,
   };
   sentTelegramCalls.length = 0;
   await handleAdvertiserMessage(advCtx, "/start");
@@ -2562,6 +2595,262 @@ async function runTests() {
     "RLS=true, NUMERIC(20,8)=true, RPC grants strict",
     `valid=${billingSqlValid}`
   );
+
+  // ------------------------------------------------------------------
+  // TEST 34: Advertiser Bot 10-Language i18n, ReplyKeyboard routing & preferred_language persistence
+  // ------------------------------------------------------------------
+  const {
+    SUPPORTED_BOT_LANGUAGES,
+    resolveBotLanguage,
+    WORKER_BOT_TEXTS,
+  } = await import("../supabase/functions/_shared/bot-i18n.ts");
+  const {
+    ADV_BOT_TEXTS,
+    MAIN_MENU_BY_LANG,
+    matchReplyMenuAction,
+  } = await import("../supabase/functions/_shared/advertiser/i18n.ts");
+  const {
+    resolveAdvertiserLang,
+  } = await import("../supabase/functions/_shared/advertiser/auth-and-state.ts");
+
+  const expectedLangCodes = ["en", "so", "ar", "ru", "es", "pt", "hi", "id", "tr", "fr"] as const;
+  const all10MetaPresent =
+    SUPPORTED_BOT_LANGUAGES.length === 10 &&
+    expectedLangCodes.every((c) => SUPPORTED_BOT_LANGUAGES.some((m) => m.code === c));
+
+  const langResolutionOk =
+    resolveBotLanguage("ru-RU") === "ru" &&
+    resolveBotLanguage("pt_br") === "pt" &&
+    resolveBotLanguage("in") === "id" &&
+    resolveBotLanguage("so") === "so" &&
+    resolveBotLanguage("xx-unknown") === "en";
+
+  const allAdvMenusCompleteAndRouted = expectedLangCodes.every((code) => {
+    const labels = MAIN_MENU_BY_LANG[code];
+    const t = ADV_BOT_TEXTS[code];
+    const kb = buildMainMenuReplyKeyboard(code);
+    const captionSample = [
+      t.nowInvoiceTitle,
+      "",
+      `${t.lblOrderId} <code>ADV-ORDER-TEST</code>`,
+      `${t.lblAmount} $25.00 USD (25,000 Coins)`,
+      `${t.lblSendExactly} <code>25.0</code> <b>USDT (TRC20)</b>`,
+      "",
+      t.lblDepositAddress,
+      `<code>TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf</code>`,
+      "",
+      t.nowQrHint,
+      t.nowNetworkWarning("USDT", "TRC20"),
+      t.nowAutoConfirmNote,
+    ].join("\n");
+
+    return (
+      kb.keyboard.length === 5 &&
+      kb.keyboard.flat().length === 9 &&
+      captionSample.length <= 1024 &&
+      matchReplyMenuAction(labels.ACCOUNT) === "account" &&
+      matchReplyMenuAction(labels.WALLET.replace(/\uFE0F/g, "")) === "wallet" &&
+      matchReplyMenuAction(labels.DEPOSIT) === "deposit" &&
+      matchReplyMenuAction(labels.CREATE_TASK) === "create_task" &&
+      matchReplyMenuAction(labels.CAMPAIGNS) === "campaigns" &&
+      matchReplyMenuAction(labels.TASKS) === "tasks" &&
+      matchReplyMenuAction(labels.SUBMISSIONS) === "submissions" &&
+      matchReplyMenuAction(labels.HISTORY) === "history" &&
+      matchReplyMenuAction(labels.HELP) === "help" &&
+      !JSON.stringify(kb).includes("web_app")
+    );
+  });
+
+  // Auto-detect Somali from sender1.language_code === "so" when preferred_language is unset
+  reg1.advertiser.preferred_language = null;
+  const autoLangSo = resolveAdvertiserLang(reg1.advertiser);
+  sentTelegramCalls.length = 0;
+  await handleAdvertiserMessage(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: wAfterDep,
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: autoLangSo,
+    },
+    "/start"
+  );
+  const soStartCall = sentTelegramCalls.at(-1);
+  const autoSoStartValid =
+    autoLangSo === "so" &&
+    String(soStartCall?.body?.text || "").includes("Xarunta Xayaysiiyaha Payvora") &&
+    JSON.stringify(soStartCall?.body?.reply_markup || {}).includes(MAIN_MENU_BY_LANG.so.WALLET);
+
+  // /language opens 10-language inline picker & selecting Arabic persists preferred_language
+  await handleAdvertiserMessage(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: wAfterDep,
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: resolveAdvertiserLang(reg1.advertiser),
+    },
+    "/language"
+  );
+  const langMenuCall = sentTelegramCalls.at(-1);
+  const langPickerHasAll10 = expectedLangCodes.every((c) =>
+    JSON.stringify(langMenuCall?.body?.reply_markup?.inline_keyboard || []).includes(`lang:set:${c}`)
+  );
+
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: wAfterDep,
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    { id: "cb-lang-ar", data: "lang:set:ar", message: { message_id: 980 } }
+  );
+  const arUpdatedBannerCall = sentTelegramCalls.at(-1);
+  const syncedAfterChoice = await syncAdvertiserAccount(db, { ...sender1, language_code: "en" });
+  const arPersistedAcrossSync =
+    reg1.advertiser.preferred_language === "ar" &&
+    resolveAdvertiserLang(syncedAfterChoice.advertiser, { id: sender1.id, language_code: "en" }) === "ar" &&
+    String(arUpdatedBannerCall?.body?.text || "").includes("تم تغيير اللغة") &&
+    JSON.stringify(arUpdatedBannerCall?.body?.reply_markup?.keyboard || []).includes(MAIN_MENU_BY_LANG.ar.DEPOSIT);
+
+  // Switch cleanly via /lang ru and tap Russian ReplyKeyboard wallet button
+  await handleAdvertiserMessage(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: wAfterDep,
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    "/lang ru"
+  );
+  await handleAdvertiserMessage(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: wAfterDep,
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+    },
+    MAIN_MENU_BY_LANG.ru.WALLET
+  );
+  const ruWalletCall = sentTelegramCalls.at(-1);
+  const ruFlowValid =
+    reg1.advertiser.preferred_language === "ru" &&
+    String(ruWalletCall?.body?.text || "").includes("Мой кошелёк рекламодателя");
+
+  recordTest(
+    "ADV-TEST-34",
+    "Advertiser Bot supports 10 native languages, /language switcher, persisted preference & localized ReplyKeyboards",
+    all10MetaPresent &&
+      langResolutionOk &&
+      allAdvMenusCompleteAndRouted &&
+      autoSoStartValid &&
+      langPickerHasAll10 &&
+      arPersistedAcrossSync &&
+      ruFlowValid,
+    "10 languages complete, auto=so, picker=10, ar persisted, ru wallet ok",
+    `10meta=${all10MetaPresent}, res=${langResolutionOk}, menus=${allAdvMenusCompleteAndRouted}, autoSo=${autoSoStartValid}, picker=${langPickerHasAll10}, ar=${arPersistedAcrossSync}, ru=${ruFlowValid}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 35: Worker Bot (telegram-webhook) 10-Language i18n, auto-detection & live language switching
+  // ------------------------------------------------------------------
+  const allWorker10Complete = expectedLangCodes.every((c) => {
+    const wt = WORKER_BOT_TEXTS[c];
+    return Boolean(
+      wt &&
+        wt.welcomeTitle.length > 5 &&
+        wt.btnStartApp.length > 3 &&
+        wt.btnLanguage.length > 3 &&
+        wt.joinTitle.length > 5 &&
+        wt.btnVerifyJoin.length > 3 &&
+        wt.helpMessage.length > 10
+    );
+  });
+
+  await import("../supabase/functions/telegram-webhook/index.ts");
+
+  const callWorkerWebhook = async (updatePayload: Record<string, unknown>) => {
+    if (!capturedWorkerServeHandler) throw new Error("telegram-webhook handler did not register on Deno.serve");
+    const req = new Request("https://mock.supabase.co/functions/v1/telegram-webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-telegram-bot-api-secret-token": mockEnv.TELEGRAM_WEBHOOK_SECRET,
+      },
+      body: JSON.stringify(updatePayload),
+    });
+    return await capturedWorkerServeHandler(req);
+  };
+
+  // Non-member with Somali Telegram client -> receives Somali Join Gate with Language button & ref param preserved
+  mockWorkerChannelStatus = "left";
+  sentTelegramCalls.length = 0;
+  await callWorkerWebhook({
+    update_id: 9101,
+    message: {
+      chat: { id: 770001, type: "private" },
+      from: { id: 770001, first_name: "Amina", language_code: "so" },
+      text: "/start ref_99",
+    },
+  });
+  const workerSoJoinCall = sentTelegramCalls.find((c) => c.bot === "worker" && c.method === "sendMessage");
+  const workerSoJoinValid =
+    String(workerSoJoinCall?.body?.text || "").includes("Ku Biir Kanaalka") &&
+    JSON.stringify(workerSoJoinCall?.body?.reply_markup?.inline_keyboard || []).includes("verify_channel_join:ref_99") &&
+    JSON.stringify(workerSoJoinCall?.body?.reply_markup?.inline_keyboard || []).includes("lang:menu:g_ref_99");
+
+  // Joined member taps lang:set:es:w_ref_99 -> edits Welcome message into Spanish & preserves start_param=ref_99
+  mockWorkerChannelStatus = "member";
+  sentTelegramCalls.length = 0;
+  await callWorkerWebhook({
+    update_id: 9102,
+    callback_query: {
+      id: "cb_w_es",
+      from: { id: 770001, first_name: "Amina", language_code: "so" },
+      message: { chat: { id: 770001, type: "private" }, message_id: 501 },
+      data: "lang:set:es:w_ref_99",
+    },
+  });
+  const workerEsEditCall = sentTelegramCalls.find((c) => c.bot === "worker" && c.method === "editMessageText");
+  const workerEsSwitchValid =
+    mockWorkerPreferredLangByTg.get(770001) === "es" &&
+    String(workerEsEditCall?.body?.text || "").includes("Bienvenido a Payvora") &&
+    JSON.stringify(workerEsEditCall?.body?.reply_markup?.inline_keyboard || []).includes("start_param=ref_99");
+
+  // New user with French language_code sends /help -> receives French help screen with Language button
+  sentTelegramCalls.length = 0;
+  await callWorkerWebhook({
+    update_id: 9103,
+    message: {
+      chat: { id: 770002, type: "private" },
+      from: { id: 770002, first_name: "Claire", language_code: "fr-FR" },
+      text: "/help",
+    },
+  });
+  const workerFrHelpCall = sentTelegramCalls.find((c) => c.bot === "worker" && c.method === "sendMessage");
+  const workerFrHelpValid =
+    String(workerFrHelpCall?.body?.text || "").includes("Besoin d'aide") &&
+    JSON.stringify(workerFrHelpCall?.body?.reply_markup?.inline_keyboard || []).includes("lang:menu:h");
+
+  recordTest(
+    "ADV-TEST-35",
+    "Worker Bot supports all 10 languages, auto-detects Telegram locale, translates Join Gate/Welcome/Help & persists /language",
+    allWorker10Complete && workerSoJoinValid && workerEsSwitchValid && workerFrHelpValid,
+    "all10=true, soJoin=true, esSwitch=true, frHelp=true",
+    `all10=${allWorker10Complete}, soJoin=${workerSoJoinValid}, esSwitch=${workerEsSwitchValid}, frHelp=${workerFrHelpValid}`
+  );
+
 
   // Summary
   const passedCount = results.filter((r) => r.passed).length;

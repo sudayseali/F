@@ -4,6 +4,8 @@
 
 import { formatCoinsAmount, formatUsdAmount } from "../validation.ts";
 import { cleanSecret } from "./auth-and-state.ts";
+import { BotLang } from "../bot-i18n.ts";
+import { getMainMenuButtons, MAIN_MENU_BY_LANG } from "./i18n.ts";
 
 export interface InlineButton {
   text: string;
@@ -23,17 +25,7 @@ export interface ReplyKeyboardMarkup {
   input_field_placeholder?: string;
 }
 
-export const MAIN_MENU_BUTTONS = {
-  ACCOUNT: "👤 My Account",
-  WALLET: "💼 My Wallet",
-  DEPOSIT: "💳 Deposit Funds",
-  CREATE_TASK: "➕ Create Task",
-  CAMPAIGNS: "📢 My Campaigns",
-  TASKS: "📋 My Tasks",
-  SUBMISSIONS: "📝 Task Submissions",
-  HISTORY: "🧾 Transaction History",
-  HELP: "🆘 Help / Support",
-} as const;
+export const MAIN_MENU_BUTTONS = MAIN_MENU_BY_LANG.en;
 
 export function getAdvertiserBotToken(): string {
   return cleanSecret("ADVERTISER_BOT_TOKEN");
@@ -183,6 +175,7 @@ export async function sendLoggedAdvertiserPhoto(
     photoUrl: string;
     caption: string;
     inlineKeyboard?: InlineButton[][];
+    proofOpenLinkText?: string;
   }
 ): Promise<{ delivered: boolean; messageId?: number }> {
   const payload: Record<string, unknown> = {
@@ -221,7 +214,7 @@ export async function sendLoggedAdvertiserPhoto(
     advertiserId: params.advertiserId,
     eventKey: params.eventKey,
     referenceId: params.referenceId,
-    text: `${params.caption}\n\n🖼 <a href="${escapeHtml(params.photoUrl)}">Open Proof Screenshot</a>`,
+    text: `${params.caption}\n\n🖼 <a href="${escapeHtml(params.photoUrl)}">${escapeHtml(params.proofOpenLinkText || "Open Proof Screenshot")}</a>`,
     inlineKeyboard: params.inlineKeyboard,
   });
 }
@@ -293,14 +286,15 @@ export async function sendLoggedAdvertiserQrPhoto(
   });
 }
 
-export function buildMainMenuReplyKeyboard(): ReplyKeyboardMarkup {
+export function buildMainMenuReplyKeyboard(lang: BotLang = "en"): ReplyKeyboardMarkup {
+  const buttons = getMainMenuButtons(lang);
   return {
     keyboard: [
-      [{ text: MAIN_MENU_BUTTONS.ACCOUNT }, { text: MAIN_MENU_BUTTONS.WALLET }],
-      [{ text: MAIN_MENU_BUTTONS.DEPOSIT }, { text: MAIN_MENU_BUTTONS.CREATE_TASK }],
-      [{ text: MAIN_MENU_BUTTONS.CAMPAIGNS }, { text: MAIN_MENU_BUTTONS.TASKS }],
-      [{ text: MAIN_MENU_BUTTONS.SUBMISSIONS }, { text: MAIN_MENU_BUTTONS.HISTORY }],
-      [{ text: MAIN_MENU_BUTTONS.HELP }],
+      [{ text: buttons.ACCOUNT }, { text: buttons.WALLET }],
+      [{ text: buttons.DEPOSIT }, { text: buttons.CREATE_TASK }],
+      [{ text: buttons.CAMPAIGNS }, { text: buttons.TASKS }],
+      [{ text: buttons.SUBMISSIONS }, { text: buttons.HISTORY }],
+      [{ text: buttons.HELP }],
     ],
     resize_keyboard: true,
     is_persistent: true,

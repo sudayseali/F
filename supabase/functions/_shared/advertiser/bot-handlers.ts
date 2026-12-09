@@ -1,7 +1,7 @@
 // supabase/functions/_shared/advertiser/bot-handlers.ts
-// Complete Pure-Telegram Bot workflows for Payvora Advertisers:
-// Account, Wallet, Automatic Deposits (NOWPayments + FaucetPay), Guided Task Creation,
-// Campaigns Management, Tasks Overview, Submission Proof Review, Ledger History, & Support.
+// Complete 10-Language Pure-Telegram Bot workflows for Payvora Advertisers:
+// Account, Wallet, Automatic Deposits (NOWPayments + FaucetPay + QR), Guided Task Creation,
+// Campaigns Management, Tasks Overview, Submission Proof Review, Ledger History, Language Switcher, & Support.
 
 import {
   COINS_PER_USD,
@@ -11,14 +11,22 @@ import {
   sanitizeString,
 } from "../validation.ts";
 import {
+  BotLang,
+  buildLanguagePickerRows,
+  getBotLanguageMeta,
+  isSupportedBotLang,
+  resolveBotLanguage,
+} from "../bot-i18n.ts";
+import {
   AdvertiserRecord,
   AdvertiserRuntimeConfig,
   AdvertiserWalletRecord,
   BotSession,
   clearBotSession,
   getBotSession,
-  loadAdvertiserRuntimeConfig,
+  resolveAdvertiserLang,
   saveBotSession,
+  setAdvertiserPreferredLanguage,
 } from "./auth-and-state.ts";
 import {
   buildMainMenuReplyKeyboard,
@@ -26,11 +34,11 @@ import {
   escapeHtml,
   formatMoneyWithCoins,
   InlineButton,
-  MAIN_MENU_BUTTONS,
   sendLoggedAdvertiserMessage,
   sendLoggedAdvertiserPhoto,
   sendLoggedAdvertiserQrPhoto,
 } from "./bot-ui.ts";
+import { AdvBotTexts, getAdvBotTexts, matchReplyMenuAction, MenuAction } from "./i18n.ts";
 import {
   buildFaucetPayCheckoutUrl,
   createFaucetPayCallbackSignature,
@@ -46,11 +54,6 @@ import { notifyWorkerOfAdvertiserDecision } from "./notifications.ts";
 import { generateQrPngBytes } from "./qr.ts";
 
 const TASK_CATEGORIES = ["Social", "Telegram", "YouTube", "App", "Sign Up", "Website", "Other"];
-const QUICK_REJECT_REASONS = [
-  "Screenshot does not clearly show task completion.",
-  "Submitted username or proof link does not match task instructions.",
-  "Required action was not completed or account is unverified.",
-];
 
 export interface AdvertiserBotContext {
   supabaseAdmin: any;
@@ -59,6 +62,11 @@ export interface AdvertiserBotContext {
   config: AdvertiserRuntimeConfig;
   chatId: number;
   clientIp: string;
+  lang?: BotLang;
+}
+
+function resolveCtxLang(ctx: AdvertiserBotContext): BotLang {
+  return ctx.lang || resolveAdvertiserLang(ctx.advertiser);
 }
 
 function getPublicWebhookBaseUrl(): string {
@@ -93,16 +101,19 @@ async function writeAdvertiserAuditLog(
   }
 }
 
-function parseTaskRewardInput(rawInput: string): { ok: boolean; usd?: number; error?: string } {
+function parseTaskRewardInput(
+  rawInput: string,
+  t: AdvBotTexts
+): { ok: boolean; usd?: number; error?: string } {
   const cleaned = rawInput.trim().toLowerCase();
-  if (!cleaned) return { ok: false, error: "Please enter a reward amount." };
+  if (!cleaned) return { ok: false, error: t.errRewardEmpty };
 
   const explicitUsd = cleaned.startsWith("$") || cleaned.includes("usd");
   const explicitCoins = cleaned.includes("coin");
   const numericStr = cleaned.replace(/[^0-9.]/g, "");
   const val = parseFloat(numericStr);
   if (!Number.isFinite(val) || val <= 0) {
-    return { ok: false, error: "Invalid number. Example: 50 (for 50 Coins) or $0.05." };
+    return { ok: false, error: t.errRewardInvalid };
   }
 
   let usd = 0;
@@ -116,17 +127,20 @@ function parseTaskRewardInput(rawInput: string): { ok: boolean; usd?: number; er
   return { ok: true, usd };
 }
 
-function validateTaskUrlInput(raw: string): { ok: boolean; url?: string; error?: string } {
+function validateTaskUrlInput(
+  raw: string,
+  t: AdvBotTexts
+): { ok: boolean; url?: string; error?: string } {
   const clean = sanitizeString(raw, 300);
-  if (!clean) return { ok: false, error: "Please enter a valid http:// or https:// URL, or tap Skip." };
+  if (!clean) return { ok: false, error: t.errUrlEmpty };
   try {
     const parsed = new URL(clean);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-      return { ok: false, error: "Target URL must begin with https:// or http://." };
+      return { ok: false, error: t.errUrlProtocol };
     }
     return { ok: true, url: parsed.toString() };
   } catch {
-    return { ok: false, error: "Invalid URL format. Example: https://t.me/YourChannel" };
+    return { ok: false, error: t.errUrlInvalid };
   }
 }
 
@@ -163,54 +177,80 @@ async function getAdvertiserDashboardCounters(supabaseAdmin: any, advertiserId: 
 
 export async function renderMainMenu(ctx: AdvertiserBotContext, _editMessageId?: number | null) {
   const { advertiser, wallet, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
   const counters = await getAdvertiserDashboardCounters(supabaseAdmin, advertiser.id);
 
   const displayName = advertiser.first_name
     ? escapeHtml(advertiser.first_name)
     : advertiser.username
     ? `@${escapeHtml(advertiser.username)}`
-    : "Advertiser";
+    : t.defaultAdvertiserName;
 
   const text = [
-    `🚀 <b>Payvora Advertiser Console</b>`,
-    `Welcome, <b>${displayName}</b>! Launch tasks and reach active Payvora workers directly from Telegram.`,
+    t.consoleTitle,
+    t.consoleWelcome(displayName),
     "",
-    `💼 <b>Available:</b> ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
-    `🔒 <b>Reserved:</b> ${escapeHtml(formatMoneyWithCoins(wallet.reserved_balance))}`,
-    `📢 <b>Active Campaigns:</b> ${counters.activeCampaigns}  |  ✅ <b>Completed:</b> ${counters.completedCampaigns}`,
-    `📝 <b>Pending Submissions:</b> ${counters.pendingSubmissions}`,
+    `${t.lblAvailable} ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
+    `${t.lblReserved} ${escapeHtml(formatMoneyWithCoins(wallet.reserved_balance))}`,
+    `${t.lblActiveCampaigns} ${counters.activeCampaigns}  |  ${t.lblCompleted} ${counters.completedCampaigns}`,
+    `${t.lblPendingSubmissions} ${counters.pendingSubmissions}`,
     "",
-    `Use the menu keyboard below to navigate:`,
+    t.consoleFooter,
   ].join("\n");
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text,
-    replyKeyboard: buildMainMenuReplyKeyboard(),
+    replyKeyboard: buildMainMenuReplyKeyboard(lang),
+  });
+}
+
+async function renderLanguageMenu(ctx: AdvertiserBotContext, editMessageId?: number | null) {
+  const { chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
+  const curMeta = getBotLanguageMeta(lang);
+
+  const pickerRows = buildLanguagePickerRows("lang:set", lang);
+  const keyboard: InlineButton[][] = [
+    ...pickerRows,
+    [{ text: t.btnMainMenu, callback_data: "menu:home" }],
+  ];
+
+  await sendLoggedAdvertiserMessage(supabaseAdmin, {
+    telegramId: chatId,
+    text: `${t.langMenuTitle}\n\n${t.langMenuBody(`${curMeta.flag} ${curMeta.nativeLabel}`)}`,
+    inlineKeyboard: keyboard,
+    editMessageId,
   });
 }
 
 async function renderAccountScreen(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { advertiser, wallet, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
+  const curMeta = getBotLanguageMeta(lang);
   const counters = await getAdvertiserDashboardCounters(supabaseAdmin, advertiser.id);
-  const statusEmoji = advertiser.status === "active" ? "🟢 Active" : "🔴 Suspended";
+  const statusEmoji = advertiser.status === "active" ? t.statusActive : t.statusSuspended;
 
   const text = [
-    "👤 <b>My Advertiser Account</b>",
+    t.accountTitle,
     "",
-    `🆔 <b>Telegram ID:</b> <code>${advertiser.telegram_id}</code>`,
-    `🔖 <b>Account Ref:</b> <code>${advertiser.id.slice(0, 8)}</code>`,
-    `👤 <b>Username:</b> ${advertiser.username ? `@${escapeHtml(advertiser.username)}` : "Not set"}`,
-    `🛡 <b>Status:</b> ${statusEmoji}`,
-    `📅 <b>Registered:</b> ${new Date(advertiser.created_at).toISOString().slice(0, 10)}`,
+    `${t.lblTelegramId} <code>${advertiser.telegram_id}</code>`,
+    `${t.lblAccountRef} <code>${advertiser.id.slice(0, 8)}</code>`,
+    `${t.lblUsername} ${advertiser.username ? `@${escapeHtml(advertiser.username)}` : t.notSet}`,
+    `${t.lblStatus} ${statusEmoji}`,
+    `${t.lblRegistered} ${new Date(advertiser.created_at).toISOString().slice(0, 10)}`,
+    `${t.lblLanguage} ${curMeta.flag} ${escapeHtml(curMeta.nativeLabel)}`,
     "",
-    `💼 <b>Available Balance:</b> ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
-    `🔒 <b>Reserved Balance:</b> ${escapeHtml(formatMoneyWithCoins(wallet.reserved_balance))}`,
-    `📥 <b>Total Deposited:</b> $${formatUsdAmount(wallet.total_deposited, 4)}`,
-    `💸 <b>Total Campaign Spend:</b> $${formatUsdAmount(wallet.total_spent, 4)}`,
-    `📢 <b>Active Campaigns:</b> ${counters.activeCampaigns}`,
-    `✅ <b>Completed Campaigns:</b> ${counters.completedCampaigns}`,
-    `📝 <b>Pending Submissions:</b> ${counters.pendingSubmissions}`,
+    `${t.lblAvailBalance} ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
+    `${t.lblResBalance} ${escapeHtml(formatMoneyWithCoins(wallet.reserved_balance))}`,
+    `${t.lblTotalDeposited} $${formatUsdAmount(wallet.total_deposited, 4)}`,
+    `${t.lblTotalCampaignSpend} $${formatUsdAmount(wallet.total_spent, 4)}`,
+    `${t.lblActiveCampaigns} ${counters.activeCampaigns}`,
+    `${t.lblCompleted} ${counters.completedCampaigns}`,
+    `${t.lblPendingSubmissions} ${counters.pendingSubmissions}`,
   ].join("\n");
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -218,10 +258,13 @@ async function renderAccountScreen(ctx: AdvertiserBotContext, editMessageId?: nu
     text,
     inlineKeyboard: [
       [
-        { text: "💳 Deposit Funds", callback_data: "menu:deposit" },
-        { text: "➕ Create Task", callback_data: "menu:create_task" },
+        { text: t.btnDepositFunds, callback_data: "menu:deposit" },
+        { text: t.btnCreateTask, callback_data: "menu:create_task" },
       ],
-      [{ text: "⬅️ Main Menu", callback_data: "menu:home" }],
+      [
+        { text: t.btnLanguage, callback_data: "lang:menu" },
+        { text: t.btnMainMenu, callback_data: "menu:home" },
+      ],
     ],
     editMessageId,
   });
@@ -229,17 +272,20 @@ async function renderAccountScreen(ctx: AdvertiserBotContext, editMessageId?: nu
 
 async function renderWalletScreen(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { wallet, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
+
   const text = [
-    "💼 <b>My Advertiser Wallet</b>",
-    "<i>Your advertiser funds are isolated in an append-only ledger separate from worker earnings.</i>",
+    t.walletTitle,
+    t.walletSubtitle,
     "",
-    `💵 <b>Available Balance:</b> ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
-    `🔒 <b>Reserved in Campaigns:</b> ${escapeHtml(formatMoneyWithCoins(wallet.reserved_balance))}`,
-    `📥 <b>Total Deposited:</b> $${formatUsdAmount(wallet.total_deposited, 4)}`,
-    `📤 <b>Total Spent:</b> $${formatUsdAmount(wallet.total_spent, 4)}`,
-    `↩️ <b>Total Refunded:</b> $${formatUsdAmount(wallet.total_refunded, 4)}`,
+    `${t.lblAvailBalance} ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
+    `${t.lblResInCampaigns} ${escapeHtml(formatMoneyWithCoins(wallet.reserved_balance))}`,
+    `${t.lblTotalDeposited} $${formatUsdAmount(wallet.total_deposited, 4)}`,
+    `${t.lblTotalSpent} $${formatUsdAmount(wallet.total_spent, 4)}`,
+    `${t.lblTotalRefunded} $${formatUsdAmount(wallet.total_refunded, 4)}`,
     "",
-    "ℹ️ Conversion rate: <b>1,000 Coins = $1.00 USD</b>",
+    t.conversionRateNote,
   ].join("\n");
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -247,10 +293,10 @@ async function renderWalletScreen(ctx: AdvertiserBotContext, editMessageId?: num
     text,
     inlineKeyboard: [
       [
-        { text: "💳 Deposit Funds", callback_data: "menu:deposit" },
-        { text: "🧾 Transaction History", callback_data: "menu:history" },
+        { text: t.btnDepositFunds, callback_data: "menu:deposit" },
+        { text: t.btnTxHistory, callback_data: "menu:history" },
       ],
-      [{ text: "⬅️ Main Menu", callback_data: "menu:home" }],
+      [{ text: t.btnMainMenu, callback_data: "menu:home" }],
     ],
     editMessageId,
   });
@@ -267,6 +313,8 @@ function isDepositProviderEnabled(
 
 async function renderDepositProviderMenu(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { config, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
   const showNow = config.enable_nowpayments_deposit !== false;
   const showFp = config.enable_faucetpay_deposit !== false;
 
@@ -274,12 +322,12 @@ async function renderDepositProviderMenu(ctx: AdvertiserBotContext, editMessageI
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       text: [
-        "💳 <b>Deposit Funds</b>",
+        t.depositTitle,
         "",
-        "⏸ <b>Deposits are currently paused by Payvora Administration.</b>",
-        "Please check back later or contact support if you need assistance.",
+        t.depositsPausedTitle,
+        t.depositsPausedBody,
       ].join("\n"),
-      inlineKeyboard: [[{ text: "⬅️ Main Menu", callback_data: "menu:home" }]],
+      inlineKeyboard: [[{ text: t.btnMainMenu, callback_data: "menu:home" }]],
       editMessageId,
     });
     return;
@@ -292,33 +340,37 @@ async function renderDepositProviderMenu(ctx: AdvertiserBotContext, editMessageI
   const keyboard: InlineButton[][] = [];
 
   if (showNow) {
-    providerLines.push(`• <b>NOWPayments:</b> ${nowOk ? "🟢 Active (USDT / USDC)" : "🟡 Pending API credentials"}`);
+    providerLines.push(
+      `• <b>${t.providerNowLabel}:</b> ${nowOk ? `${t.providerStatusActive} (USDT / USDC)` : t.providerStatusPending}`
+    );
     keyboard.push([
       {
-        text: nowOk ? "💎 NOWPayments (USDT / USDC)" : "💎 NOWPayments (Check Status)",
+        text: nowOk ? t.providerNowBtnActive : t.providerNowBtnCheck,
         callback_data: "dep:prov:nowpayments",
       },
     ]);
   }
   if (showFp) {
-    providerLines.push(`• <b>FaucetPay Merchant:</b> ${fpOk ? "🟢 Active (Merchant Checkout)" : "🟡 Pending merchant configuration"}`);
+    providerLines.push(
+      `• <b>${t.providerFpLabel}:</b> ${fpOk ? t.providerStatusActive : t.providerStatusPending}`
+    );
     keyboard.push([
       {
-        text: fpOk ? "⚡ FaucetPay Merchant" : "⚡ FaucetPay Merchant (Check Status)",
+        text: fpOk ? t.providerFpBtnActive : t.providerFpBtnCheck,
         callback_data: "dep:prov:faucetpay",
       },
     ]);
   }
-  keyboard.push([{ text: "⬅️ Main Menu", callback_data: "menu:home" }]);
+  keyboard.push([{ text: t.btnMainMenu, callback_data: "menu:home" }]);
 
   const text = [
-    "💳 <b>Deposit Funds</b>",
-    `Minimum Deposit: <b>$${config.min_deposit_usd.toFixed(2)}</b>  |  Maximum: <b>$${config.max_deposit_usd.toFixed(2)}</b>`,
+    t.depositTitle,
+    t.minMaxDepositLine(config.min_deposit_usd.toFixed(2), config.max_deposit_usd.toFixed(2)),
     "",
-    "Choose your automatic payment provider:",
+    t.chooseProviderPrompt,
     ...providerLines,
     "",
-    "<i>Wallet balances are credited automatically only after final verified payment confirmation.</i>",
+    t.depositAutoCreditNote,
   ].join("\n");
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -335,20 +387,22 @@ async function handleDepositProviderSelection(
   editMessageId?: number | null
 ) {
   const { advertiser, config, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
 
   if (!isDepositProviderEnabled(config, provider)) {
     await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
-    const label = provider === "nowpayments" ? "NOWPayments" : "FaucetPay Merchant";
+    const label = provider === "nowpayments" ? t.providerNowLabel : t.providerFpLabel;
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       text: [
-        `⏸ <b>${label} Temporarily Disabled</b>`,
+        t.providerDisabledTitle(label),
         "",
-        `${label} deposits are currently hidden by Payvora Admin. Please select another available payment method.`,
+        t.providerDisabledBody(label),
       ].join("\n"),
       inlineKeyboard: [
-        [{ text: "💳 View Available Providers", callback_data: "menu:deposit" }],
-        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+        [{ text: t.btnViewProviders, callback_data: "menu:deposit" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }],
       ],
       editMessageId,
     });
@@ -361,15 +415,15 @@ async function handleDepositProviderSelection(
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
         text: [
-          "💎 <b>NOWPayments Unavailable</b>",
+          t.nowUnavailableTitle,
           "",
           escapeHtml(res.error || "NOWPayments merchant account is not configured yet."),
           "",
-          "Please contact support or try FaucetPay if enabled.",
+          t.nowUnavailableHint,
         ].join("\n"),
         inlineKeyboard: [
-          [{ text: "⬅️ Back to Providers", callback_data: "menu:deposit" }],
-          [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+          [{ text: t.btnBackToProviders, callback_data: "menu:deposit" }],
+          [{ text: t.btnMainMenu, callback_data: "menu:home" }],
         ],
         editMessageId,
       });
@@ -393,11 +447,11 @@ async function handleDepositProviderSelection(
       }
       buttons.push(row);
     }
-    buttons.push([{ text: "⬅️ Back", callback_data: "menu:deposit" }]);
+    buttons.push([{ text: t.btnBack, callback_data: "menu:deposit" }]);
 
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "💎 <b>Select Verified Network (NOWPayments)</b>\n\nOnly active networks enabled on Payvora's NOWPayments merchant account are shown:",
+      text: `${t.selectNowNetworkTitle}\n\n${t.selectNowNetworkBody}`,
       inlineKeyboard: buttons,
       editMessageId,
     });
@@ -410,13 +464,13 @@ async function handleDepositProviderSelection(
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       text: [
-        "⚡ <b>FaucetPay Merchant Unavailable</b>",
+        t.fpUnavailableTitle,
         "",
         escapeHtml(fpRes.error || "FaucetPay Merchant API is not enabled on this server yet."),
       ].join("\n"),
       inlineKeyboard: [
-        [{ text: "⬅️ Back to Providers", callback_data: "menu:deposit" }],
-        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+        [{ text: t.btnBackToProviders, callback_data: "menu:deposit" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }],
       ],
       editMessageId,
     });
@@ -440,11 +494,11 @@ async function handleDepositProviderSelection(
     }
     buttons.push(row);
   }
-  buttons.push([{ text: "⬅️ Back", callback_data: "menu:deposit" }]);
+  buttons.push([{ text: t.btnBack, callback_data: "menu:deposit" }]);
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
-    text: "⚡ <b>Select Asset (FaucetPay Merchant)</b>\n\nSelect the cryptocurrency you want to pay with via FaucetPay:",
+    text: `${t.selectFpAssetTitle}\n\n${t.selectFpAssetBody}`,
     inlineKeyboard: buttons,
     editMessageId,
   });
@@ -457,6 +511,9 @@ async function promptDepositAmount(
   editMessageId?: number | null
 ) {
   const { advertiser, config, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
+
   if (!isDepositProviderEnabled(config, provider)) {
     await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
     await renderDepositProviderMenu(ctx, editMessageId);
@@ -470,8 +527,8 @@ async function promptDepositAmount(
   if (!option) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "❌ Unsupported asset or network selected. Please start deposit again.",
-      inlineKeyboard: [[{ text: "💳 Deposit Funds", callback_data: "menu:deposit" }]],
+      text: t.unsupportedAssetErr,
+      inlineKeyboard: [[{ text: t.btnDepositFunds, callback_data: "menu:deposit" }]],
       editMessageId,
     });
     return;
@@ -490,10 +547,10 @@ async function promptDepositAmount(
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text: [
-      `💵 <b>Enter Deposit Amount (USD)</b>`,
-      `Selected: <b>${escapeHtml(option.label)}</b>`,
+      t.enterDepositAmountTitle,
+      `${t.lblSelected} <b>${escapeHtml(option.label)}</b>`,
       "",
-      `Tap a quick amount or type a USD amount between <b>$${minAmt.toFixed(2)}</b> and <b>$${config.max_deposit_usd.toFixed(2)}</b>:`,
+      t.enterDepositAmountPrompt(minAmt.toFixed(2), config.max_deposit_usd.toFixed(2)),
     ].join("\n"),
     inlineKeyboard: [
       [
@@ -506,7 +563,7 @@ async function promptDepositAmount(
         { text: "$100", callback_data: "dep:amt:100" },
         { text: "$250", callback_data: "dep:amt:250" },
       ],
-      [{ text: "❌ Cancel", callback_data: "menu:deposit" }],
+      [{ text: t.btnCancel, callback_data: "menu:deposit" }],
     ],
     editMessageId,
   });
@@ -519,6 +576,9 @@ async function createAndShowDepositInvoice(
   editMessageId?: number | null
 ) {
   const { advertiser, config, chatId, supabaseAdmin, clientIp } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
+
   const provider = sessionDraft.provider as "nowpayments" | "faucetpay";
   const asset = String(sessionDraft.asset || "");
   const network = String(sessionDraft.network || "");
@@ -536,8 +596,8 @@ async function createAndShowDepositInvoice(
   if (!Number.isFinite(amountUsd) || amountUsd < minAmt || amountUsd > config.max_deposit_usd) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: `❌ Deposit amount must be between <b>$${minAmt.toFixed(2)}</b> and <b>$${config.max_deposit_usd.toFixed(2)}</b> USD. Please type another amount:`,
-      inlineKeyboard: [[{ text: "❌ Cancel", callback_data: "menu:deposit" }]],
+      text: t.depositRangeErr(minAmt.toFixed(2), config.max_deposit_usd.toFixed(2)),
+      inlineKeyboard: [[{ text: t.btnCancel, callback_data: "menu:deposit" }]],
     });
     return;
   }
@@ -558,10 +618,10 @@ async function createAndShowDepositInvoice(
     if (!created.ok || !created.paymentId || !created.payAddress) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: `❌ Could not create NOWPayments invoice: ${escapeHtml(created.error || "Unknown error")}`,
+        text: t.nowCreateInvoiceErr(escapeHtml(created.error || "Unknown error")),
         inlineKeyboard: [
-          [{ text: "🔄 Try Again", callback_data: "dep:prov:nowpayments" }],
-          [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+          [{ text: t.btnTryAgain, callback_data: "dep:prov:nowpayments" }],
+          [{ text: t.btnMainMenu, callback_data: "menu:home" }],
         ],
         editMessageId,
       });
@@ -598,18 +658,18 @@ async function createAndShowDepositInvoice(
     });
 
     const nowPaymentsCaption = [
-      "🧾 <b>NOWPayments Deposit Invoice</b>",
+      t.nowInvoiceTitle,
       "",
-      `🆔 <b>Order ID:</b> <code>${escapeHtml(orderId)}</code>`,
-      `💵 <b>Amount:</b> $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
-      `💎 <b>Send Exactly:</b> <code>${created.payAmount}</code> <b>${escapeHtml(asset)} (${escapeHtml(network)})</b>`,
+      `${t.lblOrderId} <code>${escapeHtml(orderId)}</code>`,
+      `${t.lblAmount} $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
+      `${t.lblSendExactly} <code>${created.payAmount}</code> <b>${escapeHtml(asset)} (${escapeHtml(network)})</b>`,
       "",
-      `📬 <b>Deposit Address (tap to copy):</b>`,
+      t.lblDepositAddress,
       `<code>${escapeHtml(created.payAddress)}</code>`,
       "",
-      `📷 <i>Scan the QR code above or tap the address to copy.</i>`,
-      `⚠️ Send ONLY <b>${escapeHtml(asset)}</b> on the <b>${escapeHtml(network)}</b> network. Sending another coin or network can cause permanent loss.`,
-      `⏳ Your wallet credits automatically once the network confirms &amp; NOWPayments finalizes the transaction.`,
+      t.nowQrHint,
+      t.nowNetworkWarning(escapeHtml(asset), escapeHtml(network)),
+      t.nowAutoConfirmNote,
     ].join("\n");
 
     const nowQrPng = await generateQrPngBytes(created.payAddress);
@@ -623,8 +683,8 @@ async function createAndShowDepositInvoice(
       filename: `${orderId}-qr.png`,
       caption: nowPaymentsCaption,
       inlineKeyboard: [
-        [{ text: "💼 Check Wallet", callback_data: "menu:wallet" }],
-        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+        [{ text: t.btnCheckWallet, callback_data: "menu:wallet" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }],
       ],
       editMessageId,
     });
@@ -650,7 +710,7 @@ async function createAndShowDepositInvoice(
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       text: `❌ ${escapeHtml(fpCheckout.error || "FaucetPay checkout unavailable.")}`,
-      inlineKeyboard: [[{ text: "⬅️ Back", callback_data: "menu:deposit" }]],
+      inlineKeyboard: [[{ text: t.btnBack, callback_data: "menu:deposit" }]],
       editMessageId,
     });
     return;
@@ -682,13 +742,13 @@ async function createAndShowDepositInvoice(
   });
 
   const faucetPayCaption = [
-    "⚡ <b>FaucetPay Merchant Deposit Invoice</b>",
+    t.fpInvoiceTitle,
     "",
-    `🆔 <b>Order ID:</b> <code>${escapeHtml(orderId)}</code>`,
-    `💵 <b>Amount:</b> $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
-    `💎 <b>Asset:</b> ${escapeHtml(asset)} (FaucetPay)`,
+    `${t.lblOrderId} <code>${escapeHtml(orderId)}</code>`,
+    `${t.lblAmount} $${amountUsd.toFixed(2)} USD (${escapeHtml(formatCoinsAmount(amountUsd))})`,
+    `${t.lblAsset} ${escapeHtml(asset)} (FaucetPay)`,
     "",
-    "📷 <i>Scan the QR code above or tap the button below to complete payment on FaucetPay. Your Payvora Advertiser Wallet will credit automatically once verified.</i>",
+    t.fpQrHint,
   ].join("\n");
 
   const fpQrPng = await generateQrPngBytes(fpCheckout.checkoutUrl);
@@ -702,9 +762,9 @@ async function createAndShowDepositInvoice(
     filename: `${orderId}-faucetpay-qr.png`,
     caption: faucetPayCaption,
     inlineKeyboard: [
-      [{ text: "⚡ Pay via FaucetPay Checkout", url: fpCheckout.checkoutUrl }],
-      [{ text: "💼 Check Wallet", callback_data: "menu:wallet" }],
-      [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+      [{ text: t.btnPayViaFaucetPay, url: fpCheckout.checkoutUrl }],
+      [{ text: t.btnCheckWallet, callback_data: "menu:wallet" }],
+      [{ text: t.btnMainMenu, callback_data: "menu:home" }],
     ],
     editMessageId,
   });
@@ -712,20 +772,22 @@ async function createAndShowDepositInvoice(
 
 async function startCreateTaskWizard(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { advertiser, wallet, config, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
 
   if (wallet.available_balance <= 0) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       text: [
-        "➕ <b>Create Task</b>",
+        t.btnCreateTask.replace(/^/, ""),
         "",
-        `💼 Available Balance: <b>${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}</b>`,
+        `${t.lblAvailBalance} <b>${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}</b>`,
         "",
-        `You need available funds in your Advertiser Wallet before launching a task (min reward $${config.min_task_reward_usd} x ${config.min_task_slots} slots).`,
+        t.createTaskNeedFundsBody(String(config.min_task_reward_usd), config.min_task_slots),
       ].join("\n"),
       inlineKeyboard: [
-        [{ text: "💳 Deposit Funds", callback_data: "menu:deposit" }],
-        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+        [{ text: t.btnDepositFunds, callback_data: "menu:deposit" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }],
       ],
       editMessageId,
     });
@@ -736,12 +798,79 @@ async function startCreateTaskWizard(ctx: AdvertiserBotContext, editMessageId?: 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text: [
-      "➕ <b>Create New Task — Step 1/7: Title</b>",
+      t.step1Title,
       "",
-      "Enter a clear, concise title for workers (3–100 characters).",
-      "<i>Example: Follow our Telegram Channel &amp; react to latest post</i>",
+      t.step1Prompt,
+      t.step1Example,
     ].join("\n"),
-    inlineKeyboard: [[{ text: "❌ Cancel", callback_data: "tsk:cancel" }]],
+    inlineKeyboard: [[{ text: t.btnCancel, callback_data: "tsk:cancel" }]],
+    editMessageId,
+  });
+}
+
+async function sendRewardStepPrompt(ctx: AdvertiserBotContext, editMessageId?: number | null) {
+  const { config, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
+  await sendLoggedAdvertiserMessage(supabaseAdmin, {
+    telegramId: chatId,
+    text: [
+      t.step5Title,
+      "",
+      t.step5Allowed(
+        formatCoinsAmount(config.min_task_reward_usd),
+        config.min_task_reward_usd,
+        formatCoinsAmount(config.max_task_reward_usd),
+        config.max_task_reward_usd
+      ),
+      t.step5Prompt,
+    ].join("\n"),
+    inlineKeyboard: [
+      [
+        { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
+        { text: "75 Coins ($0.075)", callback_data: "tsk:rwd:0.075" },
+      ],
+      [
+        { text: "100 Coins ($0.10)", callback_data: "tsk:rwd:0.1" },
+        { text: "250 Coins ($0.25)", callback_data: "tsk:rwd:0.25" },
+      ],
+      [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
+    ],
+    editMessageId,
+  });
+}
+
+async function sendSlotsStepPrompt(ctx: AdvertiserBotContext, editMessageId?: number | null) {
+  const { config, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
+  await sendLoggedAdvertiserMessage(supabaseAdmin, {
+    telegramId: chatId,
+    text: `${t.step6Title}\n\n${t.step6Prompt(config.min_task_slots, config.max_task_slots)}`,
+    inlineKeyboard: [
+      [
+        { text: t.slotBtnLabel(10), callback_data: "tsk:slt:10" },
+        { text: t.slotBtnLabel(25), callback_data: "tsk:slt:25" },
+        { text: t.slotBtnLabel(50), callback_data: "tsk:slt:50" },
+        { text: t.slotBtnLabel(100), callback_data: "tsk:slt:100" },
+      ],
+      [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
+    ],
+    editMessageId,
+  });
+}
+
+async function sendProofStepPrompt(ctx: AdvertiserBotContext, editMessageId?: number | null) {
+  const { chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
+  await sendLoggedAdvertiserMessage(supabaseAdmin, {
+    telegramId: chatId,
+    text: `${t.step7Title}\n\n${t.step7Prompt}`,
+    inlineKeyboard: [
+      [{ text: t.btnUseDefaultProof, callback_data: "tsk:prf:default" }],
+      [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
+    ],
     editMessageId,
   });
 }
@@ -752,6 +881,8 @@ async function renderTaskConfirmationSummary(
   editMessageId?: number | null
 ) {
   const { advertiser, wallet, config, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const rewardUsd = Number(draft.rewardUsd || 0);
   const slots = Number(draft.slots || 0);
   const feeRate = config.platform_fee_percent / 100;
@@ -773,33 +904,31 @@ async function renderTaskConfirmationSummary(
   });
 
   const text = [
-    "📋 <b>Review &amp; Confirm Task — Step 7/7</b>",
+    t.reviewTitle,
     "",
-    `📝 <b>Title:</b> ${escapeHtml(draft.title)}`,
-    `🏷 <b>Category:</b> ${escapeHtml(draft.category)}`,
-    `🔗 <b>Target URL:</b> ${draft.targetUrl ? escapeHtml(draft.targetUrl) : "None"}`,
-    `📸 <b>Proof Required:</b> ${escapeHtml(draft.proofInstructions)}`,
+    `${t.lblTaskTitle} ${escapeHtml(draft.title)}`,
+    `${t.lblCategory} ${escapeHtml(draft.category)}`,
+    `${t.lblTargetUrl} ${draft.targetUrl ? escapeHtml(draft.targetUrl) : t.noneLabel}`,
+    `${t.lblProofReq} ${escapeHtml(draft.proofInstructions)}`,
     "",
-    `🪙 <b>Reward / Worker:</b> ${escapeHtml(formatMoneyWithCoins(rewardUsd))}`,
-    `👥 <b>Total Slots:</b> ${slots}`,
-    `🔒 <b>Worker Reward Pool (Escrow):</b> $${formatUsdAmount(workerPool, 4)}`,
-    `🏛 <b>Platform Fee (${config.platform_fee_percent}% Upfront):</b> $${formatUsdAmount(feeAmount, 4)}`,
-    `💰 <b>Total Charged Now:</b> <b>${escapeHtml(formatMoneyWithCoins(grossBudget))}</b>`,
+    `${t.lblRewardPerWorker} ${escapeHtml(formatMoneyWithCoins(rewardUsd))}`,
+    `${t.lblTotalSlots} ${slots}`,
+    `${t.lblWorkerPoolEscrow} $${formatUsdAmount(workerPool, 4)}`,
+    `${t.lblPlatformFee(config.platform_fee_percent)} $${formatUsdAmount(feeAmount, 4)}`,
+    `${t.lblTotalChargedNow} <b>${escapeHtml(formatMoneyWithCoins(grossBudget))}</b>`,
     "",
-    `💼 <b>Your Available Balance:</b> ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
-    hasFunds
-      ? "✅ Worker rewards are protected in escrow; platform fee is billed once upon launch."
-      : "❌ <b>Insufficient available balance.</b> Please deposit funds first.",
+    `${t.lblYourAvailBalance} ${escapeHtml(formatMoneyWithCoins(wallet.available_balance))}`,
+    hasFunds ? t.reviewFundsOkNote : t.reviewFundsLowNote,
   ].join("\n");
 
   const buttons: InlineButton[][] = hasFunds
     ? [
-        [{ text: "✅ Confirm & Publish Task", callback_data: "tsk:confirm" }],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
+        [{ text: t.btnConfirmLaunch, callback_data: "tsk:confirm" }],
+        [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
       ]
     : [
-        [{ text: "💳 Deposit Funds", callback_data: "menu:deposit" }],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
+        [{ text: t.btnDepositFunds, callback_data: "menu:deposit" }],
+        [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
       ];
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -816,6 +945,8 @@ async function renderCampaignsOrTasksList(
   editMessageId?: number | null
 ) {
   const { advertiser, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const { data: rows } = await supabaseAdmin
     .from("advertiser_campaigns")
     .select("*, task:tasks(id, current_completions, max_completions, status)")
@@ -827,10 +958,10 @@ async function renderCampaignsOrTasksList(
   if (list.length === 0) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: `📢 <b>${mode === "campaigns" ? "My Campaigns" : "My Tasks"}</b>\n\nYou have not launched any campaigns yet.`,
+      text: `${t.emptyCampaignsTitle(mode)}\n\n${t.emptyCampaignsBody}`,
       inlineKeyboard: [
-        [{ text: "➕ Create Your First Task", callback_data: "menu:create_task" }],
-        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+        [{ text: t.btnCreateFirstTask, callback_data: "menu:create_task" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }],
       ],
       editMessageId,
     });
@@ -838,9 +969,7 @@ async function renderCampaignsOrTasksList(
   }
 
   const lines = [
-    mode === "campaigns"
-      ? "📢 <b>My Advertiser Campaigns</b>"
-      : "📋 <b>My Published Tasks</b>",
+    mode === "campaigns" ? t.listCampaignsTitle : t.listTasksTitle,
     "",
   ];
   const buttons: InlineButton[][] = [];
@@ -860,19 +989,19 @@ async function renderCampaignsOrTasksList(
 
     lines.push(
       `${icon} <b>${escapeHtml(c.title)}</b>`,
-      `   • Status: <b>${escapeHtml(c.status.toUpperCase())}</b> | Progress: <b>${done}/${total}</b>`,
-      `   • Reward: ${escapeHtml(formatCoinsAmount(c.reward_per_worker))} | Reserved: $${formatUsdAmount(c.reserved_remaining, 4)}`,
+      t.campaignProgressLine(escapeHtml(c.status.toUpperCase()), done, total),
+      t.campaignBudgetLine(escapeHtml(formatCoinsAmount(c.reward_per_worker)), formatUsdAmount(c.reserved_remaining, 4)),
       ""
     );
 
     if (c.status === "active" || c.status === "paused") {
-      buttons.push([{ text: `⚙️ Manage: ${c.title.slice(0, 28)}`, callback_data: `cmp:view:${c.id}` }]);
+      buttons.push([{ text: t.btnManageCampaign(c.title.slice(0, 28)), callback_data: `cmp:view:${c.id}` }]);
     }
   }
 
   buttons.push([
-    { text: "➕ Create Task", callback_data: "menu:create_task" },
-    { text: "🏠 Main Menu", callback_data: "menu:home" },
+    { text: t.btnCreateTask, callback_data: "menu:create_task" },
+    { text: t.btnMainMenu, callback_data: "menu:home" },
   ]);
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -885,6 +1014,8 @@ async function renderCampaignsOrTasksList(
 
 async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: string, editMessageId?: number | null) {
   const { advertiser, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const { data: camp } = await supabaseAdmin
     .from("advertiser_campaigns")
     .select("*, task:tasks(id, current_completions, max_completions, status, target_url)")
@@ -895,8 +1026,8 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
   if (!camp) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "❌ Campaign not found or does not belong to your account.",
-      inlineKeyboard: [[{ text: "⬅️ My Campaigns", callback_data: "menu:campaigns" }]],
+      text: t.campaignNotFound,
+      inlineKeyboard: [[{ text: t.btnMyCampaigns, callback_data: "menu:campaigns" }]],
       editMessageId,
     });
     return;
@@ -910,34 +1041,34 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
     .eq("status", "pending");
 
   const text = [
-    `⚙️ <b>Campaign Details</b>`,
+    t.campaignDetailsTitle,
     "",
-    `📝 <b>Title:</b> ${escapeHtml(camp.title)}`,
-    `📊 <b>Status:</b> ${escapeHtml(camp.status.toUpperCase())}`,
-    `✅ <b>Completed:</b> ${Number(tObj?.current_completions || 0)} / ${Number(camp.total_slots)}`,
-    `⏳ <b>Pending Review:</b> ${Number(pendingCnt || 0)}`,
-    `🪙 <b>Reward / Worker:</b> ${escapeHtml(formatMoneyWithCoins(camp.reward_per_worker))}`,
-    `💵 <b>Worker Pool:</b> $${formatUsdAmount(camp.worker_pool_amount, 4)} | 🏛 <b>Fee:</b> $${formatUsdAmount(camp.platform_fee_amount, 4)}`,
-    `💰 <b>Total Billed:</b> $${formatUsdAmount(camp.gross_budget, 4)}`,
-    `🔒 <b>Escrow Remaining:</b> $${formatUsdAmount(camp.reserved_remaining, 4)}`,
-    `💸 <b>Spent:</b> $${formatUsdAmount(camp.spent_amount, 4)} | ↩️ <b>Refunded:</b> $${formatUsdAmount(camp.refunded_amount, 4)}`,
+    `${t.lblTaskTitle} ${escapeHtml(camp.title)}`,
+    `${t.lblStatus} ${escapeHtml(camp.status.toUpperCase())}`,
+    `${t.lblCompletedCount} ${Number(tObj?.current_completions || 0)} / ${Number(camp.total_slots)}`,
+    `${t.lblPendingReviewCount} ${Number(pendingCnt || 0)}`,
+    `${t.lblRewardPerWorker} ${escapeHtml(formatMoneyWithCoins(camp.reward_per_worker))}`,
+    `${t.lblWorkerPoolShort} $${formatUsdAmount(camp.worker_pool_amount, 4)} | ${t.lblFeeShort} $${formatUsdAmount(camp.platform_fee_amount, 4)}`,
+    `${t.lblTotalBilled} $${formatUsdAmount(camp.gross_budget, 4)}`,
+    `${t.lblEscrowRemaining} $${formatUsdAmount(camp.reserved_remaining, 4)}`,
+    `${t.lblSpentShort} $${formatUsdAmount(camp.spent_amount, 4)} | ${t.lblRefundedShort} $${formatUsdAmount(camp.refunded_amount, 4)}`,
   ].join("\n");
 
   const buttons: InlineButton[][] = [];
   if (camp.status === "active") {
     buttons.push([
-      { text: "⏸ Pause Campaign", callback_data: `cmp:pause:${camp.id}` },
-      { text: "🛑 Cancel & Refund", callback_data: `cmp:cancel:${camp.id}` },
+      { text: t.btnPauseCampaign, callback_data: `cmp:pause:${camp.id}` },
+      { text: t.btnCancelRefund, callback_data: `cmp:cancel:${camp.id}` },
     ]);
   } else if (camp.status === "paused") {
     buttons.push([
-      { text: "▶️ Resume Campaign", callback_data: `cmp:resume:${camp.id}` },
-      { text: "🛑 Cancel & Refund", callback_data: `cmp:cancel:${camp.id}` },
+      { text: t.btnResumeCampaign, callback_data: `cmp:resume:${camp.id}` },
+      { text: t.btnCancelRefund, callback_data: `cmp:cancel:${camp.id}` },
     ]);
   }
   buttons.push([
-    { text: "📝 Pending Submissions", callback_data: "menu:submissions" },
-    { text: "⬅️ Back", callback_data: "menu:campaigns" },
+    { text: t.btnPendingSubmissions, callback_data: "menu:submissions" },
+    { text: t.btnBack, callback_data: "menu:campaigns" },
   ]);
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -950,18 +1081,20 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
 
 async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { advertiser, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const { data: advTasks } = await supabaseAdmin
     .from("tasks")
     .select("id, title, reward")
     .eq("advertiser_id", advertiser.id)
     .eq("source_type", "advertiser");
 
-  const taskIds = (advTasks || []).map((t: any) => t.id);
+  const taskIds = (advTasks || []).map((tk: any) => tk.id);
   if (taskIds.length === 0) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "📝 <b>Task Submissions</b>\n\nNo pending worker submissions to review right now.",
-      inlineKeyboard: [[{ text: "🏠 Main Menu", callback_data: "menu:home" }]],
+      text: `${t.submissionsTitle}\n\n${t.noSubmissionsEmpty}`,
+      inlineKeyboard: [[{ text: t.btnMainMenu, callback_data: "menu:home" }]],
       editMessageId,
     });
     return;
@@ -979,32 +1112,32 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
   if (list.length === 0) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "📝 <b>Task Submissions</b>\n\n🎉 All caught up! No pending worker submissions right now.",
-      inlineKeyboard: [[{ text: "🏠 Main Menu", callback_data: "menu:home" }]],
+      text: `${t.submissionsTitle}\n\n${t.noPendingCaughtUp}`,
+      inlineKeyboard: [[{ text: t.btnMainMenu, callback_data: "menu:home" }]],
       editMessageId,
     });
     return;
   }
 
-  const lines = ["📝 <b>Pending Task Submissions</b>", "<i>Oldest first. Tap an item to inspect screenshot &amp; review:</i>", ""];
+  const lines = [t.submissionsTitle, t.submissionsQueueHint, ""];
   const buttons: InlineButton[][] = [];
 
   for (const s of list) {
     const tObj = Array.isArray(s.task) ? s.task[0] : s.task;
     const uObj = Array.isArray(s.user) ? s.user[0] : s.user;
-    const worker = s.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || "Worker");
+    const worker = s.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName);
 
     lines.push(
       `• <b>${escapeHtml(tObj?.title || "Task")}</b> — ${escapeHtml(worker)} (${escapeHtml(formatCoinsAmount(tObj?.reward || 0))})`
     );
     buttons.push([
-      { text: `🖼 Inspect ${s.id.slice(0, 6)}`, callback_data: `sub:view:${s.id}` },
-      { text: "✅ Approve", callback_data: `sub:app:${s.id}` },
-      { text: "❌ Reject", callback_data: `sub:rej:${s.id}` },
+      { text: t.btnInspect(s.id.slice(0, 6)), callback_data: `sub:view:${s.id}` },
+      { text: t.btnApprove, callback_data: `sub:app:${s.id}` },
+      { text: t.btnReject, callback_data: `sub:rej:${s.id}` },
     ]);
   }
 
-  buttons.push([{ text: "🏠 Main Menu", callback_data: "menu:home" }]);
+  buttons.push([{ text: t.btnMainMenu, callback_data: "menu:home" }]);
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
@@ -1016,6 +1149,8 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
 
 async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submissionId: string) {
   const { advertiser, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const { data: sub } = await supabaseAdmin
     .from("submissions")
     .select("id, task_id, status, proof_text, submitted_username, submitted_at, attempt_count, task:tasks(id, title, reward, advertiser_id, source_type), user:users(username, first_name)")
@@ -1026,34 +1161,34 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
   if (!sub || !tObj || tObj.source_type !== "advertiser" || tObj.advertiser_id !== advertiser.id) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "❌ Submission not found or access denied.",
-      inlineKeyboard: [[{ text: "⬅️ Back to Queue", callback_data: "menu:submissions" }]],
+      text: t.submissionNotFound,
+      inlineKeyboard: [[{ text: t.btnBackToQueue, callback_data: "menu:submissions" }]],
     });
     return;
   }
 
   const uObj = Array.isArray(sub.user) ? sub.user[0] : sub.user;
-  const worker = sub.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || "Worker");
+  const worker = sub.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName);
 
   const caption = [
-    "🔍 <b>Submission Proof Review</b>",
+    t.proofReviewTitle,
     "",
-    `📋 <b>Task:</b> ${escapeHtml(tObj.title)}`,
-    `👤 <b>Worker:</b> ${escapeHtml(worker)}`,
-    `🪙 <b>Reward:</b> ${escapeHtml(formatMoneyWithCoins(tObj.reward))}`,
-    `📊 <b>Status:</b> ${escapeHtml(sub.status.toUpperCase())} (Attempt #${Number(sub.attempt_count || 1)})`,
+    `${t.lblTask} ${escapeHtml(tObj.title)}`,
+    `${t.lblWorker} ${escapeHtml(worker)}`,
+    `${t.lblReward} ${escapeHtml(formatMoneyWithCoins(tObj.reward))}`,
+    t.statusAttemptLine(escapeHtml(sub.status.toUpperCase()), Number(sub.attempt_count || 1)),
   ].join("\n");
 
   const buttons: InlineButton[][] =
     sub.status === "pending"
       ? [
           [
-            { text: "✅ Approve & Pay Worker", callback_data: `sub:app:${sub.id}` },
-            { text: "❌ Reject Proof", callback_data: `sub:rej:${sub.id}` },
+            { text: t.btnApproveAndPay, callback_data: `sub:app:${sub.id}` },
+            { text: t.btnRejectProof, callback_data: `sub:rej:${sub.id}` },
           ],
-          [{ text: "⬅️ Back to Queue", callback_data: "menu:submissions" }],
+          [{ text: t.btnBackToQueue, callback_data: "menu:submissions" }],
         ]
-      : [[{ text: "⬅️ Back to Queue", callback_data: "menu:submissions" }]];
+      : [[{ text: t.btnBackToQueue, callback_data: "menu:submissions" }]];
 
   let signedUrl: string | null = null;
   if (sub.proof_text) {
@@ -1067,11 +1202,12 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
       photoUrl: signedUrl,
       caption,
       inlineKeyboard: buttons,
+      proofOpenLinkText: t.openProofLinkText,
     });
   } else {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: `${caption}\n\n⚠️ Proof screenshot could not be loaded.`,
+      text: `${caption}\n\n${t.proofLoadWarning}`,
       inlineKeyboard: buttons,
     });
   }
@@ -1085,6 +1221,8 @@ async function executeAdvertiserSubmissionReview(
   editMessageId?: number | null
 ) {
   const { advertiser, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const { data: res, error } = await supabaseAdmin.rpc("advertiser_review_submission_atomic", {
     p_advertiser_id: advertiser.id,
     p_submission_id: submissionId,
@@ -1095,8 +1233,8 @@ async function executeAdvertiserSubmissionReview(
   if (error || !res?.success) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: `❌ ${escapeHtml(res?.error || error?.message || "Could not review submission.")}`,
-      inlineKeyboard: [[{ text: "📝 Pending Submissions", callback_data: "menu:submissions" }]],
+      text: t.errReviewFailed(escapeHtml(res?.error || error?.message || "Could not review submission.")),
+      inlineKeyboard: [[{ text: t.btnPendingSubmissions, callback_data: "menu:submissions" }]],
     });
     return;
   }
@@ -1114,15 +1252,15 @@ async function executeAdvertiserSubmissionReview(
 
   const msgText =
     decision === "approved"
-      ? `✅ <b>Submission Approved!</b>\n\nTask: <b>${escapeHtml(res.task_title)}</b>\nPaid worker: <b>${escapeHtml(formatMoneyWithCoins(res.reward_credited))}</b>`
-      : `❌ <b>Submission Rejected</b>\n\nTask: <b>${escapeHtml(res.task_title)}</b>\nReason: ${escapeHtml(reason || "Did not meet requirements")}\nSlot returned to active task queue.`;
+      ? `${t.submissionApprovedTitle}\n\n${t.lblTask} <b>${escapeHtml(res.task_title)}</b>\n${t.lblPaidWorker} <b>${escapeHtml(formatMoneyWithCoins(res.reward_credited))}</b>`
+      : `${t.submissionRejectedTitle}\n\n${t.lblTask} <b>${escapeHtml(res.task_title)}</b>\n${t.lblReason} ${escapeHtml(reason || t.defaultRejectReasonFallback)}\n${t.slotReturnedNote}`;
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text: msgText,
     inlineKeyboard: [
-      [{ text: "📝 Next Pending Submissions", callback_data: "menu:submissions" }],
-      [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+      [{ text: t.btnNextSubmissions, callback_data: "menu:submissions" }],
+      [{ text: t.btnMainMenu, callback_data: "menu:home" }],
     ],
     editMessageId,
   });
@@ -1130,6 +1268,8 @@ async function executeAdvertiserSubmissionReview(
 
 async function renderTransactionHistory(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { advertiser, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const [{ data: ledgerRows }, { data: invoices }] = await Promise.all([
     supabaseAdmin
       .from("advertiser_wallet_ledger")
@@ -1145,9 +1285,9 @@ async function renderTransactionHistory(ctx: AdvertiserBotContext, editMessageId
       .limit(5),
   ]);
 
-  const lines = ["🧾 <b>Recent Wallet Ledger</b>", ""];
+  const lines = [t.historyTitle, ""];
   if (!ledgerRows || ledgerRows.length === 0) {
-    lines.push("<i>No wallet ledger transactions yet.</i>");
+    lines.push(t.historyEmpty);
   } else {
     for (const row of ledgerRows) {
       const amt = Number(row.amount || 0);
@@ -1160,7 +1300,7 @@ async function renderTransactionHistory(ctx: AdvertiserBotContext, editMessageId
   }
 
   if (invoices && invoices.length > 0) {
-    lines.push("", "💳 <b>Recent Deposit Invoices</b>");
+    lines.push("", t.recentInvoicesTitle);
     for (const inv of invoices) {
       lines.push(
         `• <code>${escapeHtml(inv.external_order_id)}</code> — $${Number(inv.expected_amount_usd).toFixed(2)} ${escapeHtml(inv.expected_asset)} (<b>${escapeHtml(inv.status.toUpperCase())}</b>)`
@@ -1172,8 +1312,8 @@ async function renderTransactionHistory(ctx: AdvertiserBotContext, editMessageId
     telegramId: chatId,
     text: lines.join("\n"),
     inlineKeyboard: [
-      [{ text: "💼 Back to Wallet", callback_data: "menu:wallet" }],
-      [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+      [{ text: t.btnMyWallet, callback_data: "menu:wallet" }],
+      [{ text: t.btnMainMenu, callback_data: "menu:home" }],
     ],
     editMessageId,
   });
@@ -1181,27 +1321,62 @@ async function renderTransactionHistory(ctx: AdvertiserBotContext, editMessageId
 
 async function renderHelpScreen(ctx: AdvertiserBotContext, editMessageId?: number | null) {
   const { config, chatId, supabaseAdmin } = ctx;
+  const t = getAdvBotTexts(resolveCtxLang(ctx));
+
   const text = [
-    "🆘 <b>Payvora Advertiser Help &amp; Policy</b>",
+    t.helpTitle,
     "",
-    "• <b>100% Telegram Bot Flow:</b> Manage deposits, campaigns, tasks, and proof reviews directly here.",
-    "• <b>Currency &amp; Coins:</b> <b>1,000 Coins = $1.00 USD</b>. All deposits &amp; worker payouts use exact decimal precision.",
-    `• <b>Campaign Minimums:</b> Minimum <b>${config.min_task_slots} slots</b> and minimum <b>$${config.min_task_reward_usd.toFixed(2)}</b> (${formatCoinsAmount(config.min_task_reward_usd)}) reward per worker.`,
-    `• <b>Platform Fee:</b> ${config.platform_fee_percent}% billed once at campaign launch; worker reward pools remain protected separately in escrow.`,
-    "• <b>Automatic Deposits:</b> Credits apply strictly after verified blockchain/merchant confirmation. Pending or underpaid transfers are never auto-credited.",
-    "• <b>Task Isolation:</b> Only you approve or reject submissions for your own advertiser tasks.",
-    "• <b>Cancellations:</b> Unused worker reward escrow from open slots refunds automatically to your Available Balance; upfront launch fees are non-refundable unless reversed by admin.",
+    ...t.helpBullets(
+      config.min_task_slots,
+      config.min_task_reward_usd.toFixed(2),
+      formatCoinsAmount(config.min_task_reward_usd),
+      config.platform_fee_percent
+    ),
     "",
-    `📩 Support: <b>${escapeHtml(config.support_handle)}</b>`,
-    "💡 Tip: Type <code>/cancel</code> anytime to exit a wizard.",
+    t.helpSupportLine(escapeHtml(config.support_handle)),
+    t.helpCancelTip,
   ].join("\n");
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
     text,
-    inlineKeyboard: [[{ text: "🏠 Main Menu", callback_data: "menu:home" }]],
+    inlineKeyboard: [
+      [
+        { text: t.btnLanguage, callback_data: "lang:menu" },
+        { text: t.btnMainMenu, callback_data: "menu:home" },
+      ],
+    ],
     editMessageId,
   });
+}
+
+async function dispatchMenuAction(
+  ctx: AdvertiserBotContext,
+  action: MenuAction,
+  editMessageId?: number | null
+): Promise<void> {
+  const { advertiser, supabaseAdmin } = ctx;
+  switch (action) {
+    case "account":
+      return await renderAccountScreen(ctx, editMessageId);
+    case "wallet":
+      return await renderWalletScreen(ctx, editMessageId);
+    case "deposit":
+      await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
+      return await renderDepositProviderMenu(ctx, editMessageId);
+    case "create_task":
+      return await startCreateTaskWizard(ctx, editMessageId);
+    case "campaigns":
+      return await renderCampaignsOrTasksList(ctx, "campaigns", editMessageId);
+    case "tasks":
+      return await renderCampaignsOrTasksList(ctx, "tasks", editMessageId);
+    case "submissions":
+      return await renderPendingSubmissionsList(ctx, editMessageId);
+    case "history":
+      return await renderTransactionHistory(ctx, editMessageId);
+    case "help":
+      return await renderHelpScreen(ctx, editMessageId);
+  }
 }
 
 export async function handleAdvertiserMessage(
@@ -1209,22 +1384,43 @@ export async function handleAdvertiserMessage(
   rawText: string
 ): Promise<void> {
   const { advertiser, config, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
   const text = rawText.trim();
 
   if (advertiser.status !== "active") {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: `🚫 Your advertiser account is currently <b>${escapeHtml(advertiser.status)}</b>. Please contact ${escapeHtml(config.support_handle)}.`,
+      text: t.accountSuspendedMsg(escapeHtml(advertiser.status), escapeHtml(config.support_handle)),
     });
     return;
   }
 
   // Handle slash commands immediately (resetting any active wizard cleanly)
-  const cmd = text.split(/\s+/)[0].toLowerCase().split("@")[0];
+  const parts = text.split(/\s+/);
+  const cmd = parts[0].toLowerCase().split("@")[0];
   if (cmd.startsWith("/")) {
     await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
     if (cmd === "/start" || cmd === "/menu" || cmd === "/cancel") {
       await renderMainMenu(ctx);
+      return;
+    }
+    if (cmd === "/language" || cmd === "/lang") {
+      const requested = parts[1];
+      if (requested && isSupportedBotLang(requested)) {
+        const targetLang = resolveBotLanguage(requested);
+        await setAdvertiserPreferredLanguage(supabaseAdmin, advertiser, targetLang);
+        ctx.lang = targetLang;
+        const tNew = getAdvBotTexts(targetLang);
+        const meta = getBotLanguageMeta(targetLang);
+        await sendLoggedAdvertiserMessage(supabaseAdmin, {
+          telegramId: chatId,
+          text: tNew.langUpdatedBanner(`${meta.flag} ${meta.nativeLabel}`),
+          replyKeyboard: buildMainMenuReplyKeyboard(targetLang),
+        });
+        return;
+      }
+      await renderLanguageMenu(ctx);
       return;
     }
     if (cmd === "/account") return await renderAccountScreen(ctx);
@@ -1238,24 +1434,11 @@ export async function handleAdvertiserMessage(
     if (cmd === "/help") return await renderHelpScreen(ctx);
   }
 
-  // Handle ReplyKeyboardMarkup main menu button taps before active wizard input
-  const normalizeButtonLabel = (val: string) => val.replace(/\uFE0F/g, "").replace(/\s+/g, " ").trim();
-  const normalizedText = normalizeButtonLabel(text);
-  const replyMenuRoutes: Array<[string, () => Promise<void>]> = [
-    [MAIN_MENU_BUTTONS.ACCOUNT, () => renderAccountScreen(ctx)],
-    [MAIN_MENU_BUTTONS.WALLET, () => renderWalletScreen(ctx)],
-    [MAIN_MENU_BUTTONS.DEPOSIT, () => renderDepositProviderMenu(ctx)],
-    [MAIN_MENU_BUTTONS.CREATE_TASK, () => startCreateTaskWizard(ctx)],
-    [MAIN_MENU_BUTTONS.CAMPAIGNS, () => renderCampaignsOrTasksList(ctx, "campaigns")],
-    [MAIN_MENU_BUTTONS.TASKS, () => renderCampaignsOrTasksList(ctx, "tasks")],
-    [MAIN_MENU_BUTTONS.SUBMISSIONS, () => renderPendingSubmissionsList(ctx)],
-    [MAIN_MENU_BUTTONS.HISTORY, () => renderTransactionHistory(ctx)],
-    [MAIN_MENU_BUTTONS.HELP, () => renderHelpScreen(ctx)],
-  ];
-  const matchedReplyMenu = replyMenuRoutes.find(([label]) => normalizeButtonLabel(label) === normalizedText);
-  if (matchedReplyMenu) {
+  // Handle ReplyKeyboardMarkup main menu button taps across all 10 supported languages
+  const matchedAction = matchReplyMenuAction(text);
+  if (matchedAction) {
     await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
-    await matchedReplyMenu[1]();
+    await dispatchMenuAction(ctx, matchedAction);
     return;
   }
 
@@ -1268,7 +1451,7 @@ export async function handleAdvertiserMessage(
     if (!Number.isFinite(cleanedNum) || cleanedNum <= 0) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "❌ Please enter a valid positive USD amount (for example: <code>15</code> or <code>25.50</code>).",
+        text: t.depositPositiveNumErr,
       });
       return;
     }
@@ -1281,7 +1464,7 @@ export async function handleAdvertiserMessage(
     if (cleanTitle.length < 3) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "❌ Title must be at least 3 characters long. Please try again:",
+        text: t.errTitleShort,
       });
       return;
     }
@@ -1291,8 +1474,8 @@ export async function handleAdvertiserMessage(
     });
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "📝 <b>Step 2/7: Description &amp; Instructions</b>\n\nDescribe step-by-step what workers must do (5–800 characters):",
-      inlineKeyboard: [[{ text: "❌ Cancel", callback_data: "tsk:cancel" }]],
+      text: `${t.step2Title}\n\n${t.step2Prompt}`,
+      inlineKeyboard: [[{ text: t.btnCancel, callback_data: "tsk:cancel" }]],
     });
     return;
   }
@@ -1302,7 +1485,7 @@ export async function handleAdvertiserMessage(
     if (cleanDesc.length < 5) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "❌ Description must be at least 5 characters long. Please provide clear instructions:",
+        text: t.errDescShort,
       });
       return;
     }
@@ -1321,25 +1504,25 @@ export async function handleAdvertiserMessage(
       }
       catButtons.push(row);
     }
-    catButtons.push([{ text: "❌ Cancel", callback_data: "tsk:cancel" }]);
+    catButtons.push([{ text: t.btnCancel, callback_data: "tsk:cancel" }]);
 
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "🏷 <b>Step 3/7: Select Task Category</b>",
+      text: t.step3Title,
       inlineKeyboard: catButtons,
     });
     return;
   }
 
   if (session.state === "task_enter_url") {
-    const urlRes = validateTaskUrlInput(text);
+    const urlRes = validateTaskUrlInput(text, t);
     if (!urlRes.ok) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
         text: `❌ ${escapeHtml(urlRes.error)}`,
         inlineKeyboard: [
-          [{ text: "⏭ Skip Target URL", callback_data: "tsk:url:skip" }],
-          [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
+          [{ text: t.btnSkipUrl, callback_data: "tsk:url:skip" }],
+          [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
         ],
       });
       return;
@@ -1348,31 +1531,12 @@ export async function handleAdvertiserMessage(
       ...draft,
       targetUrl: urlRes.url,
     });
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
-      telegramId: chatId,
-      text: [
-        "🪙 <b>Step 5/7: Reward Per Worker</b>",
-        "",
-        `Allowed: <b>${formatCoinsAmount(config.min_task_reward_usd)}</b> ($${config.min_task_reward_usd}) up to <b>${formatCoinsAmount(config.max_task_reward_usd)}</b> ($${config.max_task_reward_usd}).`,
-        "Tap a preset or type Coins (e.g. <code>50</code>) or USD (e.g. <code>$0.05</code>):",
-      ].join("\n"),
-      inlineKeyboard: [
-        [
-          { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
-          { text: "75 Coins ($0.075)", callback_data: "tsk:rwd:0.075" },
-        ],
-        [
-          { text: "100 Coins ($0.10)", callback_data: "tsk:rwd:0.1" },
-          { text: "250 Coins ($0.25)", callback_data: "tsk:rwd:0.25" },
-        ],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
-      ],
-    });
+    await sendRewardStepPrompt(ctx);
     return;
   }
 
   if (session.state === "task_enter_reward") {
-    const parsed = parseTaskRewardInput(text);
+    const parsed = parseTaskRewardInput(text, t);
     if (!parsed.ok) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
@@ -1383,7 +1547,12 @@ export async function handleAdvertiserMessage(
     if (parsed.usd < config.min_task_reward_usd || parsed.usd > config.max_task_reward_usd) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: `❌ Reward must be between <b>${formatCoinsAmount(config.min_task_reward_usd)}</b> ($${config.min_task_reward_usd}) and <b>${formatCoinsAmount(config.max_task_reward_usd)}</b> ($${config.max_task_reward_usd}).`,
+        text: t.errRewardRange(
+          formatCoinsAmount(config.min_task_reward_usd),
+          config.min_task_reward_usd,
+          formatCoinsAmount(config.max_task_reward_usd),
+          config.max_task_reward_usd
+        ),
       });
       return;
     }
@@ -1391,19 +1560,7 @@ export async function handleAdvertiserMessage(
       ...draft,
       rewardUsd: parsed.usd,
     });
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
-      telegramId: chatId,
-      text: `👥 <b>Step 6/7: Total Worker Slots</b>\n\nEnter how many workers can complete this task (${config.min_task_slots}–${config.max_task_slots}):`,
-      inlineKeyboard: [
-        [
-          { text: "10 Slots", callback_data: "tsk:slt:10" },
-          { text: "25 Slots", callback_data: "tsk:slt:25" },
-          { text: "50 Slots", callback_data: "tsk:slt:50" },
-          { text: "100 Slots", callback_data: "tsk:slt:100" },
-        ],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
-      ],
-    });
+    await sendSlotsStepPrompt(ctx);
     return;
   }
 
@@ -1412,7 +1569,7 @@ export async function handleAdvertiserMessage(
     if (!Number.isFinite(slots) || slots < config.min_task_slots || slots > config.max_task_slots) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: `❌ Slots must be a whole number between ${config.min_task_slots} and ${config.max_task_slots}.`,
+        text: t.errSlotsRange(config.min_task_slots, config.max_task_slots),
       });
       return;
     }
@@ -1420,14 +1577,7 @@ export async function handleAdvertiserMessage(
       ...draft,
       slots,
     });
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
-      telegramId: chatId,
-      text: "📸 <b>Step 7/7: Proof Requirements</b>\n\nWhat must workers show in their proof screenshot?",
-      inlineKeyboard: [
-        [{ text: "Use Default (Screenshot showing completed action)", callback_data: "tsk:prf:default" }],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
-      ],
-    });
+    await sendProofStepPrompt(ctx);
     return;
   }
 
@@ -1436,7 +1586,7 @@ export async function handleAdvertiserMessage(
     if (cleanProof.length < 5) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "❌ Please enter at least 5 characters describing the required proof.",
+        text: t.errProofShort,
       });
       return;
     }
@@ -1449,7 +1599,7 @@ export async function handleAdvertiserMessage(
     if (cleanReason.length < 3) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "❌ Please enter a rejection reason (at least 3 characters) so the worker understands why.",
+        text: t.errRejectReasonShort,
       });
       return;
     }
@@ -1467,6 +1617,8 @@ export async function handleAdvertiserCallback(
   callbackQuery: any
 ): Promise<void> {
   const { advertiser, config, chatId, supabaseAdmin } = ctx;
+  const lang = resolveCtxLang(ctx);
+  const t = getAdvBotTexts(lang);
   const cbData = String(callbackQuery.data || "");
   const messageId = callbackQuery.message?.message_id ? Number(callbackQuery.message.message_id) : null;
 
@@ -1477,7 +1629,29 @@ export async function handleAdvertiserCallback(
   if (advertiser.status !== "active") {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: `🚫 Your advertiser account is currently <b>${escapeHtml(advertiser.status)}</b>. Please contact ${escapeHtml(config.support_handle)}.`,
+      text: t.accountSuspendedMsg(escapeHtml(advertiser.status), escapeHtml(config.support_handle)),
+    });
+    return;
+  }
+
+  // Language switcher routes
+  if (cbData === "lang:menu" || cbData === "menu:language") {
+    return await renderLanguageMenu(ctx, messageId);
+  }
+  if (cbData.startsWith("lang:set:")) {
+    const rawCode = cbData.slice("lang:set:".length).trim().toLowerCase();
+    const targetLang: BotLang = isSupportedBotLang(rawCode) ? rawCode : "en";
+    await setAdvertiserPreferredLanguage(supabaseAdmin, advertiser, targetLang);
+    ctx.lang = targetLang;
+    const tNew = getAdvBotTexts(targetLang);
+    const meta = getBotLanguageMeta(targetLang);
+
+    // Refresh language picker message in-place first, then send refreshed localized ReplyKeyboard banner
+    await renderLanguageMenu(ctx, messageId);
+    await sendLoggedAdvertiserMessage(supabaseAdmin, {
+      telegramId: chatId,
+      text: tNew.langUpdatedBanner(`${meta.flag} ${meta.nativeLabel}`),
+      replyKeyboard: buildMainMenuReplyKeyboard(targetLang),
     });
     return;
   }
@@ -1533,10 +1707,10 @@ export async function handleAdvertiserCallback(
     });
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
-      text: "🔗 <b>Step 4/7: Target URL</b>\n\nEnter the link workers should visit (e.g. <code>https://t.me/YourChannel</code> or website URL), or tap Skip:",
+      text: `${t.step4Title}\n\n${t.step4Prompt}`,
       inlineKeyboard: [
-        [{ text: "⏭ Skip Target URL", callback_data: "tsk:url:skip" }],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
+        [{ text: t.btnSkipUrl, callback_data: "tsk:url:skip" }],
+        [{ text: t.btnCancel, callback_data: "tsk:cancel" }],
       ],
       editMessageId: messageId,
     });
@@ -1548,27 +1722,7 @@ export async function handleAdvertiserCallback(
       ...session.draft_data,
       targetUrl: "",
     });
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
-      telegramId: chatId,
-      text: [
-        "🪙 <b>Step 5/7: Reward Per Worker</b>",
-        "",
-        `Allowed: <b>${formatCoinsAmount(config.min_task_reward_usd)}</b> ($${config.min_task_reward_usd}) up to <b>${formatCoinsAmount(config.max_task_reward_usd)}</b> ($${config.max_task_reward_usd}).`,
-        "Tap a preset or type Coins (e.g. <code>50</code>) or USD (e.g. <code>$0.05</code>):",
-      ].join("\n"),
-      inlineKeyboard: [
-        [
-          { text: "50 Coins ($0.05)", callback_data: "tsk:rwd:0.05" },
-          { text: "75 Coins ($0.075)", callback_data: "tsk:rwd:0.075" },
-        ],
-        [
-          { text: "100 Coins ($0.10)", callback_data: "tsk:rwd:0.1" },
-          { text: "250 Coins ($0.25)", callback_data: "tsk:rwd:0.25" },
-        ],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
-      ],
-      editMessageId: messageId,
-    });
+    await sendRewardStepPrompt(ctx, messageId);
     return;
   }
   if (cbData.startsWith("tsk:rwd:")) {
@@ -1581,20 +1735,7 @@ export async function handleAdvertiserCallback(
       ...session.draft_data,
       rewardUsd,
     });
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
-      telegramId: chatId,
-      text: `👥 <b>Step 6/7: Total Worker Slots</b>\n\nEnter how many workers can complete this task (${config.min_task_slots}–${config.max_task_slots}):`,
-      inlineKeyboard: [
-        [
-          { text: "10 Slots", callback_data: "tsk:slt:10" },
-          { text: "25 Slots", callback_data: "tsk:slt:25" },
-          { text: "50 Slots", callback_data: "tsk:slt:50" },
-          { text: "100 Slots", callback_data: "tsk:slt:100" },
-        ],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
-      ],
-      editMessageId: messageId,
-    });
+    await sendSlotsStepPrompt(ctx, messageId);
     return;
   }
   if (cbData.startsWith("tsk:slt:")) {
@@ -1607,15 +1748,7 @@ export async function handleAdvertiserCallback(
       ...session.draft_data,
       slots,
     });
-    await sendLoggedAdvertiserMessage(supabaseAdmin, {
-      telegramId: chatId,
-      text: "📸 <b>Step 7/7: Proof Requirements</b>\n\nWhat must workers show in their proof screenshot?",
-      inlineKeyboard: [
-        [{ text: "Use Default (Screenshot showing completed action)", callback_data: "tsk:prf:default" }],
-        [{ text: "❌ Cancel", callback_data: "tsk:cancel" }],
-      ],
-      editMessageId: messageId,
-    });
+    await sendProofStepPrompt(ctx, messageId);
     return;
   }
   if (cbData === "tsk:prf:default") {
@@ -1624,7 +1757,7 @@ export async function handleAdvertiserCallback(
       ctx,
       {
         ...session.draft_data,
-        proofInstructions: "Upload a clear screenshot proving you completed all task steps.",
+        proofInstructions: t.defaultProofText,
       },
       messageId
     );
@@ -1636,8 +1769,8 @@ export async function handleAdvertiserCallback(
     if (session.state !== "task_confirm" || !d.title || !d.rewardUsd || !d.slots) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "⚠️ Task draft expired or already submitted. Please start again.",
-        inlineKeyboard: [[{ text: "➕ Create Task", callback_data: "menu:create_task" }]],
+        text: t.errDraftExpired,
+        inlineKeyboard: [[{ text: t.btnCreateTask, callback_data: "menu:create_task" }]],
         editMessageId: messageId,
       });
       return;
@@ -1656,7 +1789,7 @@ export async function handleAdvertiserCallback(
       p_target_url: d.targetUrl || "",
       p_reward_per_worker: Number(d.rewardUsd),
       p_total_slots: Number(d.slots),
-      p_proof_instructions: d.proofInstructions || "Upload a clear screenshot proving completion.",
+      p_proof_instructions: d.proofInstructions || t.defaultProofText,
       p_allowed_countries: ["International"],
       p_job_length: 5,
       p_idempotency_key: idempotencyKey,
@@ -1665,10 +1798,10 @@ export async function handleAdvertiserCallback(
     if (error || !rpcRes?.success) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: `❌ Could not launch task: ${escapeHtml(rpcRes?.error || error?.message || "Unexpected error")}`,
+        text: t.errLaunchFailed(escapeHtml(rpcRes?.error || error?.message || "Unexpected error")),
         inlineKeyboard: [
-          [{ text: "💳 Deposit Funds", callback_data: "menu:deposit" }],
-          [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+          [{ text: t.btnDepositFunds, callback_data: "menu:deposit" }],
+          [{ text: t.btnMainMenu, callback_data: "menu:home" }],
         ],
         editMessageId: messageId,
       });
@@ -1686,21 +1819,21 @@ export async function handleAdvertiserCallback(
       eventKey: "campaign_published",
       referenceId: rpcRes.campaign_id,
       text: [
-        "🎉 <b>Task Published Live to Payvora Marketplace!</b>",
+        t.taskPublishedTitle,
         "",
-        `📝 <b>Task:</b> ${escapeHtml(d.title)}`,
-        `🪙 <b>Reward / Worker:</b> ${escapeHtml(formatMoneyWithCoins(d.rewardUsd))}`,
-        `👥 <b>Slots:</b> ${d.slots}`,
-        `🔒 <b>Worker Escrow Reserved:</b> ${escapeHtml(formatMoneyWithCoins(workerEscrowAmt))}`,
-        `🏛 <b>Platform Fee Charged:</b> ${escapeHtml(formatMoneyWithCoins(feeChargedAmt))}`,
-        `💰 <b>Total Charged:</b> ${escapeHtml(formatMoneyWithCoins(rpcRes.gross_budget))}`,
-        `💼 <b>Remaining Available:</b> ${escapeHtml(formatMoneyWithCoins(rpcRes.available_balance))}`,
+        `${t.lblTask} ${escapeHtml(d.title)}`,
+        `${t.lblRewardPerWorker} ${escapeHtml(formatMoneyWithCoins(d.rewardUsd))}`,
+        `${t.lblSlots} ${d.slots}`,
+        `${t.lblWorkerEscrowReserved} ${escapeHtml(formatMoneyWithCoins(workerEscrowAmt))}`,
+        `${t.lblPlatformFeeCharged} ${escapeHtml(formatMoneyWithCoins(feeChargedAmt))}`,
+        `${t.lblTotalCharged} ${escapeHtml(formatMoneyWithCoins(rpcRes.gross_budget))}`,
+        `${t.lblRemainingAvail} ${escapeHtml(formatMoneyWithCoins(rpcRes.available_balance))}`,
         "",
-        "You will receive instant alerts right here whenever a worker submits proof for review.",
+        t.taskPublishedFooter,
       ].join("\n"),
       inlineKeyboard: [
-        [{ text: "📢 My Campaigns", callback_data: "menu:campaigns" }],
-        [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+        [{ text: t.btnMyCampaigns, callback_data: "menu:campaigns" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }],
       ],
       editMessageId: messageId,
     });
@@ -1731,10 +1864,10 @@ export async function handleAdvertiserCallback(
     if (isValidUuid(cid)) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "🛑 <b>Confirm Campaign Cancellation?</b>\n\nUnused worker reward funds from open slots will refund immediately to your Available Balance. Pending worker submissions remain held until reviewed, and the upfront campaign platform fee is non-refundable.",
+        text: `${t.cancelConfirmTitle}\n\n${t.cancelConfirmBody}`,
         inlineKeyboard: [
-          [{ text: "✅ Yes, Cancel & Refund Escrow", callback_data: `cmp:cancel_ok:${cid}` }],
-          [{ text: "⬅️ Keep Campaign", callback_data: `cmp:view:${cid}` }],
+          [{ text: t.btnConfirmCancel, callback_data: `cmp:cancel_ok:${cid}` }],
+          [{ text: t.btnKeepCampaign, callback_data: `cmp:view:${cid}` }],
         ],
         editMessageId: messageId,
       });
@@ -1754,11 +1887,11 @@ export async function handleAdvertiserCallback(
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
         text: res?.success
-          ? `🛑 <b>Campaign Cancelled</b>\n\n↩️ Refunded to Available Balance: <b>${escapeHtml(formatMoneyWithCoins(res.refunded_amount || 0))}</b>\n⏳ Pending Submissions Held: <b>${res.pending_held_count || 0}</b>`
-          : `❌ ${escapeHtml(res?.error || "Could not cancel campaign.")}`,
+          ? `${t.campaignCancelledTitle}\n\n${t.lblRefundedToAvail} <b>${escapeHtml(formatMoneyWithCoins(res.refunded_amount || 0))}</b>\n${t.lblPendingHeld} <b>${res.pending_held_count || 0}</b>`
+          : t.errCancelFailed(escapeHtml(res?.error || "Could not cancel campaign.")),
         inlineKeyboard: [
-          [{ text: "💼 My Wallet", callback_data: "menu:wallet" }],
-          [{ text: "🏠 Main Menu", callback_data: "menu:home" }],
+          [{ text: t.btnMyWallet, callback_data: "menu:wallet" }],
+          [{ text: t.btnMainMenu, callback_data: "menu:home" }],
         ],
         editMessageId: messageId,
       });
@@ -1785,12 +1918,12 @@ export async function handleAdvertiserCallback(
       });
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
-        text: "❌ <b>Reject Submission</b>\n\nTap a quick reason below or type your custom rejection reason:",
+        text: `${t.rejectPromptTitle}\n\n${t.rejectPromptBody}`,
         inlineKeyboard: [
-          [{ text: "1️⃣ Screenshot unclear / incomplete", callback_data: `sub:rejq:0:${subId}` }],
-          [{ text: "2️⃣ Wrong username / account", callback_data: `sub:rejq:1:${subId}` }],
-          [{ text: "3️⃣ Task step not completed", callback_data: `sub:rejq:2:${subId}` }],
-          [{ text: "⬅️ Back to Queue", callback_data: "menu:submissions" }],
+          [{ text: t.quickRejectLabels[0], callback_data: `sub:rejq:0:${subId}` }],
+          [{ text: t.quickRejectLabels[1], callback_data: `sub:rejq:1:${subId}` }],
+          [{ text: t.quickRejectLabels[2], callback_data: `sub:rejq:2:${subId}` }],
+          [{ text: t.btnBackToQueue, callback_data: "menu:submissions" }],
         ],
         editMessageId: messageId,
       });
@@ -1803,7 +1936,7 @@ export async function handleAdvertiserCallback(
     const subId = rest.slice(2);
     if (isValidUuid(subId)) {
       await clearBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
-      const reason = QUICK_REJECT_REASONS[idx] || QUICK_REJECT_REASONS[0];
+      const reason = t.quickRejectReasons[idx] || t.quickRejectReasons[0];
       return await executeAdvertiserSubmissionReview(ctx, subId, "rejected", reason, messageId);
     }
   }

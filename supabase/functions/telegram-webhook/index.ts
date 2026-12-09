@@ -1,5 +1,13 @@
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { checkTelegramChannelMembership, getRequiredChannelConfig } from "../_shared/channel-check.ts";
+import {
+  BotLang,
+  buildLanguagePickerRows,
+  getBotLanguageMeta,
+  isSupportedBotLang,
+  resolveBotLanguage,
+  WORKER_BOT_TEXTS,
+} from "../_shared/bot-i18n.ts";
 
 const RAW_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
 const BOT_TOKEN = RAW_BOT_TOKEN.trim().replace(/^["']|["']$/g, "").trim();
@@ -17,6 +25,66 @@ function getSafeAppUrl(): string {
     return raw;
   }
   return "https://payvora-tan.vercel.app/";
+}
+
+function getSupabaseRestCreds(): { url: string; key: string } | null {
+  const url = (Deno.env.get("SUPABASE_URL") || "").trim().replace(/\/$/, "");
+  const key = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "").trim();
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+async function fetchWorkerPreferredLanguage(telegramId?: number): Promise<BotLang | null> {
+  if (!telegramId) return null;
+  const creds = getSupabaseRestCreds();
+  if (!creds) return null;
+  try {
+    const res = await fetch(
+      `${creds.url}/rest/v1/users?telegram_id=eq.${Math.floor(telegramId)}&select=preferred_language&limit=1`,
+      {
+        headers: {
+          apikey: creds.key,
+          Authorization: `Bearer ${creds.key}`,
+        },
+        signal: AbortSignal.timeout(2500),
+      }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json().catch(() => null);
+    const saved = Array.isArray(rows) ? rows[0]?.preferred_language : null;
+    return isSupportedBotLang(saved) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveWorkerPreferredLanguage(telegramId: number, lang: BotLang): Promise<void> {
+  const creds = getSupabaseRestCreds();
+  if (!creds) return;
+  try {
+    await fetch(`${creds.url}/rest/v1/users?telegram_id=eq.${Math.floor(telegramId)}`, {
+      method: "PATCH",
+      headers: {
+        apikey: creds.key,
+        Authorization: `Bearer ${creds.key}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({
+        preferred_language: lang,
+        updated_at: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch {
+    // Non-blocking best-effort persistence (works seamlessly even before user opens Mini App)
+  }
+}
+
+async function resolveWorkerLang(fromUser?: { id?: number; language_code?: string }): Promise<BotLang> {
+  const saved = await fetchWorkerPreferredLanguage(fromUser?.id);
+  if (saved) return saved;
+  return resolveBotLanguage(fromUser?.language_code);
 }
 
 async function callTelegramApi(method: string, body: Record<string, unknown>) {
@@ -59,21 +127,33 @@ function appendStartParamToUrl(baseUrl: string, startParam: string | null): stri
   }
 }
 
-function buildWelcomeMessage(appUrl: string, startParam: string | null = null) {
+function sanitizeStartParam(raw: string | undefined | null): string | null {
+  const s = String(raw || "").trim();
+  return /^[A-Za-z0-9_-]{1,40}$/.test(s) ? s : null;
+}
+
+export function buildWelcomeMessage(
+  appUrl: string,
+  startParam: string | null = null,
+  lang: BotLang = "en"
+) {
+  const t = WORKER_BOT_TEXTS[lang] || WORKER_BOT_TEXTS.en;
   const launchUrl = appendStartParamToUrl(appUrl, startParam);
   const welcomeMessage = [
-    "🌟 <b>Welcome to Payvora!</b> 🌟",
+    t.welcomeTitle,
     "",
-    "A modern platform where you can complete simple tasks, surveys, and offers to earn real rewards.",
+    t.welcomeSubtitle,
     "",
-    "<b>What can you do?</b>",
-    "✅ Complete daily tasks &amp; high-paying offerwalls.",
-    "✅ Claim +10 Coins Daily Check-In every 24 hours.",
-    "✅ Invite friends &amp; earn 10% lifetime commission.",
-    "✅ Withdraw directly to USDT (TRC20 / BEP20) or TRX.",
+    t.whatYouCanDo,
+    t.featureTasks,
+    t.featureCheckin,
+    t.featureReferral,
+    t.featureWithdraw,
     "",
-    "👉 <b>Tap the button below to launch the App!</b>",
+    t.welcomeCta,
   ].join("\n");
+
+  const langCtx = startParam ? `w_${startParam}` : "w";
 
   return {
     text: welcomeMessage,
@@ -82,18 +162,24 @@ function buildWelcomeMessage(appUrl: string, startParam: string | null = null) {
       inline_keyboard: [
         [
           {
-            text: "🚀 Start Now (Open App)",
+            text: t.btnStartApp,
             web_app: { url: launchUrl },
           },
         ],
         [
           {
-            text: "📢 Official Channel",
+            text: t.btnOfficialChannel,
             url: getRequiredChannelConfig().channelUrl,
           },
           {
-            text: "ℹ️ Help",
+            text: t.btnHelp,
             callback_data: "help",
+          },
+        ],
+        [
+          {
+            text: t.btnLanguage,
+            callback_data: `lang:menu:${langCtx}`.slice(0, 64),
           },
         ],
       ],
@@ -101,37 +187,94 @@ function buildWelcomeMessage(appUrl: string, startParam: string | null = null) {
   };
 }
 
-function buildJoinGateMessage(channelUsername: string, channelUrl: string, startParam: string | null = null) {
+export function buildJoinGateMessage(
+  channelUsername: string,
+  channelUrl: string,
+  startParam: string | null = null,
+  lang: BotLang = "en"
+) {
+  const t = WORKER_BOT_TEXTS[lang] || WORKER_BOT_TEXTS.en;
   const safeHandle = escapeHtml(channelUsername);
   const verifyCallbackData = startParam
     ? `verify_channel_join:${startParam}`.slice(0, 64)
     : "verify_channel_join";
+  const langCtx = startParam ? `g_${startParam}` : "g";
+
   return {
     text: [
-      "🔒 <b>Join Required Before Starting</b>",
+      t.joinTitle,
       "",
-      "Welcome to <b>Payvora</b>! To protect our community and receive updates, gift drops, and payout proofs, please join our official Telegram channel first:",
+      t.joinBody,
       "",
-      `📢 Channel: <b>${safeHandle}</b>`,
+      `${t.joinChannelLabel} <b>${safeHandle}</b>`,
       "",
-      "1️⃣ Tap <b>Join Channel</b> below",
-      "2️⃣ Come back and tap <b>I Joined — Verify</b>",
+      t.joinStep1,
+      t.joinStep2,
     ].join("\n"),
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [
         [
           {
-            text: `📢 Join ${channelUsername}`,
+            text: t.btnJoinChannel(channelUsername),
             url: channelUrl,
           },
         ],
         [
           {
-            text: "✅ I Joined — Verify",
+            text: t.btnVerifyJoin,
             callback_data: verifyCallbackData,
           },
         ],
+        [
+          {
+            text: t.btnLanguage,
+            callback_data: `lang:menu:${langCtx}`.slice(0, 64),
+          },
+        ],
+      ],
+    },
+  };
+}
+
+export function buildHelpMessagePayload(appUrl: string, lang: BotLang = "en") {
+  const t = WORKER_BOT_TEXTS[lang] || WORKER_BOT_TEXTS.en;
+  const supportUrl = `${appUrl.replace(/\/$/, "")}/support`;
+  return {
+    text: t.helpMessage,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          {
+            text: t.btnMessageSupport,
+            web_app: { url: supportUrl },
+          },
+        ],
+        [
+          {
+            text: t.btnLanguage,
+            callback_data: "lang:menu:h",
+          },
+        ],
+      ],
+    },
+  };
+}
+
+export function buildWorkerLanguageMenuPayload(lang: BotLang = "en", ctxSuffix = "w") {
+  const t = WORKER_BOT_TEXTS[lang] || WORKER_BOT_TEXTS.en;
+  const meta = getBotLanguageMeta(lang);
+  const pickerRows = buildLanguagePickerRows("lang:set", lang, ctxSuffix);
+  const backCallback = ctxSuffix === "h" ? "help" : ctxSuffix.startsWith("g") ? `back:g:${ctxSuffix.slice(2)}` : `back:w:${ctxSuffix.slice(2)}`;
+
+  return {
+    text: `${t.langMenuTitle}\n\n${t.langMenuBody(`${meta.flag} ${meta.nativeLabel}`)}`,
+    parse_mode: "HTML",
+    reply_markup: {
+      inline_keyboard: [
+        ...pickerRows,
+        [{ text: t.btnBack, callback_data: backCallback.slice(0, 64) }],
       ],
     },
   };
@@ -163,10 +306,14 @@ Deno.serve(async (req) => {
 
     if (update.message && update.message.text) {
       const chatId = update.message.chat.id;
-      const fromUserId = update.message.from?.id;
+      const fromUser = update.message.from;
+      const fromUserId = fromUser?.id;
       const text = String(update.message.text).trim();
+      const parts = text.split(/\s+/);
+      const cmd = parts[0].toLowerCase().split("@")[0];
+      const lang = await resolveWorkerLang(fromUser);
 
-      if (text.startsWith("/start")) {
+      if (cmd === "/start") {
         const startParam = extractStartParam(text);
         if (!BOT_TOKEN) {
           console.error("TELEGRAM_BOT_TOKEN is not set in environment variables");
@@ -180,54 +327,67 @@ Deno.serve(async (req) => {
           if (!membership.isMember) {
             await callTelegramApi("sendMessage", {
               chat_id: chatId,
-              ...buildJoinGateMessage(membership.channelUsername, membership.channelUrl, startParam),
+              ...buildJoinGateMessage(membership.channelUsername, membership.channelUrl, startParam, lang),
             });
           } else {
             await callTelegramApi("sendMessage", {
               chat_id: chatId,
-              ...buildWelcomeMessage(appUrl, startParam),
+              ...buildWelcomeMessage(appUrl, startParam, lang),
             });
           }
         }
-      } else if (text.startsWith("/help")) {
-        const supportUrl = `${appUrl.replace(/\/$/, "")}/support`;
+      } else if (cmd === "/language" || cmd === "/lang") {
+        const requested = parts[1];
+        if (requested && isSupportedBotLang(requested) && fromUserId) {
+          const newLang = resolveBotLanguage(requested);
+          await saveWorkerPreferredLanguage(fromUserId, newLang);
+          const meta = getBotLanguageMeta(newLang);
+          const tNew = WORKER_BOT_TEXTS[newLang];
+          await callTelegramApi("sendMessage", {
+            chat_id: chatId,
+            text: tNew.langUpdatedToast(`${meta.flag} ${meta.nativeLabel}`),
+          });
+          await callTelegramApi("sendMessage", {
+            chat_id: chatId,
+            ...buildWelcomeMessage(appUrl, null, newLang),
+          });
+        } else {
+          await callTelegramApi("sendMessage", {
+            chat_id: chatId,
+            ...buildWorkerLanguageMenuPayload(lang, "w"),
+          });
+        }
+      } else if (cmd === "/help") {
         await callTelegramApi("sendMessage", {
           chat_id: chatId,
-          text: "Need assistance with tasks, offerwalls, or withdrawals? Open Payvora Help & Support below to send a private message directly to our Admin team.",
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: "💬 Message Admin Support",
-                  web_app: { url: supportUrl },
-                },
-              ],
-            ],
-          },
+          ...buildHelpMessagePayload(appUrl, lang),
         });
       }
     } else if (update.callback_query) {
       const callbackQuery = update.callback_query;
       const chatId = callbackQuery.message?.chat?.id;
       const messageId = callbackQuery.message?.message_id;
-      const fromUserId = callbackQuery.from?.id;
+      const fromUser = callbackQuery.from;
+      const fromUserId = fromUser?.id;
       const cbData = String(callbackQuery.data || "");
+      const lang = await resolveWorkerLang(fromUser);
+      const t = WORKER_BOT_TEXTS[lang];
 
       if ((cbData === "verify_channel_join" || cbData.startsWith("verify_channel_join:")) && BOT_TOKEN && fromUserId) {
         const rawParam = cbData.startsWith("verify_channel_join:")
           ? cbData.slice("verify_channel_join:".length).trim()
           : "";
-        const startParam = /^[A-Za-z0-9_-]{1,40}$/.test(rawParam) ? rawParam : null;
+        const startParam = sanitizeStartParam(rawParam);
         const membership = await checkTelegramChannelMembership(BOT_TOKEN, fromUserId);
 
         if (membership.ok && membership.isMember) {
           await callTelegramApi("answerCallbackQuery", {
             callback_query_id: callbackQuery.id,
-            text: "✅ Verified! Welcome to Payvora.",
+            text: t.verifiedToast,
             show_alert: false,
           });
 
-          const welcomePayload = buildWelcomeMessage(appUrl, startParam);
+          const welcomePayload = buildWelcomeMessage(appUrl, startParam, lang);
           if (chatId && messageId) {
             await callTelegramApi("editMessageText", {
               chat_id: chatId,
@@ -243,7 +403,7 @@ Deno.serve(async (req) => {
         } else {
           const alertText = membership.errorMessage
             ? membership.errorMessage
-            : `You have not joined ${membership.channelUsername} yet. Please join first, then tap Verify.`;
+            : t.notJoinedAlert(membership.channelUsername);
           await callTelegramApi("answerCallbackQuery", {
             callback_query_id: callbackQuery.id,
             text: alertText.slice(0, 190),
@@ -254,23 +414,90 @@ Deno.serve(async (req) => {
         await callTelegramApi("answerCallbackQuery", {
           callback_query_id: callbackQuery.id,
         });
-        const supportUrl = `${appUrl.replace(/\/$/, "")}/support`;
-        const helpMessage =
-          "Open Payvora Help & Support below to send a private message directly to our Admin team.";
         if (BOT_TOKEN && chatId) {
           await callTelegramApi("sendMessage", {
             chat_id: chatId,
-            text: helpMessage,
-            reply_markup: {
-              inline_keyboard: [
-                [
-                  {
-                    text: "💬 Message Admin Support",
-                    web_app: { url: supportUrl },
-                  },
-                ],
-              ],
-            },
+            ...buildHelpMessagePayload(appUrl, lang),
+          });
+        }
+      } else if (cbData.startsWith("lang:menu")) {
+        await callTelegramApi("answerCallbackQuery", {
+          callback_query_id: callbackQuery.id,
+        });
+        const ctxSuffix = cbData.startsWith("lang:menu:") ? cbData.slice("lang:menu:".length) : "w";
+        const menuPayload = buildWorkerLanguageMenuPayload(lang, ctxSuffix || "w");
+        if (BOT_TOKEN && chatId && messageId) {
+          await callTelegramApi("editMessageText", {
+            chat_id: chatId,
+            message_id: messageId,
+            ...menuPayload,
+          });
+        } else if (BOT_TOKEN && chatId) {
+          await callTelegramApi("sendMessage", {
+            chat_id: chatId,
+            ...menuPayload,
+          });
+        }
+      } else if (cbData.startsWith("lang:set:") && fromUserId) {
+        const rest = cbData.slice("lang:set:".length);
+        const firstColon = rest.indexOf(":");
+        const rawCode = firstColon >= 0 ? rest.slice(0, firstColon) : rest;
+        const ctxSuffix = firstColon >= 0 ? rest.slice(firstColon + 1) : "w";
+        const newLang: BotLang = isSupportedBotLang(rawCode) ? rawCode : "en";
+
+        await saveWorkerPreferredLanguage(fromUserId, newLang);
+        const tNew = WORKER_BOT_TEXTS[newLang];
+        const meta = getBotLanguageMeta(newLang);
+
+        await callTelegramApi("answerCallbackQuery", {
+          callback_query_id: callbackQuery.id,
+          text: tNew.langUpdatedToast(`${meta.flag} ${meta.nativeLabel}`),
+          show_alert: false,
+        });
+
+        let payload: Record<string, unknown>;
+        if (ctxSuffix === "h") {
+          payload = buildHelpMessagePayload(appUrl, newLang);
+        } else if (ctxSuffix.startsWith("g")) {
+          const sp = sanitizeStartParam(ctxSuffix.slice(2));
+          const chCfg = getRequiredChannelConfig();
+          payload = buildJoinGateMessage(chCfg.channelUsername, chCfg.channelUrl, sp, newLang);
+        } else {
+          const sp = sanitizeStartParam(ctxSuffix.slice(2));
+          payload = buildWelcomeMessage(appUrl, sp, newLang);
+        }
+
+        if (BOT_TOKEN && chatId && messageId) {
+          await callTelegramApi("editMessageText", {
+            chat_id: chatId,
+            message_id: messageId,
+            ...payload,
+          });
+        } else if (BOT_TOKEN && chatId) {
+          await callTelegramApi("sendMessage", {
+            chat_id: chatId,
+            ...payload,
+          });
+        }
+      } else if (cbData.startsWith("back:") && chatId) {
+        await callTelegramApi("answerCallbackQuery", {
+          callback_query_id: callbackQuery.id,
+        });
+        const mode = cbData.slice("back:".length);
+        let payload: Record<string, unknown>;
+        if (mode.startsWith("g:")) {
+          const sp = sanitizeStartParam(mode.slice(2));
+          const chCfg = getRequiredChannelConfig();
+          payload = buildJoinGateMessage(chCfg.channelUsername, chCfg.channelUrl, sp, lang);
+        } else {
+          const sp = sanitizeStartParam(mode.slice(2));
+          payload = buildWelcomeMessage(appUrl, sp, lang);
+        }
+        if (BOT_TOKEN && messageId) {
+          await callTelegramApi("editMessageText", {
+            chat_id: chatId,
+            message_id: messageId,
+            ...payload,
           });
         }
       }

@@ -12,6 +12,7 @@ import {
   claimTelegramUpdateIdempotency,
   extractVerifiedTelegramSender,
   loadAdvertiserRuntimeConfig,
+  resolveAdvertiserLang,
   syncAdvertiserAccount,
   verifyAdvertiserBotWebhookSecret,
 } from "../_shared/advertiser/auth-and-state.ts";
@@ -104,6 +105,7 @@ Deno.serve(async (req: Request) => {
       config,
       chatId,
       clientIp,
+      lang: resolveAdvertiserLang(advertiser, sender),
     };
 
     if (updateType === "callback_query" && update.callback_query) {

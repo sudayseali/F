@@ -3,6 +3,7 @@
 // update/callback deduplication, and advertiser configuration helpers.
 
 import { constantTimeCompare } from "../telegram-verification.ts";
+import { BotLang, isSupportedBotLang, resolveBotLanguage } from "../bot-i18n.ts";
 
 export interface TelegramUpdateSender {
   id: number;
@@ -20,12 +21,48 @@ export interface AdvertiserRecord {
   first_name: string | null;
   last_name: string | null;
   language_code: string | null;
+  preferred_language?: string | null;
   status: "active" | "suspended" | "pending_review";
   fraud_flags: number;
   referred_by_user_id?: string | null;
   referral_attributed_at?: string | null;
   created_at: string;
   last_active_at: string;
+}
+
+export function resolveAdvertiserLang(
+  advertiser?: Partial<AdvertiserRecord> | null,
+  sender?: Partial<TelegramUpdateSender> | null
+): BotLang {
+  if (advertiser?.preferred_language && isSupportedBotLang(advertiser.preferred_language)) {
+    return advertiser.preferred_language.trim().toLowerCase() as BotLang;
+  }
+  if (sender?.language_code) {
+    return resolveBotLanguage(sender.language_code);
+  }
+  if (advertiser?.language_code) {
+    return resolveBotLanguage(advertiser.language_code);
+  }
+  return "en";
+}
+
+export async function setAdvertiserPreferredLanguage(
+  supabaseAdmin: any,
+  advertiser: AdvertiserRecord,
+  lang: BotLang
+): Promise<void> {
+  advertiser.preferred_language = lang;
+  try {
+    await supabaseAdmin
+      .from("advertisers")
+      .update({
+        preferred_language: lang,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", advertiser.id);
+  } catch (err) {
+    console.warn("[ADV_LANG_SAVE_WARN]", String(err));
+  }
 }
 
 export interface AdvertiserWalletRecord {
