@@ -5,16 +5,18 @@ import { invokeEdgeFunction } from "../lib/supabase";
 import { tgBackButton, tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState, TelegramModal } from "../components";
+import { APP_CONFIG } from "../config/appConfig";
+import { useI18n } from "../i18n";
 
 type SupportCategory = "general" | "tasks" | "offers" | "withdrawal" | "account" | "bug";
 
-const TOPICS: { value: SupportCategory; label: string }[] = [
-  { value: "general", label: "General" },
-  { value: "tasks", label: "Tasks" },
-  { value: "offers", label: "Offers" },
-  { value: "withdrawal", label: "Withdrawal" },
-  { value: "account", label: "Account" },
-  { value: "bug", label: "Bug Report" },
+const TOPIC_VALUES: SupportCategory[] = [
+  "general",
+  "tasks",
+  "offers",
+  "withdrawal",
+  "account",
+  "bug",
 ];
 
 interface SubmittedTicket {
@@ -50,6 +52,7 @@ function getStatusBadgeClass(status: string): string {
 
 export function Support() {
   const navigate = useNavigate();
+  const { t } = useI18n();
 
   const [category, setCategory] = useState<SupportCategory>("general");
   const [subject, setSubject] = useState("");
@@ -95,8 +98,8 @@ export function Support() {
       tgHaptics.notification("warning");
       setModalError(
         trimmedSubject.length < 3
-          ? "Please enter a short subject (at least 3 characters)."
-          : "Please enter a clear message (at least 5 characters)."
+          ? t.support.errSubjectMin
+          : t.support.errMessageMin
       );
       return;
     }
@@ -127,7 +130,7 @@ export function Support() {
       void loadMyTickets();
     } catch (err: any) {
       tgHaptics.notification("error");
-      setModalError(err?.message || "Failed to send your message. Please try again.");
+      setModalError(err?.message || t.support.errSendFailed);
     } finally {
       setSubmitting(false);
     }
@@ -143,8 +146,8 @@ export function Support() {
         }}
         className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs font-bold text-[#38bdf8] active:opacity-70"
       >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back</span>
+        <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+        <span>{t.common.back}</span>
       </button>
 
       {/* Hero Header Card */}
@@ -159,15 +162,15 @@ export function Support() {
         </div>
 
         <h1 className="text-lg font-extrabold text-white tracking-tight">
-          Help &amp; Support
+          {t.support.title}
         </h1>
         <p className="text-xs text-slate-300 mt-1 leading-relaxed max-w-xs mx-auto">
-          Send a private message directly to Payvora administrators. Only admins can read your message.
+          {t.support.subtitle}
         </p>
 
         <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] font-medium text-sky-300/90">
           <Lock className="w-3.5 h-3.5 shrink-0" />
-          <span>Admin-only confidential inbox</span>
+          <span>{t.support.confidentialInbox}</span>
         </div>
       </div>
 
@@ -179,15 +182,15 @@ export function Support() {
 
           <div className="space-y-1.5">
             <h2 className="text-base font-extrabold text-white tracking-tight">
-              Message Sent to Admin
+              {t.support.sentTitle}
             </h2>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Your support request has been saved securely. Any admin reply will appear below and in your @PayvoraBot notifications.
+              {t.support.sentDesc(APP_CONFIG.telegram.botUsername)}
             </p>
           </div>
 
           <div className="py-2.5 px-3 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-slate-300 flex items-center justify-between">
-            <span>Reference</span>
+            <span>{t.support.reference}</span>
             <span className="font-mono font-bold text-white tabular-nums">
               {submittedTicket.reference}
             </span>
@@ -202,7 +205,7 @@ export function Support() {
               }}
               className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition whitespace-nowrap"
             >
-              Send Another
+              {t.support.sendAnother}
             </button>
             <button
               type="button"
@@ -212,7 +215,7 @@ export function Support() {
               }}
               className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl btn-cyan-glow text-xs font-extrabold text-white transition whitespace-nowrap"
             >
-              Back to Profile
+              {t.support.backToProfile}
             </button>
           </div>
         </div>
@@ -221,26 +224,26 @@ export function Support() {
           {/* Topic / Category Selector */}
           <div className="space-y-2">
             <span className="block text-xs font-bold text-slate-200">
-              Topic
+              {t.support.topic}
             </span>
             <div className="grid grid-cols-3 gap-2">
-              {TOPICS.map((topic) => {
-                const active = category === topic.value;
+              {TOPIC_VALUES.map((topicVal) => {
+                const active = category === topicVal;
                 return (
                   <button
-                    key={topic.value}
+                    key={topicVal}
                     type="button"
                     onClick={() => {
                       tgHaptics.selection();
-                      setCategory(topic.value);
+                      setCategory(topicVal);
                     }}
-                    className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition whitespace-nowrap ${
+                    className={`min-h-[44px] px-2.5 py-2 rounded-xl text-xs font-semibold border transition whitespace-nowrap truncate ${
                       active
                         ? "bg-sky-500/20 border-sky-400/60 text-sky-300 shadow-sm"
                         : "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-slate-200 hover:bg-white/[0.06]"
                     }`}
                   >
-                    {topic.label}
+                    {t.support.topics[topicVal]}
                   </button>
                 );
               })}
@@ -251,7 +254,7 @@ export function Support() {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <label htmlFor="support-subject" className="font-bold text-slate-200">
-                Subject
+                {t.support.subject}
               </label>
               <span className="text-[11px] text-slate-400 tabular-nums">
                 {trimmedSubject.length}/120
@@ -263,7 +266,7 @@ export function Support() {
               maxLength={120}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              placeholder="Brief summary of your issue..."
+              placeholder={t.support.subjectPlaceholder}
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#050b18] border border-white/10 focus:border-sky-400/70 focus:outline-none text-sm text-white placeholder:text-slate-500 select-text"
               required
             />
@@ -273,7 +276,7 @@ export function Support() {
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
               <label htmlFor="support-message" className="font-bold text-slate-200">
-                Message
+                {t.support.message}
               </label>
               <span className="text-[11px] text-slate-400 tabular-nums">
                 {trimmedMessage.length}/2000
@@ -285,7 +288,7 @@ export function Support() {
               maxLength={2000}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Write your message here (task name, withdrawal address, or details)..."
+              placeholder={t.support.messagePlaceholder}
               className="w-full px-3.5 py-3 rounded-xl bg-[#050b18] border border-white/10 focus:border-sky-400/70 focus:outline-none text-sm text-white placeholder:text-slate-500 resize-y min-h-[120px] select-text leading-relaxed"
               required
             />
@@ -299,12 +302,12 @@ export function Support() {
             {submitting ? (
               <>
                 <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                <span>Sending to Admin...</span>
+                <span>{t.support.sending}</span>
               </>
             ) : (
               <>
                 <Send className="w-4 h-4" />
-                <span>Send Message to Admin</span>
+                <span>{t.support.sendBtn}</span>
               </>
             )}
           </button>
@@ -316,7 +319,7 @@ export function Support() {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <MessageSquareText className="w-4 h-4 text-[#38bdf8]" />
-            <h2 className="text-sm font-bold text-white">My Support Tickets</h2>
+            <h2 className="text-sm font-bold text-white">{t.support.myTickets}</h2>
           </div>
           <button
             type="button"
@@ -325,7 +328,7 @@ export function Support() {
               void loadMyTickets();
             }}
             disabled={loadingTickets}
-            aria-label="Refresh support tickets"
+            aria-label={t.common.refresh}
             className="min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-slate-300 cursor-pointer transition disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingTickets ? "animate-spin" : ""}`} />
@@ -333,56 +336,62 @@ export function Support() {
         </div>
 
         {loadingTickets && tickets.length === 0 ? (
-          <PayvoraLoadingState message="Loading your tickets..." size="sm" className="py-6" />
+          <PayvoraLoadingState message={t.support.loadingTickets} size="sm" className="py-6" />
         ) : tickets.length === 0 ? (
           <p className="py-4 text-center text-xs text-slate-400">
-            No support tickets submitted yet. Any message you send to Payvora admins will appear here along with replies.
+            {t.support.noTickets}
           </p>
         ) : (
           <div className="space-y-3">
-            {tickets.map((ticket) => (
-              <div
-                key={ticket.id}
-                className="p-3.5 rounded-2xl bg-[#050b18] border border-white/[0.08] space-y-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="text-xs font-bold text-white truncate">{ticket.subject}</h3>
-                    <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
-                      {ticket.reference} · <span className="capitalize">{ticket.category}</span> ·{" "}
-                      {new Date(ticket.created_at).toLocaleDateString()}
+            {tickets.map((ticket) => {
+              const catLabel =
+                t.support.topics[ticket.category as SupportCategory] || ticket.category;
+              const statusLabel =
+                t.support.statusLabels[ticket.status] || ticket.status.replace(/_/g, " ");
+              return (
+                <div
+                  key={ticket.id}
+                  className="p-3.5 rounded-2xl bg-[#050b18] border border-white/[0.08] space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-white truncate">{ticket.subject}</h3>
+                      <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                        {ticket.reference} · <span className="capitalize">{catLabel}</span> ·{" "}
+                        {new Date(ticket.created_at).toLocaleDateString()}
+                      </div>
                     </div>
+                    <span
+                      className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold capitalize ${getStatusBadgeClass(
+                        ticket.status
+                      )}`}
+                    >
+                      {statusLabel}
+                    </span>
                   </div>
-                  <span
-                    className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold capitalize ${getStatusBadgeClass(
-                      ticket.status
-                    )}`}
-                  >
-                    {ticket.status.replace(/_/g, " ")}
-                  </span>
+
+                  <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                    {ticket.message}
+                  </p>
+
+                  {ticket.admin_reply && (
+                    <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/25 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-bold text-[#38bdf8]">{t.support.adminReply}</span>
+                        {ticket.replied_at && (
+                          <span className="text-slate-400 font-mono tabular-nums">
+                            {new Date(ticket.replied_at).toLocaleDateString()}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                        {ticket.admin_reply}
+                      </p>
+                    </div>
+                  )}
                 </div>
-
-                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
-                  {ticket.message}
-                </p>
-
-                {ticket.admin_reply && (
-                  <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-400/25 space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-bold text-[#38bdf8]">Admin Reply</span>
-                      {ticket.replied_at && (
-                        <span className="text-slate-400 font-mono tabular-nums">
-                          {new Date(ticket.replied_at).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
-                      {ticket.admin_reply}
-                    </p>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
@@ -391,9 +400,9 @@ export function Support() {
         isOpen={Boolean(modalError)}
         onClose={() => setModalError(null)}
         type="error"
-        title="Unable to Send"
+        title={t.support.unableToSendTitle}
         message={modalError || ""}
-        actionText="OK"
+        actionText={t.common.ok}
       />
     </div>
   );

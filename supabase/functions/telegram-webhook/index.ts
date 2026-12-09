@@ -115,15 +115,26 @@ function extractStartParam(text: string): string | null {
   return match ? match[1] : null;
 }
 
-function appendStartParamToUrl(baseUrl: string, startParam: string | null): string {
-  if (!startParam) return baseUrl;
+function appendLaunchParams(
+  baseUrl: string,
+  params: { startParam?: string | null; lang?: BotLang | null }
+): string {
   try {
     const u = new URL(baseUrl);
-    u.searchParams.set("start_param", startParam);
+    if (params.startParam) {
+      u.searchParams.set("start_param", params.startParam);
+    }
+    if (params.lang) {
+      u.searchParams.set("lang", params.lang);
+    }
     return u.toString();
   } catch {
+    const pairs: string[] = [];
+    if (params.startParam) pairs.push(`start_param=${encodeURIComponent(params.startParam)}`);
+    if (params.lang) pairs.push(`lang=${encodeURIComponent(params.lang)}`);
+    if (pairs.length === 0) return baseUrl;
     const sep = baseUrl.includes("?") ? "&" : "?";
-    return `${baseUrl}${sep}start_param=${encodeURIComponent(startParam)}`;
+    return `${baseUrl}${sep}${pairs.join("&")}`;
   }
 }
 
@@ -138,7 +149,7 @@ export function buildWelcomeMessage(
   lang: BotLang = "en"
 ) {
   const t = WORKER_BOT_TEXTS[lang] || WORKER_BOT_TEXTS.en;
-  const launchUrl = appendStartParamToUrl(appUrl, startParam);
+  const launchUrl = appendLaunchParams(appUrl, { startParam, lang });
   const welcomeMessage = [
     t.welcomeTitle,
     "",
@@ -239,7 +250,7 @@ export function buildJoinGateMessage(
 
 export function buildHelpMessagePayload(appUrl: string, lang: BotLang = "en") {
   const t = WORKER_BOT_TEXTS[lang] || WORKER_BOT_TEXTS.en;
-  const supportUrl = `${appUrl.replace(/\/$/, "")}/support`;
+  const supportUrl = appendLaunchParams(`${appUrl.replace(/\/$/, "")}/support`, { lang });
   return {
     text: t.helpMessage,
     parse_mode: "HTML",

@@ -8,6 +8,7 @@ import { verifyUserRequest } from "../_shared/auth.ts";
 import { isValidUuid } from "../_shared/validation.ts";
 import { DEFAULT_ALERT_PREFS, normalizeAlertPrefs } from "../_shared/alerts.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
+import { isSupportedBotLang } from "../_shared/bot-i18n.ts";
 
 function getSupabaseAdmin() {
   const url = Deno.env.get("SUPABASE_URL") || "";
@@ -158,6 +159,30 @@ Deno.serve(async (req: Request) => {
       if (error) throw error;
 
       return successResponse({ prefs: nextPrefs }, 200, req);
+    }
+
+    if (action === "set_language") {
+      const rawLang = typeof body.language === "string" ? body.language.trim().toLowerCase() : "";
+      if (!isSupportedBotLang(rawLang)) {
+        throw new AppError("Unsupported language code.", 400, "UNSUPPORTED_LANGUAGE");
+      }
+
+      const { error } = await supabaseAdmin
+        .from("users")
+        .update({ preferred_language: rawLang, updated_at: new Date().toISOString() })
+        .eq("id", user.id);
+
+      if (error) {
+        const msg = String(error.message || "");
+        const missingCol =
+          error.code === "42703" ||
+          error.code === "PGRST204" ||
+          msg.toLowerCase().includes("preferred_language");
+        if (!missingCol) throw error;
+        return successResponse({ language: rawLang, persisted: false }, 200, req);
+      }
+
+      return successResponse({ language: rawLang, persisted: true }, 200, req);
     }
 
     throw new AppError(`Unknown alerts action: '${action}'`, 400, "UNKNOWN_ACTION");

@@ -5,22 +5,25 @@ import { useAlerts } from "../contexts/AlertsContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { formatUsd, formatCoins } from "../lib/utils";
-
-const navItems = [
-  { label: "Home", icon: Home, path: "/" },
-  { label: "Offers", icon: Layers, path: "/offerwall" },
-  { label: "Tasks", icon: CheckSquare, path: "/tasks" },
-  { label: "Wallet", icon: Wallet, path: "/wallet" },
-  { label: "Profile", icon: UserIcon, path: "/profile" },
-];
+import { useI18n } from "../i18n";
 
 export function Navigation() {
   const location = useLocation();
   const { user } = useTelegram();
   const { unreadCount, openAlertsDrawer } = useAlerts();
+  const { t } = useI18n();
+
+  const navItems = [
+    { label: t.nav.home, icon: Home, path: "/" },
+    { label: t.nav.offers, icon: Layers, path: "/offerwall" },
+    { label: t.nav.tasks, icon: CheckSquare, path: "/tasks" },
+    { label: t.nav.wallet, icon: Wallet, path: "/wallet" },
+    { label: t.nav.profile, icon: UserIcon, path: "/profile" },
+  ];
+
   const displayName = user?.first_name 
     ? `${user.first_name} ${user.last_name || ""}`.trim() 
-    : (user?.username ? `@${user.username}` : "Payvora Member");
+    : (user?.username ? `@${user.username}` : t.nav.memberFallback);
   const initial = displayName.charAt(0).toUpperCase() || "P";
   const balance = user?.balance ?? 0;
 
@@ -52,7 +55,7 @@ export function Navigation() {
               </div>
             </div>
             <span className="text-xs text-[#94a3b8] font-medium">
-              Telegram Member
+              {t.nav.telegramMember}
             </span>
           </div>
         </div>
@@ -62,7 +65,7 @@ export function Navigation() {
           <button
             type="button"
             onClick={() => openAlertsDrawer("inbox")}
-            aria-label={unreadCount > 0 ? `Open notifications inbox (${unreadCount} unread)` : "Open notifications inbox"}
+            aria-label={unreadCount > 0 ? t.nav.openInboxUnread(unreadCount) : t.nav.openInbox}
             className="relative min-h-[40px] min-w-[40px] rounded-full bg-[#0c162e] border border-white/10 hover:border-sky-400/50 flex items-center justify-center text-slate-200 transition active:scale-95 cursor-pointer"
           >
             <Bell className="w-4 h-4" />

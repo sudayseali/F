@@ -23,33 +23,35 @@ import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins, formatUsd } from "../lib/utils";
 import { PayvoraLoadingState } from "./PayvoraSpinner";
+import { useI18n, type AppTranslations } from "../i18n";
 
-function formatAlertDate(iso: string): string {
+function formatAlertDate(iso: string, t: AppTranslations): string {
   const ts = new Date(iso).getTime();
   if (!Number.isFinite(ts)) return "";
   const diffMin = Math.floor((Date.now() - ts) / 60000);
-  if (diffMin < 1) return "Just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffMin < 1) return t.alerts.justNow;
+  if (diffMin < 60) return t.alerts.minsAgo(diffMin);
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
+  if (diffHr < 24) return t.alerts.hoursAgo(diffHr);
   return new Date(ts).toLocaleDateString();
 }
 
-function getCategoryStyle(category: AlertCategory) {
+function getCategoryStyle(category: AlertCategory, t: AppTranslations) {
   switch (category) {
     case "referral":
-      return { icon: Users, box: "bg-purple-500/15 text-purple-300 border-purple-500/25", label: "Referral" };
+      return { icon: Users, box: "bg-purple-500/15 text-purple-300 border-purple-500/25", label: t.alerts.catReferral };
     case "task":
-      return { icon: CheckSquare, box: "bg-amber-500/15 text-amber-300 border-amber-500/25", label: "Task" };
+      return { icon: CheckSquare, box: "bg-amber-500/15 text-amber-300 border-amber-500/25", label: t.alerts.catTask };
     case "offer":
-      return { icon: Gift, box: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25", label: "Offer" };
+      return { icon: Gift, box: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25", label: t.alerts.catOffer };
     default:
-      return { icon: Bell, box: "bg-sky-500/15 text-sky-300 border-sky-500/25", label: "System" };
+      return { icon: Bell, box: "bg-sky-500/15 text-sky-300 border-sky-500/25", label: t.alerts.catSystem };
   }
 }
 
 export function AlertsDrawer() {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const {
     notifications,
     unreadCount,
@@ -74,29 +76,29 @@ export function AlertsDrawer() {
   }[] = [
     {
       key: "telegram_push",
-      title: "Telegram Bot Chat Alerts",
-      desc: "Receive all notifications directly inside @PayvoraBot chat",
+      title: t.alerts.prefTgTitle,
+      desc: t.alerts.prefTgDesc(APP_CONFIG.telegram.botUsername),
       icon: Send,
       accent: "bg-sky-500/15 text-sky-300 border-sky-500/25",
     },
     {
       key: "referral",
-      title: "Referral Alerts",
-      desc: "Bot chat alert when friends join or earn commission",
+      title: t.alerts.prefRefTitle,
+      desc: t.alerts.prefRefDesc,
       icon: Users,
       accent: "bg-purple-500/15 text-purple-300 border-purple-500/25",
     },
     {
       key: "task",
-      title: "Task Alerts",
-      desc: "Bot chat alerts for new tasks, submissions & approvals",
+      title: t.alerts.prefTaskTitle,
+      desc: t.alerts.prefTaskDesc,
       icon: CheckSquare,
       accent: "bg-amber-500/15 text-amber-300 border-amber-500/25",
     },
     {
       key: "offer",
-      title: "Offers & Survey Alerts",
-      desc: "Bot chat alerts when offerwall & survey rewards credit",
+      title: t.alerts.prefOfferTitle,
+      desc: t.alerts.prefOfferDesc,
       icon: Gift,
       accent: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
     },
@@ -150,10 +152,10 @@ export function AlertsDrawer() {
                       className="text-base font-extrabold text-white tracking-tight"
                       style={{ fontFamily: "var(--font-display)" }}
                     >
-                      Notifications
+                      {t.alerts.title}
                     </h2>
                     <p className="text-[11px] text-slate-400">
-                      {unreadCount > 0 ? `${unreadCount} unread alert${unreadCount === 1 ? "" : "s"}` : `Synced with @${APP_CONFIG.telegram.botUsername}`}
+                      {unreadCount > 0 ? t.alerts.unreadLabel(unreadCount) : t.alerts.syncedWithBot(APP_CONFIG.telegram.botUsername)}
                     </p>
                   </div>
                 </div>
@@ -161,7 +163,7 @@ export function AlertsDrawer() {
                 <button
                   type="button"
                   onClick={closeAlertsDrawer}
-                  aria-label="Close notifications drawer"
+                  aria-label="Close"
                   className="min-h-[44px] min-w-[44px] rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-slate-300 cursor-pointer transition"
                 >
                   <X className="w-4 h-4" />
@@ -183,7 +185,7 @@ export function AlertsDrawer() {
                   }`}
                 >
                   <Bell className="w-3.5 h-3.5" />
-                  <span>Inbox</span>
+                  <span>{t.alerts.inbox}</span>
                   {unreadCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold tabular-nums">
                       {unreadCount}
@@ -203,7 +205,7 @@ export function AlertsDrawer() {
                   }`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Preferences</span>
+                  <span>{t.alerts.preferences}</span>
                 </button>
               </div>
             </div>
@@ -222,31 +224,31 @@ export function AlertsDrawer() {
                       className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-sky-300 cursor-pointer transition"
                     >
                       <CheckCheck className="w-3.5 h-3.5" />
-                      <span>Mark all read</span>
+                      <span>{t.alerts.markAllRead}</span>
                     </button>
                   </div>
                 )}
 
                 {loading && notifications.length === 0 ? (
-                  <PayvoraLoadingState message="Loading notifications..." size="md" className="py-10" />
+                  <PayvoraLoadingState message={t.alerts.loading} size="md" className="py-10" />
                 ) : notifications.length === 0 ? (
                   <div className="py-12 text-center space-y-2">
                     <Bell className="w-8 h-8 text-slate-500 mx-auto" />
-                    <p className="text-xs font-bold text-white">No notifications yet</p>
+                    <p className="text-xs font-bold text-white">{t.alerts.emptyTitle}</p>
                     <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
-                      Task approvals, referral bonuses, withdrawal updates, and admin support replies will appear here.
+                      {t.alerts.emptyDesc}
                     </p>
                   </div>
                 ) : (
                   notifications.map((item) => {
-                    const meta = getCategoryStyle(item.category);
+                    const meta = getCategoryStyle(item.category, t);
                     const Icon = meta.icon;
                     return (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => void handleNotificationClick(item)}
-                        className={`w-full text-left p-3.5 rounded-2xl border transition flex items-start gap-3 cursor-pointer ${
+                        className={`w-full text-left rtl:text-right p-3.5 rounded-2xl border transition flex items-start gap-3 cursor-pointer ${
                           item.is_read
                             ? "bg-[#0c162e]/70 border-white/5 hover:border-white/15"
                             : "bg-sky-500/10 border-sky-400/30 hover:border-sky-400/50"
@@ -273,10 +275,10 @@ export function AlertsDrawer() {
                           </p>
                           <div className="flex items-center justify-between mt-1.5 text-[10px] text-slate-400">
                             <span>
-                              {meta.label} · {formatAlertDate(item.created_at)}
-                              {!item.is_read ? " · Unread" : ""}
+                              {meta.label} · {formatAlertDate(item.created_at, t)}
+                              {!item.is_read ? ` · ${t.alerts.unreadTag}` : ""}
                             </span>
-                            {item.action_url && <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}
+                            {item.action_url && <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />}
                           </div>
                         </div>
                       </button>
@@ -287,8 +289,7 @@ export function AlertsDrawer() {
             ) : (
               <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
                 <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-xs text-slate-300 leading-relaxed">
-                  Alerts are delivered inside this inbox and directly in your{" "}
-                  <span className="font-semibold text-white">@{APP_CONFIG.telegram.botUsername}</span> Telegram chat.
+                  {t.alerts.prefsInfo(APP_CONFIG.telegram.botUsername)}
                 </div>
 
                 {prefRows.map((row) => {
@@ -328,7 +329,7 @@ export function AlertsDrawer() {
                       >
                         <span
                           className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                            enabled ? "translate-x-6" : "translate-x-1"
+                            enabled ? "translate-x-6 rtl:-translate-x-6" : "translate-x-1 rtl:-translate-x-1"
                           }`}
                         />
                       </button>
@@ -346,7 +347,7 @@ export function AlertsDrawer() {
                   className="w-full min-h-[44px] py-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-extrabold text-[#38bdf8] flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5" />
-                  <span>Open @{APP_CONFIG.telegram.botUsername} Chat</span>
+                  <span>{t.alerts.openBotChat(APP_CONFIG.telegram.botUsername)}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </button>
               </div>

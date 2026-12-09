@@ -2851,6 +2851,107 @@ async function runTests() {
     `all10=${allWorker10Complete}, soJoin=${workerSoJoinValid}, esSwitch=${workerEsSwitchValid}, frHelp=${workerFrHelpValid}`
   );
 
+  // ------------------------------------------------------------------
+  // TEST 36: Bot <-> Mini App 10-Language Launch Sync, RTL & 2-Way Persistence
+  // ------------------------------------------------------------------
+  const { buildWelcomeMessage, buildHelpMessagePayload } = await import(
+    "../supabase/functions/telegram-webhook/index.ts"
+  );
+  const { SUPPORTED_LANGUAGES: APP_LANGUAGES, resolveAppLanguage } = await import(
+    "../src/i18n/languages.ts"
+  );
+  const { APP_TRANSLATIONS } = await import("../src/i18n/translations.ts");
+
+  // 1. Welcome & Help WebApp launch URLs include ?lang=<code> while preserving start_param
+  const welcomeSo = buildWelcomeMessage("https://payvora-tan.vercel.app/", "ref_42", "so");
+  const welcomeUrlSo = String(welcomeSo.reply_markup.inline_keyboard[0][0].web_app.url || "");
+  const helpAr = buildHelpMessagePayload("https://payvora-tan.vercel.app/", "ar");
+  const helpUrlAr = String(helpAr.reply_markup.inline_keyboard[0][0].web_app.url || "");
+  const botLaunchUrlsCarryLang =
+    welcomeUrlSo.includes("lang=so") &&
+    welcomeUrlSo.includes("start_param=ref_42") &&
+    helpUrlAr.includes("/support") &&
+    helpUrlAr.includes("lang=ar");
+
+  // 2. Switching language to Portuguese in Worker Bot updates WebApp launch button immediately to lang=pt
+  sentTelegramCalls.length = 0;
+  await callWorkerWebhook({
+    update_id: 9104,
+    callback_query: {
+      id: "cb_w_pt",
+      from: { id: 770001, first_name: "Amina", language_code: "so" },
+      message: { chat: { id: 770001, type: "private" }, message_id: 502 },
+      data: "lang:set:pt:w_ref_42",
+    },
+  });
+  const ptSwitchEdit = sentTelegramCalls.find((c) => c.bot === "worker" && c.method === "editMessageText");
+  const ptLaunchUrl = String(ptSwitchEdit?.body?.reply_markup?.inline_keyboard?.[0]?.[0]?.web_app?.url || "");
+  const botSwitchUpdatesWebAppLang =
+    mockWorkerPreferredLangByTg.get(770001) === "pt" &&
+    ptLaunchUrl.includes("lang=pt") &&
+    ptLaunchUrl.includes("start_param=ref_42");
+
+  // 3. Frontend supports all 10 languages, Arabic is exclusively RTL, all translation dictionaries populated
+  const requiredSections = [
+    "common",
+    "splash",
+    "gates",
+    "nav",
+    "alerts",
+    "dashboard",
+    "tasks",
+    "taskDetails",
+    "offerwall",
+    "wallet",
+    "referrals",
+    "profile",
+    "support",
+  ] as const;
+  const app10Complete =
+    APP_LANGUAGES.length === 10 &&
+    APP_LANGUAGES.every((m) => (m.code === "ar" ? m.dir === "rtl" : m.dir === "ltr")) &&
+    resolveAppLanguage("pt-BR") === "pt" &&
+    resolveAppLanguage("in") === "id" &&
+    expectedLangCodes.every((code) => {
+      const dict = (APP_TRANSLATIONS as Record<string, any>)[code];
+      return (
+        Boolean(dict) &&
+        requiredSections.every(
+          (sec) => dict[sec] && Object.keys(dict[sec]).length > 0
+        ) &&
+        typeof dict.nav?.home === "string" &&
+        dict.nav.home.trim().length > 0 &&
+        typeof dict.profile?.languageSectionTitle === "string" &&
+        dict.profile.languageSectionTitle.trim().length > 0
+      );
+    });
+
+  // 4. Verify Edge Functions & Frontend wiring for two-way Bot <-> Mini App sync
+  const authFnSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/auth/index.ts"), "utf8");
+  const alertsFnSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/alerts/index.ts"), "utf8");
+  const tgContextSrc = fs.readFileSync(path.join(process.cwd(), "src/contexts/TelegramContext.tsx"), "utf8");
+  const profileSrc = fs.readFileSync(path.join(process.cwd(), "src/pages/Profile.tsx"), "utf8");
+
+  const twoWaySyncWired =
+    authFnSrc.includes("!existingDbLang && seededBotLang") &&
+    authFnSrc.includes("resolved_language: resolvedUserLanguage") &&
+    alertsFnSrc.includes('action === "set_language"') &&
+    alertsFnSrc.includes("verifyUserRequest(req)") &&
+    alertsFnSrc.includes("isSupportedBotLang(rawLang)") &&
+    tgContextSrc.includes("resolveUrlLangParam") &&
+    tgContextSrc.includes("applyDocumentLanguageAttributes") &&
+    tgContextSrc.includes('action: "set_language"') &&
+    profileSrc.includes("SUPPORTED_LANGUAGES") &&
+    profileSrc.includes("setLanguage(");
+
+  recordTest(
+    "ADV-TEST-36",
+    "Bot <-> Mini App 10-language sync carries ?lang= on WebApp URLs, sets RTL for Arabic, translates all pages & syncs 2-way",
+    botLaunchUrlsCarryLang && botSwitchUpdatesWebAppLang && app10Complete && twoWaySyncWired,
+    "launchUrls=true, switchUrl=true, app10=true, twoWaySync=true",
+    `launchUrls=${botLaunchUrlsCarryLang}, switchUrl=${botSwitchUpdatesWebAppLang}, app10=${app10Complete}, twoWaySync=${twoWaySyncWired}`
+  );
+
 
   // Summary
   const passedCount = results.filter((r) => r.passed).length;

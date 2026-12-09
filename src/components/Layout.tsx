@@ -3,9 +3,12 @@ import { Navigation } from "./Navigation";
 import { AlertsDrawer } from "./AlertsDrawer";
 import { useTelegram } from "../contexts/TelegramContext";
 import { AlertTriangle } from "lucide-react";
+import { useI18n } from "../i18n";
+import { APP_CONFIG } from "../config/appConfig";
 
 export function Layout() {
   const { authError } = useTelegram();
+  const { t } = useI18n();
 
   return (
     <div className="min-h-screen bg-[#030712] text-[#f8fafc] flex flex-col items-center relative overflow-x-hidden">
@@ -23,8 +26,8 @@ export function Layout() {
           <div className="mx-4 mt-2 p-3 bg-red-500/15 border border-red-500/30 rounded-xl text-red-200 text-xs flex items-center gap-2.5">
             <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
             <div className="flex-1">
-              <span className="font-semibold block">Authentication Required</span>
-              <span>{authError}. Please restart from @PayvoraBot.</span>
+              <span className="font-semibold block">{t.gates.authRequired}</span>
+              <span>{t.gates.restartFromBot(authError, APP_CONFIG.telegram.botUsername)}</span>
             </div>
           </div>
         )}

@@ -9,12 +9,14 @@ import { PayvoraLoadingState } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins, formatUsd } from "../lib/utils";
 import type { AdvertiserReferralSummary } from "../types";
+import { useI18n } from "../i18n";
 
 const REFERRALS_PAGE_SIZE = 15;
 
 export function Referrals() {
   const navigate = useNavigate();
   const { user, runtimeConfig } = useTelegram();
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [referrals, setReferrals] = useState<any[]>([]);
@@ -97,7 +99,7 @@ export function Referrals() {
 
   const shareToTelegram = () => {
     tgHaptics.impact("medium");
-    const text = "Join me on Payvora and earn money completing simple offers and surveys!";
+    const text = t.referrals.shareMessage;
     const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(refLink)}&text=${encodeURIComponent(text)}`;
     openTgLink(shareUrl);
   };
@@ -123,8 +125,8 @@ export function Referrals() {
         }}
         className="min-h-[44px] flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
       >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back</span>
+        <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+        <span>{t.common.back}</span>
       </button>
 
       {/* Hero Invite Card */}
@@ -142,24 +144,12 @@ export function Referrals() {
         </div>
 
         <h2 className="text-xl font-black text-white tracking-tight mb-1">
-          Invite Friends &amp; Earn
+          {t.referrals.inviteTitle}
         </h2>
         <p className="text-xs text-purple-200/90 max-w-xs mx-auto mb-4 leading-relaxed">
-          {runtimeConfig.referralActive ? (
-            <>
-              Receive a{" "}
-              <span className="text-white font-extrabold tabular-nums">
-                {runtimeConfig.referralBonusPercent}% bonus
-              </span>{" "}
-              on offerwall rewards plus{" "}
-              <span className="text-white font-extrabold tabular-nums">
-                {advCommissionPercent}% of Payvora&apos;s fee
-              </span>{" "}
-              from advertisers you refer.
-            </>
-          ) : (
-            "Referral commission bonuses are temporarily paused by administrators."
-          )}
+          {runtimeConfig.referralActive
+            ? t.referrals.inviteDesc(runtimeConfig.referralBonusPercent, advCommissionPercent)
+            : t.referrals.invitePausedDesc}
         </p>
 
         {/* Share buttons */}
@@ -170,7 +160,7 @@ export function Referrals() {
             className="flex-1 min-h-[44px] py-3 px-4 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98 flex items-center justify-center gap-2"
           >
             <Share2 className="w-4 h-4" />
-            <span>Invite Friends</span>
+            <span>{t.referrals.inviteFriendsBtn}</span>
           </button>
 
           <button
@@ -181,12 +171,12 @@ export function Referrals() {
             {copied ? (
               <>
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span className="text-emerald-400">Copied!</span>
+                <span className="text-emerald-400">{t.common.copied}</span>
               </>
             ) : (
               <>
                 <Copy className="w-4 h-4 text-purple-200" />
-                <span>Copy Link</span>
+                <span>{t.referrals.copyLinkBtn}</span>
               </>
             )}
           </button>
@@ -196,12 +186,12 @@ export function Referrals() {
       {/* Offerwall & Task Referral Stats */}
       <div className="grid grid-cols-2 gap-2.5">
         <div className="card-glass-dark p-3.5 rounded-2xl">
-          <div className="text-[11px] text-slate-400 font-medium mb-0.5">Friends Invited</div>
+          <div className="text-[11px] text-slate-400 font-medium mb-0.5">{t.referrals.friendsInvited}</div>
           <div className="text-2xl font-black text-white tabular-nums">{referrals.length}</div>
         </div>
 
         <div className="card-glass-dark p-3.5 rounded-2xl">
-          <div className="text-[11px] text-slate-400 font-medium mb-0.5">Offerwall Commission</div>
+          <div className="text-[11px] text-slate-400 font-medium mb-0.5">{t.referrals.offerwallCommission}</div>
           <div className="text-2xl font-black text-emerald-400 tabular-nums">
             {formatCoins(totalEarned)}
           </div>
@@ -217,10 +207,10 @@ export function Referrals() {
             </div>
             <div>
               <h3 className="text-xs font-bold text-white tracking-tight">
-                Advertiser Campaign Referrals
+                {t.referrals.advTitle}
               </h3>
               <p className="text-[10px] text-slate-400">
-                {advCommissionPercent}% of Payvora&apos;s 5% platform fee on funded campaigns
+                {t.referrals.advSubtitle(advCommissionPercent)}
               </p>
             </div>
           </div>
@@ -232,7 +222,7 @@ export function Referrals() {
             {copiedCode ? (
               <>
                 <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                <span className="text-emerald-400">Copied</span>
+                <span className="text-emerald-400">{t.common.copied}</span>
               </>
             ) : (
               <>
@@ -245,7 +235,7 @@ export function Referrals() {
 
         <div className="grid grid-cols-3 gap-2">
           <div className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5">
-            <div className="text-[10px] text-slate-400">Advertisers</div>
+            <div className="text-[10px] text-slate-400">{t.referrals.advertisersLabel}</div>
             <div className="text-sm font-black text-white tabular-nums mt-0.5">
               {advSummary?.referred_advertisers_count ?? 0}
             </div>
@@ -253,14 +243,14 @@ export function Referrals() {
           <div className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5">
             <div className="text-[10px] text-amber-300/90 flex items-center gap-1">
               <Clock className="w-3 h-3" />
-              <span>Pending</span>
+              <span>{t.referrals.pendingLabel}</span>
             </div>
             <div className="text-sm font-black text-amber-300 tabular-nums mt-0.5">
               ${formatUsd(advPendingUsd, 6)}
             </div>
           </div>
           <div className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5">
-            <div className="text-[10px] text-emerald-300/90">Available</div>
+            <div className="text-[10px] text-emerald-300/90">{t.referrals.availableLabel}</div>
             <div className="text-sm font-black text-emerald-400 tabular-nums mt-0.5">
               ${formatUsd(advAvailableUsd, 6)}
             </div>
@@ -271,14 +261,14 @@ export function Referrals() {
           <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] px-2.5 py-2 rounded-xl bg-[#0c162e]/80 border border-white/5 text-slate-300">
             {advRemainderUsd > 0 && (
               <span className="tabular-nums">
-                Micro-carryover: <strong className="text-sky-300">${formatUsd(advRemainderUsd, 8)}</strong>{" "}
-                (releases to wallet at $0.0001)
+                {t.referrals.microCarryover}: <strong className="text-sky-300">${formatUsd(advRemainderUsd, 8)}</strong>{" "}
+                {t.referrals.carryoverHint}
               </span>
             )}
             {advReversedUsd > 0 && (
               <span className="text-rose-300 tabular-nums flex items-center gap-1">
                 <RotateCcw className="w-3 h-3" />
-                Reversed: ${formatUsd(advReversedUsd, 6)}
+                {t.referrals.reversedLabel(formatUsd(advReversedUsd, 6))}
               </span>
             )}
           </div>
@@ -293,6 +283,7 @@ export function Referrals() {
                   : item.status === "reversed"
                   ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
                   : "bg-amber-500/15 text-amber-300 border border-amber-500/30";
+              const statusLabel = t.referrals.statusLabels[String(item.status).toLowerCase()] || item.status;
               return (
                 <div
                   key={item.id}
@@ -300,10 +291,10 @@ export function Referrals() {
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-white truncate">
-                      Campaign #{item.campaign_ref}
+                      {t.referrals.campaignRef(item.campaign_ref)}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Fee ${formatUsd(item.platform_fee_amount, 4)} · {new Date(item.created_at).toLocaleDateString()}
+                      {t.referrals.feeLabel(formatUsd(item.platform_fee_amount, 4))} · {new Date(item.created_at).toLocaleDateString()}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
@@ -311,7 +302,7 @@ export function Referrals() {
                       +${formatUsd(item.commission_amount, 6)}
                     </div>
                     <span className={`${badgeClass} text-[9px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
-                      {item.status}
+                      {statusLabel}
                     </span>
                   </div>
                 </div>
@@ -320,8 +311,7 @@ export function Referrals() {
           </div>
         ) : (
           <div className="text-[11px] text-slate-400 bg-[#0c162e]/70 border border-white/5 rounded-xl p-3 leading-relaxed">
-            When someone you invite launches an ad campaign using your referral link or code (<span className="font-mono text-sky-300">{refCode}</span>), you earn{" "}
-            <strong className="text-white">{advCommissionPercent}% of Payvora&apos;s platform fee</strong> once the campaign completes.
+            {t.referrals.advEmptyInfo(refCode, advCommissionPercent)}
           </div>
         )}
       </div>
@@ -329,11 +319,11 @@ export function Referrals() {
       {/* Friends List */}
       <div className="card-glass-dark p-4 space-y-3 rounded-2xl">
         <h3 className="text-xs font-bold text-white tracking-tight">
-          My Referrals ({referrals.length})
+          {t.referrals.myReferralsTitle(referrals.length)}
         </h3>
 
         {loading ? (
-          <PayvoraLoadingState message="Loading referrals..." size="md" className="py-6" />
+          <PayvoraLoadingState message={t.referrals.loadingReferrals} size="md" className="py-6" />
         ) : referrals.length === 0 ? (
           <div className="py-8 text-center space-y-2">
             <img
@@ -342,7 +332,7 @@ export function Referrals() {
               className="w-16 h-16 object-contain mx-auto drop-shadow-md"
             />
             <p className="text-xs text-slate-400 max-w-xs mx-auto">
-              No referrals yet. Share your invite link to start earning together!
+              {t.referrals.noReferralsYet}
             </p>
           </div>
         ) : (
@@ -361,7 +351,7 @@ export function Referrals() {
                       {ref.referred?.first_name || "Telegram User"}
                     </div>
                     <div className="text-[10px] text-slate-400">
-                      Joined {new Date(ref.created_at).toLocaleDateString()}
+                      {t.referrals.joinedDate(new Date(ref.created_at).toLocaleDateString())}
                     </div>
                   </div>
                 </div>
@@ -380,7 +370,7 @@ export function Referrals() {
                 }}
                 className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-[#38bdf8] transition"
               >
-                Show More ({referrals.length - visibleCount} remaining)
+                {t.referrals.showMore(referrals.length - visibleCount)}
               </button>
             )}
           </div>

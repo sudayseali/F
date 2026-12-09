@@ -12,6 +12,7 @@ import {
 import { ASSETS_3D } from '../lib/assets';
 import { openTgLink, tgHaptics } from '../lib/telegram';
 import { Logo } from './Logo';
+import { useI18n } from '../i18n';
 
 interface ChannelJoinGateProps {
   channelUrl: string;
@@ -28,6 +29,7 @@ export function ChannelJoinGate({
   isVerifying,
   onVerify,
 }: ChannelJoinGateProps) {
+  const { t } = useI18n();
   const prefersReducedMotion = useReducedMotion();
   const [hasOpenedChannel, setHasOpenedChannel] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -106,10 +108,10 @@ export function ChannelJoinGate({
                 className="text-xl font-extrabold text-white tracking-tight"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                Join Official Channel
+                {t.gates.joinChannelTitle}
               </h1>
               <p className="text-xs text-slate-400 leading-relaxed max-w-xs mx-auto">
-                To unlock your Payvora wallet, earn rewards, and receive payout updates, join our official Telegram community first.
+                {t.gates.joinChannelBody}
               </p>
             </div>
           </div>
@@ -128,10 +130,10 @@ export function ChannelJoinGate({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-slate-100 truncate">
-                  Join @{normalizedHandle}
+                  {t.gates.joinHandle(normalizedHandle)}
                 </p>
                 <p className="text-[11px] text-slate-400 truncate">
-                  Tap Join below, subscribe, then return here
+                  {t.gates.step1Desc}
                 </p>
               </div>
             </div>
@@ -142,10 +144,10 @@ export function ChannelJoinGate({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold text-slate-100 truncate">
-                  Verify Membership
+                  {t.gates.verifyMembership}
                 </p>
                 <p className="text-[11px] text-slate-400 truncate">
-                  Instant server check activates your account
+                  {t.gates.step2Desc}
                 </p>
               </div>
             </div>
@@ -170,7 +172,7 @@ export function ChannelJoinGate({
               className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.11] active:scale-[0.98] border border-sky-400/30 text-white text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <Users className="w-4 h-4 text-[#38bdf8] shrink-0" />
-              <span>Join @{normalizedHandle}</span>
+              <span>{t.gates.joinHandle(normalizedHandle)}</span>
               <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             </button>
 
@@ -183,12 +185,12 @@ export function ChannelJoinGate({
               {isVerifying ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  <span>Verifying membership...</span>
+                  <span>{t.gates.verifyingMembership}</span>
                 </>
               ) : (
                 <>
-                  <span>Verify &amp; Continue</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" />
+                  <span>{t.gates.verifyContinue}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0 rtl:rotate-180" />
                 </>
               )}
             </button>
@@ -198,7 +200,7 @@ export function ChannelJoinGate({
         {/* Quiet Security Footer */}
         <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] font-medium text-slate-500">
           <ShieldCheck className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
-          <span>Verified server-side via Telegram Bot API</span>
+          <span>{t.gates.verifiedFooter}</span>
         </div>
       </motion.div>
     </div>

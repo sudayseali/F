@@ -1,7 +1,8 @@
 import React from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { AlertCircle, CheckCircle, Info, X } from "lucide-react";
+import { AlertCircle, CheckCircle, Info } from "lucide-react";
 import { tgHaptics } from "../lib/telegram";
+import { useI18n } from "../i18n";
 
 export interface TelegramModalProps {
   isOpen: boolean;
@@ -21,12 +22,14 @@ export function TelegramModal({
   title,
   message,
   type = "info",
-  actionText = "OK",
+  actionText,
   onAction,
   secondaryText,
   onSecondary,
 }: TelegramModalProps) {
+  const { t } = useI18n();
   if (!isOpen) return null;
+  const effectiveActionText = actionText ?? t.common.ok;
 
   const handleAction = () => {
     tgHaptics.impact("medium");
@@ -101,7 +104,7 @@ export function TelegramModal({
               onClick={handleAction}
               className="flex-1 py-2.5 px-3 rounded-xl btn-cyan-glow text-white text-xs font-extrabold shadow-md transition active:scale-95"
             >
-              {actionText}
+              {effectiveActionText}
             </button>
           </div>
         </motion.div>

@@ -15,6 +15,7 @@ import { OfferHistoryView } from "../components/offers/OfferHistoryView";
 import { PartnerWallsSection } from "../components/offers/PartnerWallsSection";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins } from "../lib/utils";
+import { useI18n } from "../i18n";
 import type {
   OfferDisputeItem,
   OfferHistoryProgressItem,
@@ -41,6 +42,7 @@ const PARTNER_DISPLAY_ORDER = ["mylead", "ayet", "lootably", "torox", "adgate", 
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
+  const { t } = useI18n();
   const [searchParams] = useSearchParams();
 
   const initialCategory = searchParams.get("category")?.toLowerCase() || "all";
@@ -120,11 +122,11 @@ export function Offerwall() {
         setUserSummary(res.userSummary);
       }
     } catch (err: any) {
-      setPartnersError(err?.message || "Unable to load offerwall partners right now.");
+      setPartnersError(err?.message || t.offerwall.tryAgainMsg);
     } finally {
       setLoadingPartners(false);
     }
-  }, [user?.uuid]);
+  }, [user?.uuid, t.offerwall.tryAgainMsg]);
 
   const loadHistory = useCallback(async () => {
     if (!user?.uuid) return;
@@ -142,14 +144,14 @@ export function Offerwall() {
     } catch (err: any) {
       setModalState({
         isOpen: true,
-        title: "History Unavailable",
-        message: err?.message || "Could not load your offer activity.",
+        title: t.offerwall.historyUnavailTitle,
+        message: err?.message || t.offerwall.historyUnavailMsg,
         type: "error",
       });
     } finally {
       setHistoryLoading(false);
     }
-  }, [user?.uuid]);
+  }, [user?.uuid, t.offerwall.historyUnavailTitle, t.offerwall.historyUnavailMsg]);
 
   useEffect(() => {
     loadPartnerWalls();
@@ -205,8 +207,8 @@ export function Offerwall() {
     if (!user?.uuid) {
       setModalState({
         isOpen: true,
-        title: "Authentication Required",
-        message: `Please open Payvora via @${APP_CONFIG.telegram.botUsername} before opening partner offerwalls.`,
+        title: t.gates.authRequired,
+        message: t.offerwall.authReqMsg(APP_CONFIG.telegram.botUsername),
         type: "error",
       });
       return;
@@ -220,7 +222,7 @@ export function Offerwall() {
       );
       const safeUrl = isSafeHttpsUrl(res?.trackingUrl);
       if (!safeUrl) {
-        throw new Error(`${wall.display_name} session is currently unavailable.`);
+        throw new Error(`${wall.display_name}: ${t.offerwall.tryAgainMsg}`);
       }
       setActiveWallName(res.providerName || wall.display_name);
       setActiveWallUrl(safeUrl);
@@ -228,7 +230,7 @@ export function Offerwall() {
     } catch (err: any) {
       const errMsg = typeof err?.message === "string" && err.message.trim()
         ? err.message
-        : `${wall.display_name} is temporarily unavailable. Please try again shortly.`;
+        : `${wall.display_name}: ${t.offerwall.tryAgainMsg}`;
       setModalState({
         isOpen: true,
         title: wall.display_name,
@@ -250,8 +252,8 @@ export function Offerwall() {
     tgHaptics.notification("success");
     setModalState({
       isOpen: true,
-      title: "Support Ticket Submitted",
-      message: "Our team received your missing-reward inquiry. You will receive a @PayvoraBot update once reviewed.",
+      title: t.offerwall.ticketSubmittedTitle,
+      message: t.offerwall.ticketSubmittedMsg(APP_CONFIG.telegram.botUsername),
       type: "success",
     });
     if (mainTab === "history") loadHistory();
@@ -266,20 +268,20 @@ export function Offerwall() {
         <div className="flex-1 min-w-0 relative z-10">
           <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 mb-1.5">
             <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
-            <span>Earn More</span>
+            <span>{t.offerwall.earnMore}</span>
           </div>
 
           <h2 className="text-2xl font-black text-white tracking-tight leading-tight">
-            Choose an Offerwall
+            {t.offerwall.chooseOfferwall}
           </h2>
           <p className="text-xs text-sky-100/85 mt-1 leading-relaxed max-w-[215px]">
-            Select a partner below to start earning rewards.
+            {t.offerwall.chooseDesc}
           </p>
 
           <div className="mt-2.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
-            Earned: {formatCoins(userSummary.totalEarned)}
+            {t.offerwall.earnedLabel(formatCoins(userSummary.totalEarned))}
             <span className="text-sky-200/70 font-normal"> · </span>
-            <span className="text-sky-100/90">{userSummary.completedCount} completed</span>
+            <span className="text-sky-100/90">{t.offerwall.completedLabel(userSummary.completedCount)}</span>
           </div>
         </div>
 
@@ -298,9 +300,9 @@ export function Offerwall() {
           <div className="flex items-center gap-2.5 text-xs text-rose-200">
             <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             <div>
-              <div className="font-bold text-rose-100">VPN or Proxy Detected</div>
+              <div className="font-bold text-rose-100">{t.offerwall.vpnDetectedTitle}</div>
               <div className="text-[11px] text-rose-200/80">
-                Please disable your VPN or proxy connection, then tap Retry.
+                {t.offerwall.vpnDetectedDesc}
               </div>
             </div>
           </div>
@@ -309,7 +311,7 @@ export function Offerwall() {
             onClick={loadPartnerWalls}
             className="px-3.5 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
           >
-            Retry
+            {t.common.retry}
           </button>
         </div>
       )}
@@ -320,13 +322,13 @@ export function Offerwall() {
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-[#38bdf8] shrink-0" />
             <h3 className="text-base font-extrabold text-white tracking-tight truncate">
-              {mainTab === "partners" ? "Offerwall Partners" : "My Offer Activity"}
+              {mainTab === "partners" ? t.offerwall.partnersTitle : t.offerwall.activityTitle}
             </h3>
           </div>
           <p className="text-xs text-slate-400 mt-0.5 truncate">
             {mainTab === "partners"
-              ? "Complete offers from our trusted partners and earn rewards."
-              : "Track completed postbacks and pending rewards."}
+              ? t.offerwall.partnersSub
+              : t.offerwall.activitySub}
           </p>
         </div>
 
@@ -341,12 +343,12 @@ export function Offerwall() {
           {mainTab === "partners" ? (
             <>
               <History className="w-3.5 h-3.5" />
-              <span>Activity</span>
+              <span>{t.offerwall.activityBtn}</span>
             </>
           ) : (
             <>
               <Layers className="w-3.5 h-3.5" />
-              <span>Partners</span>
+              <span>{t.offerwall.partnersBtn}</span>
             </>
           )}
         </button>
@@ -357,13 +359,13 @@ export function Offerwall() {
         <div className="space-y-3">
           {category !== "all" && (
             <div className="flex items-center justify-between px-1 text-xs text-slate-400">
-              <span>Showing partners for {category}</span>
+              <span>{t.offerwall.showingCategory(category)}</span>
               <button
                 type="button"
                 onClick={() => setCategory("all")}
                 className="text-sky-400 font-bold min-h-[36px] px-2"
               >
-                Show All
+                {t.offerwall.showAll}
               </button>
             </div>
           )}
@@ -379,7 +381,7 @@ export function Offerwall() {
                 onClick={loadPartnerWalls}
                 className="px-3.5 min-h-[44px] rounded-xl bg-white/10 text-xs font-bold text-white shrink-0 whitespace-nowrap"
               >
-                Retry
+                {t.common.retry}
               </button>
             </div>
           )}
@@ -412,15 +414,15 @@ export function Offerwall() {
       {disputePrompt.open && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-[#0b1329] border border-white/10 p-4 space-y-3">
-            <h3 className="text-sm font-extrabold text-white">Report Missing Offer Reward</h3>
+            <h3 className="text-sm font-extrabold text-white">{t.offerwall.reportTitle}</h3>
             <p className="text-xs text-slate-400">
-              Include the date and goal or level completed (minimum 10 characters).
+              {t.offerwall.reportDesc}
             </p>
             <textarea
               value={disputePrompt.reason}
               onChange={(e) => setDisputePrompt((prev) => ({ ...prev, reason: e.target.value }))}
               rows={3}
-              placeholder="Explain what step or level you finished..."
+              placeholder={t.offerwall.reportPlaceholder}
               className="w-full rounded-xl bg-[#030712] border border-white/10 p-2.5 text-xs text-white focus:outline-none focus:border-sky-500"
             />
             <div className="flex justify-end gap-2">
@@ -429,7 +431,7 @@ export function Offerwall() {
                 onClick={() => setDisputePrompt((prev) => ({ ...prev, open: false }))}
                 className="px-4 min-h-[44px] text-xs font-bold text-slate-400"
               >
-                Cancel
+                {t.common.cancel}
               </button>
               <button
                 type="button"
@@ -447,15 +449,15 @@ export function Offerwall() {
                     setDisputePrompt((prev) => ({ ...prev, submitting: false }));
                     setModalState({
                       isOpen: true,
-                      title: "Could Not Submit",
-                      message: err?.message || "Please try again.",
+                      title: t.offerwall.couldNotSubmitTitle,
+                      message: err?.message || t.offerwall.tryAgainMsg,
                       type: "error",
                     });
                   }
                 }}
                 className="px-4 min-h-[44px] rounded-xl bg-sky-600 text-xs font-bold text-white disabled:opacity-50"
               >
-                {disputePrompt.submitting ? "Submitting..." : "Submit Review"}
+                {disputePrompt.submitting ? t.offerwall.submitting : t.offerwall.submitReview}
               </button>
             </div>
           </div>
@@ -478,8 +480,8 @@ export function Offerwall() {
                 onClick={closeWallViewer}
                 className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70 min-h-[44px] px-2.5 rounded-lg whitespace-nowrap shrink-0"
               >
-                <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
+                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                <span>{t.common.back}</span>
               </button>
 
               <div className="text-xs font-bold text-white truncate max-w-[170px]">
@@ -496,7 +498,7 @@ export function Offerwall() {
                     if (iframe) iframe.src = activeWallUrl;
                   }}
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-white rounded-lg active:scale-95"
-                  title="Reload"
+                  title={t.offerwall.reloadTitle}
                 >
                   <RotateCw className="w-4 h-4" />
                 </button>
@@ -504,7 +506,7 @@ export function Offerwall() {
                   type="button"
                   onClick={() => openTgLink(activeWallUrl)}
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-[#38bdf8] rounded-lg active:scale-95"
-                  title="Open in Browser"
+                  title={t.offerwall.openBrowserTitle}
                 >
                   <ExternalLink className="w-4 h-4" />
                 </button>
@@ -516,7 +518,7 @@ export function Offerwall() {
                 <div className="absolute inset-0 bg-[#030712] z-10 flex flex-col items-center justify-center gap-3">
                   <PayvoraSpinner size="lg" />
                   <p className="text-xs font-semibold text-slate-300">
-                    Connecting to {activeWallName}...
+                    {t.offerwall.connectingTo(activeWallName)}
                   </p>
                 </div>
               )}

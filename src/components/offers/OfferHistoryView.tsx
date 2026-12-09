@@ -1,6 +1,7 @@
 import { CheckCircle2, Clock, XCircle, AlertTriangle, PlayCircle, MessageSquare } from "lucide-react";
 import { formatCoins } from "../../lib/utils";
 import type { OfferDisputeItem, OfferHistoryProgressItem } from "../../types";
+import { useI18n, type AppTranslations } from "../../i18n";
 
 interface OfferHistoryViewProps {
   progressItems: OfferHistoryProgressItem[];
@@ -17,23 +18,29 @@ interface OfferHistoryViewProps {
   onReportMissing: (offerId: string, clickId?: string | null) => void;
 }
 
-function getStatusBadge(status: string) {
-  switch (status) {
+function getStatusBadge(status: string, t: AppTranslations) {
+  const normalized = String(status || "").toLowerCase();
+  const translatedLabel = t.offerwall.statusLabels[normalized] || status;
+  switch (normalized) {
     case "completed":
     case "credited":
     case "resolved":
-      return { label: status === "credited" ? "Completed" : status, icon: CheckCircle2, cls: "text-emerald-400" };
+      return {
+        label: normalized === "credited" ? (t.offerwall.statusLabels.completed || translatedLabel) : translatedLabel,
+        icon: CheckCircle2,
+        cls: "text-emerald-400",
+      };
     case "pending":
     case "investigating":
     case "open":
-      return { label: status, icon: Clock, cls: "text-amber-300" };
+      return { label: translatedLabel, icon: Clock, cls: "text-amber-300" };
     case "reversed":
-      return { label: "Reversed", icon: AlertTriangle, cls: "text-rose-400" };
+      return { label: translatedLabel, icon: AlertTriangle, cls: "text-rose-400" };
     case "failed":
     case "rejected":
-      return { label: status, icon: XCircle, cls: "text-rose-400" };
+      return { label: translatedLabel, icon: XCircle, cls: "text-rose-400" };
     default:
-      return { label: "Started", icon: PlayCircle, cls: "text-sky-300" };
+      return { label: t.offerwall.statusLabels.started || "Started", icon: PlayCircle, cls: "text-sky-300" };
   }
 }
 
@@ -44,6 +51,7 @@ export function OfferHistoryView({
   loading,
   onReportMissing,
 }: OfferHistoryViewProps) {
+  const { t } = useI18n();
   if (loading) {
     return (
       <div className="space-y-2.5">
@@ -60,9 +68,9 @@ export function OfferHistoryView({
     return (
       <div className="card-glass-dark p-6 text-center space-y-2">
         <Clock className="w-8 h-8 text-slate-500 mx-auto" />
-        <h3 className="text-sm font-bold text-white">No Partner Activity Yet</h3>
+        <h3 className="text-sm font-bold text-white">{t.offerwall.noActivityTitle}</h3>
         <p className="text-xs text-slate-400 max-w-xs mx-auto">
-          Open any partner company to complete games, apps, or surveys. Your automatic credits will appear here.
+          {t.offerwall.noActivityDesc}
         </p>
       </div>
     );
@@ -73,10 +81,10 @@ export function OfferHistoryView({
       {legacyLogs.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-xs font-bold text-slate-400 px-1">
-            Partner Offer Completions
+            {t.offerwall.partnerCompletions}
           </h3>
           {legacyLogs.map((log) => {
-            const meta = getStatusBadge(log.status);
+            const meta = getStatusBadge(log.status, t);
             const Icon = meta.icon;
             return (
               <div
@@ -112,10 +120,10 @@ export function OfferHistoryView({
       {progressItems.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-xs font-bold text-slate-400 px-1">
-            Offer Progress & Completions
+            {t.offerwall.offerProgress}
           </h3>
           {progressItems.map((item) => {
-            const meta = getStatusBadge(item.progress_status);
+            const meta = getStatusBadge(item.progress_status, t);
             const Icon = meta.icon;
             const title = item.offer?.title || "Partner Offer";
             const provider = item.offer?.provider?.display_name || "Partner";
@@ -151,7 +159,7 @@ export function OfferHistoryView({
                       onClick={() => onReportMissing(item.offer_id, item.click_id)}
                       className="text-[10px] font-bold text-sky-400 hover:underline mt-0.5 min-h-[32px]"
                     >
-                      Missing Reward?
+                      {t.offerwall.missingRewardBtn}
                     </button>
                   )}
                 </div>
@@ -164,10 +172,10 @@ export function OfferHistoryView({
       {disputes.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-xs font-bold text-slate-400 px-1">
-            Reward Support Tickets
+            {t.offerwall.rewardTickets}
           </h3>
           {disputes.map((d) => {
-            const meta = getStatusBadge(d.status);
+            const meta = getStatusBadge(d.status, t);
             return (
               <div key={d.id} className="card-glass-dark p-3.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
@@ -175,12 +183,12 @@ export function OfferHistoryView({
                     <MessageSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                     <span className="truncate">{d.offer?.title || "Offer Support Ticket"}</span>
                   </div>
-                  <span className={`text-[10px] font-bold uppercase ${meta.cls}`}>{d.status}</span>
+                  <span className={`text-[10px] font-bold uppercase ${meta.cls}`}>{meta.label}</span>
                 </div>
                 <p className="text-[11px] text-slate-400">{d.reason}</p>
                 {d.admin_note && (
                   <p className="text-[11px] text-sky-300 pt-1 border-t border-white/5">
-                    Reply: {d.admin_note}
+                    {t.offerwall.replyPrefix} {d.admin_note}
                   </p>
                 )}
               </div>

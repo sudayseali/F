@@ -7,6 +7,7 @@ import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
 import { formatCoins } from "../lib/utils";
+import { useI18n } from "../i18n";
 
 interface TaskRecord {
   id: string;
@@ -53,6 +54,7 @@ export function TaskDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, refreshUser } = useTelegram();
+  const { t } = useI18n();
 
   const [task, setTask] = useState<TaskRecord | null>(null);
   const [existingSubmission, setExistingSubmission] = useState<ExistingSubmission | null>(null);
@@ -159,12 +161,12 @@ export function TaskDetails() {
 
     const ext = selectedFile.name.split(".").pop()?.toLowerCase() || "";
     if (!selectedFile.type.startsWith("image/") || !ALLOWED_IMAGE_EXTS.has(ext)) {
-      setError("Please upload a valid image file (PNG, JPG, JPEG, WebP).");
+      setError(t.taskDetails.errValidImage);
       return;
     }
 
     if (selectedFile.size > 5 * 1024 * 1024) {
-      setError("Image size must be less than 5MB.");
+      setError(t.taskDetails.errImageSize);
       return;
     }
 
@@ -185,11 +187,11 @@ export function TaskDetails() {
     tgHaptics.impact("medium");
 
     if (!user?.uuid) {
-      setError("Authentication required. Please reopen Payvora inside Telegram.");
+      setError(t.taskDetails.errReopenTg);
       return;
     }
     if (!task || task.status !== "active") {
-      setError("This task is no longer accepting submissions.");
+      setError(t.taskDetails.errInactive);
       return;
     }
     if (
@@ -201,16 +203,16 @@ export function TaskDetails() {
         existingSubmission.attempt_count
       )
     ) {
-      setError("This submission cannot be resubmitted.");
+      setError(t.taskDetails.errCannotResubmit);
       return;
     }
     const cleanUsername = username.trim();
     if (!cleanUsername) {
-      setError("Please enter your Telegram username.");
+      setError(t.taskDetails.errEnterUsername);
       return;
     }
     if (!file) {
-      setError("Please attach a screenshot proof.");
+      setError(t.taskDetails.errAttachProof);
       return;
     }
 
@@ -289,7 +291,7 @@ export function TaskDetails() {
       }
       console.error(err);
       tgHaptics.notification("error");
-      setError(err.message || "Submission failed. Please try again.");
+      setError(err.message || t.taskDetails.errSubmitFailed);
       setStatus("idle");
     }
   };
@@ -298,11 +300,11 @@ export function TaskDetails() {
     tgHaptics.impact("medium");
 
     if (!user?.uuid) {
-      setError("Authentication required. Please reopen Payvora inside Telegram.");
+      setError(t.taskDetails.errReopenTg);
       return;
     }
     if (!task || task.status !== "active") {
-      setError("This task is no longer accepting completions.");
+      setError(t.taskDetails.errInactive);
       return;
     }
 
@@ -343,7 +345,7 @@ export function TaskDetails() {
     } catch (err: any) {
       console.error(err);
       tgHaptics.notification("error");
-      setError(err.message || "Verification failed. Make sure you have joined the channel and try again.");
+      setError(err.message || t.taskDetails.errVerifyFailed);
       setStatus("idle");
     }
   };
@@ -355,10 +357,10 @@ export function TaskDetails() {
           onClick={() => navigate("/tasks")}
           className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Tasks</span>
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          <span>{t.taskDetails.backToTasks}</span>
         </button>
-        <PayvoraLoadingState message="Loading task details..." size="md" className="py-12" />
+        <PayvoraLoadingState message={t.taskDetails.loadingDetails} size="md" className="py-12" />
       </div>
     );
   }
@@ -370,14 +372,14 @@ export function TaskDetails() {
           onClick={() => navigate("/tasks")}
           className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Tasks</span>
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          <span>{t.taskDetails.backToTasks}</span>
         </button>
         <div className="card-glass-dark p-6 text-center space-y-2">
           <ShieldAlert className="w-8 h-8 text-amber-400 mx-auto" />
-          <h3 className="text-sm font-bold text-white">Task Unavailable</h3>
+          <h3 className="text-sm font-bold text-white">{t.taskDetails.unavailableTitle}</h3>
           <p className="text-xs text-slate-400">
-            This task could not be found or is no longer active.
+            {t.taskDetails.unavailableDesc}
           </p>
         </div>
       </div>
@@ -407,8 +409,8 @@ export function TaskDetails() {
         }}
         className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
       >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Tasks</span>
+        <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+        <span>{t.taskDetails.backToTasks}</span>
       </button>
 
       {/* Task Info Card */}
@@ -417,12 +419,12 @@ export function TaskDetails() {
           <div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] font-bold text-[#38bdf8] bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                {task.category || "Task"}
+                {t.tasks.tabs[(task.category || "Other") as keyof typeof t.tasks.tabs] || task.category || t.tasks.tabs.Other}
               </span>
               {isAutoTelegramJoin && (
                 <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-0.5">
                   <Zap className="w-2.5 h-2.5" />
-                  <span>Instant Verify</span>
+                  <span>{t.taskDetails.instantVerify}</span>
                 </span>
               )}
             </div>
@@ -445,19 +447,19 @@ export function TaskDetails() {
           <div className="flex items-center gap-1">
             <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
             <span className={remainingSlots === 0 ? "text-amber-400 font-semibold" : ""}>
-              {remainingSlots}/{maxSlots} Slots Left
+              {t.taskDetails.slotsLeft(remainingSlots, maxSlots)}
             </span>
           </div>
           {pendingSlots > 0 && (
             <>
               <span>·</span>
-              <span className="text-amber-300/90">{pendingSlots} in review</span>
+              <span className="text-amber-300/90">{t.taskDetails.inReview(pendingSlots)}</span>
             </>
           )}
           <span>·</span>
           <div className="flex items-center gap-1">
             <Clock className="w-3.5 h-3.5 text-[#38bdf8]" />
-            <span>~{task.job_length || 5} min</span>
+            <span>{t.taskDetails.minSuffix(task.job_length || 5)}</span>
           </div>
         </div>
       </div>
@@ -465,7 +467,7 @@ export function TaskDetails() {
       {/* Instructions & Submission */}
       <div className="card-glass-dark p-4.5 space-y-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-          Instructions
+          {t.taskDetails.instructions}
         </h3>
 
         {task.proof_instructions ? (
@@ -476,30 +478,30 @@ export function TaskDetails() {
           <ol className="space-y-2 text-xs text-slate-200">
             <li className="flex items-start gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-              <span>Tap &quot;Open Channel / Group&quot; below and join using this Telegram account.</span>
+              <span>{t.taskDetails.autoStep1}</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-              <span>Return here and tap &quot;Verify &amp; Claim&quot; for instant automatic verification.</span>
+              <span>{t.taskDetails.autoStep2}</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-              <span>Your reward is credited to your wallet immediately — no screenshot required.</span>
+              <span>{t.taskDetails.autoStep3}</span>
             </li>
           </ol>
         ) : (
           <ol className="space-y-2 text-xs text-slate-200">
             <li className="flex items-start gap-2">
               <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-              <span>Open the task link and follow the requirements carefully.</span>
+              <span>{t.taskDetails.manualStep1}</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-              <span>Take a clear screenshot showing task completion.</span>
+              <span>{t.taskDetails.manualStep2}</span>
             </li>
             <li className="flex items-start gap-2">
               <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-              <span>Upload your screenshot proof below for verification.</span>
+              <span>{t.taskDetails.manualStep3}</span>
             </li>
           </ol>
         )}
@@ -513,7 +515,7 @@ export function TaskDetails() {
             }}
             className="w-full py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-[#38bdf8] font-bold text-xs text-center border border-sky-500/30 transition active:scale-98 shadow-sm flex items-center justify-center gap-1.5"
           >
-            <span>{isAutoTelegramJoin ? "Open Channel / Group" : "Open Task Link"}</span>
+            <span>{isAutoTelegramJoin ? t.taskDetails.openChannelGroup : t.taskDetails.openTaskLink}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
         )}
@@ -533,19 +535,19 @@ export function TaskDetails() {
               <div className="bg-emerald-500/15 border border-emerald-500/30 rounded-2xl p-4 text-center space-y-2.5">
                 <CheckCircle className="w-8 h-8 mx-auto text-emerald-400" />
                 <h4 className="text-sm font-bold text-white">
-                  {isAutoTelegramJoin ? "Verified & Credited!" : "Proof Submitted!"}
+                  {isAutoTelegramJoin ? t.taskDetails.verifiedCredited : t.taskDetails.proofSubmitted}
                 </h4>
                 <p className="text-xs text-slate-300">
                   {isAutoTelegramJoin
-                    ? `+${formatCoins(task.reward || 0)} has been added directly to your wallet balance.`
-                    : "Your proof has been received and moved to Pending Review."}
+                    ? t.taskDetails.autoCreditedDesc(formatCoins(task.reward || 0))
+                    : t.taskDetails.manualSubmittedDesc}
                 </p>
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
                   className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition active:scale-95"
                 >
-                  Back to Tasks
+                  {t.taskDetails.backToTasks}
                 </button>
               </div>
             );
@@ -578,20 +580,22 @@ export function TaskDetails() {
                 />
                 <h4 className="text-sm font-bold text-white capitalize">
                   {existingSubmission.status === "approved"
-                    ? `Completed · +${formatCoins(task.reward || 0)} Earned`
+                    ? t.taskDetails.completedEarned(formatCoins(task.reward || 0))
                     : existingSubmission.status === "pending"
-                    ? `Pending Review · +${formatCoins(task.reward || 0)}`
-                    : "Submission Declined"}
+                    ? t.taskDetails.pendingReviewTitle(formatCoins(task.reward || 0))
+                    : t.taskDetails.submissionDeclined}
                 </h4>
                 <p className="text-xs text-slate-300">
-                  Submitted on {new Date(existingSubmission.submitted_at).toLocaleDateString()}.
-                  {existingSubmission.admin_comment ? ` Note: ${existingSubmission.admin_comment}` : ""}
+                  {t.taskDetails.submittedOnNote(
+                    new Date(existingSubmission.submitted_at).toLocaleDateString(),
+                    existingSubmission.admin_comment
+                  )}
                 </p>
                 {existingSubmission.status === "rejected" && (
                   <p className="text-[11px] text-rose-300">
                     {maxReached
-                      ? `Maximum resubmission attempts (${MAX_TASK_RESUBMISSION_ATTEMPTS}) reached for this task.`
-                      : "Resubmission is unavailable because this task has no remaining open slots."}
+                      ? t.taskDetails.maxAttemptsDesc(MAX_TASK_RESUBMISSION_ATTEMPTS)
+                      : t.taskDetails.noSlotsResubmitDesc}
                   </p>
                 )}
                 <button
@@ -599,7 +603,7 @@ export function TaskDetails() {
                   onClick={() => navigate("/tasks")}
                   className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
                 >
-                  Back to Tasks
+                  {t.taskDetails.backToTasks}
                 </button>
               </div>
             );
@@ -610,15 +614,15 @@ export function TaskDetails() {
               <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-center space-y-2 text-xs text-amber-200">
                 <p>
                   {pendingSlots > 0 && remainingSlots <= 0
-                    ? `All remaining slots (${pendingSlots}) are currently reserved by submissions under review.`
-                    : "All available slots for this task have been filled."}
+                    ? t.taskDetails.slotsReservedMsg(pendingSlots)
+                    : t.taskDetails.slotsFilledMsg}
                 </p>
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
                   className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
                 >
-                  Browse Available Tasks
+                  {t.taskDetails.browseAvailable}
                 </button>
               </div>
             );
@@ -630,19 +634,19 @@ export function TaskDetails() {
                 <div className="rounded-2xl p-3.5 bg-rose-500/10 border border-rose-500/30 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold text-rose-300">
-                      Previous Submission Declined
+                      {t.taskDetails.prevDeclined}
                     </span>
                     <span className="text-[10px] font-bold text-rose-200 bg-rose-500/20 px-2 py-0.5 rounded-full">
-                      Attempt {existingSubmission.attempt_count || 1} of {MAX_TASK_RESUBMISSION_ATTEMPTS}
+                      {t.taskDetails.attemptOf(existingSubmission.attempt_count || 1, MAX_TASK_RESUBMISSION_ATTEMPTS)}
                     </span>
                   </div>
                   {existingSubmission.admin_comment && (
                     <p className="text-xs text-slate-200">
-                      Reason: {existingSubmission.admin_comment}
+                      {t.common.reasonPrefix} {existingSubmission.admin_comment}
                     </p>
                   )}
                   <p className="text-[11px] text-slate-400">
-                    Fix the issue noted above and submit updated proof below.
+                    {t.taskDetails.fixIssueHint}
                   </p>
                 </div>
               )}
@@ -665,12 +669,12 @@ export function TaskDetails() {
                     {status === "submitting" ? (
                       <>
                         <PayvoraSpinner size="sm" />
-                        <span>Verifying Membership...</span>
+                        <span>{t.taskDetails.verifyingMembership}</span>
                       </>
                     ) : (
                       <>
                         <Zap className="w-4 h-4" />
-                        <span>Verify &amp; Claim +{formatCoins(task.reward || 0)}</span>
+                        <span>{t.taskDetails.verifyAndClaim(formatCoins(task.reward || 0))}</span>
                       </>
                     )}
                   </button>
@@ -686,7 +690,7 @@ export function TaskDetails() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-400 mb-1">
-                      Your Telegram Username
+                      {t.taskDetails.yourTgUsername}
                     </label>
                     <input
                       type="text"
@@ -700,7 +704,7 @@ export function TaskDetails() {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-400 mb-1">
-                      Screenshot Proof
+                      {t.taskDetails.screenshotProof}
                     </label>
                     <input
                       type="file"
@@ -728,8 +732,8 @@ export function TaskDetails() {
                         className="border border-dashed border-white/15 rounded-2xl p-5 flex flex-col items-center justify-center text-slate-400 hover:border-sky-400 hover:text-sky-300 transition cursor-pointer active:scale-98 bg-[#0c162e]/50"
                       >
                         <Upload className="w-6 h-6 mb-1.5 text-sky-400" />
-                        <span className="text-xs font-semibold text-white">Tap to select screenshot</span>
-                        <span className="text-[10px] text-slate-400 mt-0.5">PNG, JPG, WebP up to 5MB</span>
+                        <span className="text-xs font-semibold text-white">{t.taskDetails.tapSelectShot}</span>
+                        <span className="text-[10px] text-slate-400 mt-0.5">{t.taskDetails.fileFormatHint}</span>
                       </label>
                     )}
                   </div>
@@ -742,13 +746,13 @@ export function TaskDetails() {
                     {status === "submitting" ? (
                       <>
                         <PayvoraSpinner size="sm" />
-                        <span>Submitting...</span>
+                        <span>{t.taskDetails.submitting}</span>
                       </>
                     ) : (
                       <span>
                         {existingSubmission?.status === "rejected"
-                          ? "Resubmit Verification"
-                          : "Submit Verification"}
+                          ? t.taskDetails.resubmitBtn
+                          : t.taskDetails.submitBtn}
                       </span>
                     )}
                   </button>

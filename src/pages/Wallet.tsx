@@ -12,6 +12,7 @@ import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatUsd, formatCoins } from "../lib/utils";
 import type { PaymentMethod } from "../types";
+import { useI18n, type AppTranslations } from "../i18n";
 
 const METHODS = APP_CONFIG.payouts.supportedMethods;
 const HISTORY_PAGE_SIZE = 15;
@@ -28,16 +29,16 @@ interface WithdrawalMeta {
   processed_at?: string | null;
 }
 
-function validateClientAddress(method: PaymentMethod, addr: string): string | null {
+function validateClientAddress(method: PaymentMethod, addr: string, t: AppTranslations): string | null {
   const clean = addr.trim();
-  if (!clean) return "Please enter your recipient wallet address.";
+  if (!clean) return t.wallet.errAddressEmpty;
   if (method === "usdt" || method === "trx") {
     if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(clean)) {
-      return "Please enter a valid TRON (TRC20 / TRX) address starting with 'T' (34 characters).";
+      return t.wallet.errTrc20;
     }
   } else if (method === "usdt_bep20") {
     if (!/^0x[a-fA-F0-9]{40}$/.test(clean)) {
-      return "Please enter a valid BNB Smart Chain (BEP20) address starting with '0x' (42 characters).";
+      return t.wallet.errBep20;
     }
   }
   return null;
@@ -45,6 +46,7 @@ function validateClientAddress(method: PaymentMethod, addr: string): string | nu
 
 export function Wallet() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
+  const { t } = useI18n();
   const balance = user?.balance || 0;
 
   const minWithdrawalUsd = runtimeConfig.minWithdrawalUsd;
@@ -140,8 +142,8 @@ export function Wallet() {
     if (!user?.uuid) {
       setModalState({
         isOpen: true,
-        title: "Authentication Required",
-        message: `Please launch Payvora from @${APP_CONFIG.telegram.botUsername} to submit a withdrawal.`,
+        title: t.gates.authRequired,
+        message: t.wallet.authReqMsg(APP_CONFIG.telegram.botUsername),
         type: "error"
       });
       return;
@@ -150,10 +152,10 @@ export function Wallet() {
     if (payoutsPaused || enabledMethods.length === 0) {
       setModalState({
         isOpen: true,
-        title: "Withdrawals Temporarily Paused",
+        title: t.wallet.pausedTitle,
         message: runtimeConfig.maintenanceMode
-          ? (runtimeConfig.maintenanceMessage || "Withdrawals are paused during scheduled maintenance.")
-          : "Withdrawals are currently paused by administrators. Please check back soon.",
+          ? (runtimeConfig.maintenanceMessage || t.wallet.maintDefault)
+          : t.wallet.pausedDefault,
         type: "info"
       });
       return;
@@ -163,8 +165,8 @@ export function Wallet() {
     if (!method || !enabledMethods.some((m) => m.id === method)) {
       setModalState({
         isOpen: true,
-        title: "Select Method",
-        message: "Please choose an available payment method to withdraw.",
+        title: t.wallet.selectMethodTitle,
+        message: t.wallet.selectMethodMsg,
         type: "error"
       });
       return;
@@ -173,8 +175,8 @@ export function Wallet() {
     if (!Number.isFinite(numAmount) || numAmount < minWithdrawalUsd) {
       setModalState({
         isOpen: true,
-        title: "Minimum Amount",
-        message: `The minimum withdrawal amount is $${formatUsd(minWithdrawalUsd)}.`,
+        title: t.wallet.minAmountTitle,
+        message: t.wallet.minAmountMsg(formatUsd(minWithdrawalUsd)),
         type: "error"
       });
       return;
@@ -183,18 +185,18 @@ export function Wallet() {
     if (numAmount > balance) {
       setModalState({
         isOpen: true,
-        title: "Insufficient Balance",
-        message: `Your balance is $${formatUsd(balance)}. Please enter a valid amount.`,
+        title: t.wallet.insuffTitle,
+        message: t.wallet.insuffMsg(formatUsd(balance)),
         type: "error"
       });
       return;
     }
 
-    const addressErr = validateClientAddress(method, address);
+    const addressErr = validateClientAddress(method, address, t);
     if (addressErr) {
       setModalState({
         isOpen: true,
-        title: "Invalid Address",
+        title: t.wallet.invalidAddrTitle,
         message: addressErr,
         type: "error"
       });
@@ -221,8 +223,8 @@ export function Wallet() {
 
       setModalState({
         isOpen: true,
-        title: "Withdrawal Submitted!",
-        message: `Your withdrawal of $${formatUsd(numAmount)} via ${method.toUpperCase()} has been submitted and queued for review.`,
+        title: t.wallet.wdSubmittedTitle,
+        message: t.wallet.wdSubmittedMsg(formatUsd(numAmount), method.toUpperCase()),
         type: "success"
       });
 
@@ -233,8 +235,8 @@ export function Wallet() {
       tgHaptics.notification("error");
       setModalState({
         isOpen: true,
-        title: "Withdrawal Failed",
-        message: err.message || "Unable to submit withdrawal. Please verify your balance and address.",
+        title: t.wallet.wdFailedTitle,
+        message: err.message || t.wallet.wdFailedMsg,
         type: "error"
       });
     } finally {
@@ -259,23 +261,23 @@ export function Wallet() {
           />
         </div>
 
-        <div className="flex-1 pl-3 text-right">
+        <div className="flex-1 pl-3 rtl:pl-0 rtl:pr-3 text-right rtl:text-left">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-white/90 mb-1 border border-white/10">
             <WalletIcon className="w-3.5 h-3.5 text-sky-200" />
-            <span>Payvora Balance</span>
+            <span>{t.wallet.payvoraBalance}</span>
           </div>
 
           <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
             ${formatUsd(balance)}
           </div>
 
-          <div className="flex items-center justify-end gap-1 text-xs text-sky-200/90 font-semibold tabular-nums mb-0.5">
+          <div className="flex items-center justify-end rtl:justify-start gap-1 text-xs text-sky-200/90 font-semibold tabular-nums mb-0.5">
             <span className="text-amber-300">⭐</span>
             <span>≈ {formatCoins(balance)}</span>
           </div>
 
-          <div className="flex items-center justify-end gap-1 text-xs text-emerald-400 font-bold">
-            <span>{user?.status === "suspended" ? "Account Suspended" : "Verified Payout Account"}</span>
+          <div className="flex items-center justify-end rtl:justify-start gap-1 text-xs text-emerald-400 font-bold">
+            <span>{user?.status === "suspended" ? t.wallet.suspended : t.wallet.verifiedPayout}</span>
           </div>
         </div>
       </div>
@@ -294,7 +296,7 @@ export function Wallet() {
               : "text-slate-400 hover:text-white"
           }`}
         >
-          Withdraw Funds
+          {t.wallet.withdrawFunds}
         </button>
         <button
           type="button"
@@ -308,7 +310,7 @@ export function Wallet() {
               : "text-slate-400 hover:text-white"
           }`}
         >
-          History ({transactions.length})
+          {t.wallet.historyTab(transactions.length)}
         </button>
       </div>
 
@@ -323,26 +325,26 @@ export function Wallet() {
             <div className="rounded-xl bg-amber-500/15 border border-amber-500/30 p-3 flex items-start gap-2.5 text-amber-200">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <div className="text-xs leading-snug">
-                <span className="font-bold block text-amber-100">Withdrawals Temporarily Paused</span>
+                <span className="font-bold block text-amber-100">{t.wallet.pausedTitle}</span>
                 <span>
                   {runtimeConfig.maintenanceMode
-                    ? (runtimeConfig.maintenanceMessage || "Platform is undergoing scheduled maintenance.")
-                    : "Admins have temporarily paused new payout requests. Please try again later."}
+                    ? (runtimeConfig.maintenanceMessage || t.wallet.maintDefault)
+                    : t.wallet.pausedDefault}
                 </span>
               </div>
             </div>
           )}
 
           <div className="flex items-center justify-between pb-1 border-b border-white/10">
-            <h3 className="text-sm font-bold text-white">Select Payout Method</h3>
+            <h3 className="text-sm font-bold text-white">{t.wallet.selectMethod}</h3>
             <span className="badge-green-pill text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums">
-              Min ${formatUsd(minWithdrawalUsd)}
+              {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
             </span>
           </div>
 
           {enabledMethods.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              No payout methods are currently enabled. Please contact support.
+              {t.wallet.noMethods}
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -390,7 +392,7 @@ export function Wallet() {
                           <span>{m.name}</span>
                           {m.id === "usdt" && (
                             <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md">
-                              Stablecoin
+                              {t.wallet.stablecoin}
                             </span>
                           )}
                           {m.id === "usdt_bep20" && (
@@ -400,17 +402,13 @@ export function Wallet() {
                           )}
                         </div>
                         <div className="text-[10px] text-slate-400 truncate">
-                          {m.id === "usdt"
-                            ? "Direct Tether USD payout to your TRC20 wallet"
-                            : m.id === "usdt_bep20"
-                            ? "Direct Tether USD payout on BNB Smart Chain"
-                            : "Direct crypto payout to your TRON wallet"}
+                          {t.wallet.methodDesc[m.id as "usdt" | "usdt_bep20" | "trx"] || t.wallet.methodDesc.trx}
                         </div>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <span className="badge-green-pill text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums">
-                        Min ${formatUsd(minWithdrawalUsd)}
+                        {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
                       </span>
                     </div>
                   </button>
@@ -424,7 +422,7 @@ export function Wallet() {
             <form onSubmit={handleWithdrawSubmit} className="space-y-3 pt-2">
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  Withdrawal Amount ($)
+                  {t.wallet.amountLabel}
                 </label>
                 <div className="relative">
                   <input
@@ -443,20 +441,16 @@ export function Wallet() {
                     type="button"
                     disabled={payoutsPaused}
                     onClick={() => setAmount(formatUsd(Math.floor(balance * 10000 + 1e-9) / 10000))}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[10px] font-bold hover:bg-sky-500/30 active:scale-95 transition disabled:opacity-40"
+                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[10px] font-bold hover:bg-sky-500/30 active:scale-95 transition disabled:opacity-40"
                   >
-                    MAX
+                    {t.wallet.maxBtn}
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-400 mb-1">
-                  {method === "usdt"
-                    ? "USDT Address (TRC20)"
-                    : method === "usdt_bep20"
-                    ? "USDT Address (BEP20 / BSC)"
-                    : "TRON (TRX) Wallet Address"}
+                  {t.wallet.addressLabels[method as "usdt" | "usdt_bep20" | "trx"] || t.wallet.addressLabels.trx}
                 </label>
                 <input
                   type="text"
@@ -477,12 +471,12 @@ export function Wallet() {
                 {isProcessing ? (
                   <>
                     <PayvoraSpinner size="sm" />
-                    <span>Processing...</span>
+                    <span>{t.wallet.processing}</span>
                   </>
                 ) : payoutsPaused ? (
-                  <span>Withdrawals Paused</span>
+                  <span>{t.wallet.pausedBtn}</span>
                 ) : (
-                  <span>Request Payout</span>
+                  <span>{t.wallet.requestPayout}</span>
                 )}
               </button>
             </form>
@@ -498,7 +492,7 @@ export function Wallet() {
           className="card-glass-dark p-4 space-y-3"
         >
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">Transaction History</h3>
+            <h3 className="text-sm font-bold text-white">{t.wallet.txHistory}</h3>
             <button
               type="button"
               onClick={() => {
@@ -506,19 +500,19 @@ export function Wallet() {
                 fetchTransactions(true);
               }}
               disabled={refreshingHistory}
-              aria-label="Refresh transaction history"
+              aria-label={t.common.refresh}
               className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingHistory ? "animate-spin" : ""}`} />
-              <span>Refresh</span>
+              <span>{t.common.refresh}</span>
             </button>
           </div>
 
           {loading ? (
-            <PayvoraLoadingState message="Loading history..." size="md" className="py-8" />
+            <PayvoraLoadingState message={t.wallet.loadingHistory} size="md" className="py-8" />
           ) : transactions.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-400">
-              No transactions recorded yet. Complete offers to begin earning!
+              {t.wallet.noTxYet}
             </div>
           ) : (
             <div className="space-y-2">
@@ -533,6 +527,7 @@ export function Wallet() {
                 const absAmount = formatUsd(Math.abs(rawAmount), isAdvRefTx ? 6 : 4);
                 const effectiveStatus = linkedWithdrawal?.status || tx.status || "completed";
                 const statusLower = String(effectiveStatus).toLowerCase();
+                const statusLabel = t.wallet.statusLabels[statusLower] || effectiveStatus;
                 const statusStyle =
                   statusLower === "pending" || statusLower === "processing"
                     ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
@@ -541,9 +536,9 @@ export function Wallet() {
                     : "badge-green-pill";
                 const typeLabel =
                   tx.type === "advertiser_referral_commission"
-                    ? "Advertiser Referral Commission"
+                    ? t.wallet.advRefComm
                     : tx.type === "advertiser_referral_reversal"
-                    ? "Advertiser Referral Reversal"
+                    ? t.wallet.advRefRev
                     : String(tx.type || "transaction").replace(/_/g, " ");
 
                 return (
@@ -590,7 +585,7 @@ export function Wallet() {
                             : `+${formatCoins(Math.abs(rawAmount))}`}
                         </div>
                         <span className={`${statusStyle} text-[9px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
-                          {effectiveStatus}
+                          {statusLabel}
                         </span>
                       </div>
                     </div>
@@ -608,12 +603,12 @@ export function Wallet() {
                           {copiedTxHash === linkedWithdrawal.tx_hash ? (
                             <>
                               <Check className="w-3 h-3" />
-                              <span>Copied</span>
+                              <span>{t.common.copied}</span>
                             </>
                           ) : (
                             <>
                               <Copy className="w-3 h-3" />
-                              <span>Copy</span>
+                              <span>{t.common.copy}</span>
                             </>
                           )}
                         </button>
@@ -622,7 +617,7 @@ export function Wallet() {
 
                     {linkedWithdrawal?.rejection_reason && (
                       <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 text-[10px] text-rose-200">
-                        <span className="font-bold">Reason: </span>
+                        <span className="font-bold">{t.common.reasonPrefix} </span>
                         {linkedWithdrawal.rejection_reason}
                       </div>
                     )}
@@ -639,7 +634,7 @@ export function Wallet() {
                   }}
                   className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-[#38bdf8] transition"
                 >
-                  Show More ({transactions.length - visibleCount} remaining)
+                  {t.wallet.showMore(transactions.length - visibleCount)}
                 </button>
               )}
             </div>
@@ -651,7 +646,7 @@ export function Wallet() {
       <div className="card-glass-dark p-3 flex items-center gap-2.5 text-slate-400">
         <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
         <p className="text-[11px] leading-tight">
-          All payouts are reviewed and verified manually within 24 hours. Minimum payout is ${formatUsd(minWithdrawalUsd)} ({formatCoins(minWithdrawalUsd)}).
+          {t.wallet.securityNotice(formatUsd(minWithdrawalUsd), formatCoins(minWithdrawalUsd))}
         </p>
       </div>
 

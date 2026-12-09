@@ -3,6 +3,7 @@ import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ShieldCheck, RotateCw } from 'lucide-react';
 import { ASSETS_3D } from '../lib/assets';
 import { Logo } from './Logo';
+import { useI18n } from '../i18n';
 
 export type StartupStage = 'telegram' | 'auth' | 'sync' | 'ready';
 
@@ -14,11 +15,11 @@ interface SplashScreenProps {
   onRetry?: () => void;
 }
 
-const STAGE_META: Record<StartupStage, { label: string; ceiling: number }> = {
-  telegram: { label: 'Connecting to Telegram', ceiling: 28 },
-  auth: { label: 'Verifying session', ceiling: 72 },
-  sync: { label: 'Syncing wallet', ceiling: 90 },
-  ready: { label: 'Ready', ceiling: 100 },
+const STAGE_CEILINGS: Record<StartupStage, number> = {
+  telegram: 28,
+  auth: 72,
+  sync: 90,
+  ready: 100,
 };
 
 export function SplashScreen({
@@ -28,6 +29,7 @@ export function SplashScreen({
   onComplete,
   onRetry,
 }: SplashScreenProps) {
+  const { t } = useI18n();
   const prefersReducedMotion = useReducedMotion();
   const [progress, setProgress] = useState<number>(10);
   const [isSlowNetwork, setIsSlowNetwork] = useState<boolean>(false);
@@ -84,7 +86,7 @@ export function SplashScreen({
       if (readyNow && minElapsed) {
         currentPct = Math.min(100, currentPct + Math.max(4, (100 - currentPct) * 0.35));
       } else {
-        const activeCeiling = STAGE_META[stageRef.current]?.ceiling ?? 72;
+        const activeCeiling = STAGE_CEILINGS[stageRef.current] ?? 72;
         const targetCap = Math.min(90, activeCeiling);
         if (currentPct < targetCap) {
           const step = Math.max(0.8, (targetCap - currentPct) * 0.14);
@@ -121,11 +123,18 @@ export function SplashScreen({
     };
   }, [minDuration]);
 
+  const stageLabels: Record<StartupStage, string> = {
+    telegram: t.splash.connectingTelegram,
+    auth: t.splash.verifyingSession,
+    sync: t.splash.syncingWallet,
+    ready: t.splash.ready,
+  };
+
   const effectiveStage: StartupStage = isReady && progress >= 95 ? 'ready' : stage;
   const statusText =
     isSlowNetwork && !isReady
-      ? 'Connection is slow, still verifying...'
-      : STAGE_META[effectiveStage].label;
+      ? t.splash.slowNetwork
+      : stageLabels[effectiveStage];
 
   return (
     <motion.div
@@ -164,12 +173,8 @@ export function SplashScreen({
             </h1>
           </div>
 
-          <p className="mt-2.5 flex items-center gap-2 text-xs font-medium tracking-wide text-slate-400">
-            <span>Earn</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>Play</span>
-            <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>Withdraw</span>
+          <p className="mt-2.5 text-xs font-medium tracking-wide text-slate-400">
+            {t.splash.tagline}
           </p>
         </motion.div>
 
@@ -284,7 +289,7 @@ export function SplashScreen({
             {/* Slim Precision Progress Bar */}
             <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
               <motion.div
-                className="w-full h-full rounded-full origin-left bg-gradient-to-r from-[#0284c7] via-[#38bdf8] to-[#8b5cf6] relative overflow-hidden"
+                className="w-full h-full rounded-full origin-left rtl:origin-right bg-gradient-to-r from-[#0284c7] via-[#38bdf8] to-[#8b5cf6] relative overflow-hidden"
                 initial={{ scaleX: 0.1 }}
                 animate={{ scaleX: progress / 100 }}
                 transition={{ duration: 0.14, ease: 'easeOut' }}
@@ -312,7 +317,7 @@ export function SplashScreen({
               className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] active:scale-[0.98] border border-white/10 text-xs font-semibold text-slate-200 transition flex items-center justify-center gap-2 cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5 text-[#38bdf8]" />
-              <span>Retry connection</span>
+              <span>{t.splash.retryConnection}</span>
             </button>
           )}
 
@@ -321,7 +326,7 @@ export function SplashScreen({
             <ShieldCheck className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
             <span>Payvora</span>
             <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>Secured via Telegram</span>
+            <span>{t.splash.securedViaTelegram}</span>
           </div>
         </div>
       </div>

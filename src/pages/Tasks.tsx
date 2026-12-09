@@ -16,12 +16,14 @@ import {
 } from "../lib/taskLifecycle";
 import { formatCoins } from "../lib/utils";
 import type { TaskItem, UserTaskSubmissionItem } from "../types";
+import { useI18n } from "../i18n";
 
 type TaskViewMode = "available" | "pending" | "completed" | "rejected";
 
 export function Tasks() {
   const navigate = useNavigate();
   const { location, user } = useTelegram();
+  const { t } = useI18n();
   const [viewMode, setViewMode] = useState<TaskViewMode>("available");
   const [activeTab, setActiveTab] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -286,28 +288,28 @@ export function Tasks() {
                       : "bg-[#0c162e] text-slate-400 hover:text-white border border-white/5"
                   }`}
                 >
-                  {tab}
+                  {t.tasks.tabs[tab]}
                 </button>
               );
             })}
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3.5 rtl:left-auto rtl:right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search tasks by title or category..."
-              aria-label="Search available tasks"
+              placeholder={t.tasks.searchPlaceholder}
+              aria-label={t.tasks.searchAria}
               className="w-full pl-9 pr-9 py-2 rounded-xl bg-[#0c162e] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                aria-label={t.tasks.clearSearch}
+                className="absolute right-2.5 rtl:right-auto rtl:left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -330,10 +332,10 @@ export function Tasks() {
           </div>
           <div>
             <h2 className="text-base font-black text-white tracking-tight leading-snug">
-              Complete Tasks<br />Earn More!
+              {t.tasks.heroTitleLine1}<br />{t.tasks.heroTitleLine2}
             </h2>
             <p className="text-[11px] text-sky-200/80 mt-1 leading-snug">
-              Follow channels, like posts, and complete simple tasks.
+              {t.tasks.heroSubtitle}
             </p>
           </div>
         </div>
@@ -347,7 +349,7 @@ export function Tasks() {
           }}
           className="w-full py-2.5 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98"
         >
-          View Tasks
+          {t.tasks.viewTasks}
         </button>
       </div>
 
@@ -356,15 +358,15 @@ export function Tasks() {
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5 text-xs font-bold text-white">
             <Sparkles className="w-3.5 h-3.5 text-[#38bdf8]" />
-            <span>Task Stats</span>
+            <span>{t.tasks.taskStats}</span>
           </div>
           <button
             type="button"
             onClick={() => selectViewMode(viewMode === "completed" ? "available" : "completed", true)}
             className="text-xs font-bold text-[#38bdf8] flex items-center gap-0.5 cursor-pointer active:opacity-70"
           >
-            <span>{viewMode === "available" ? "My Completed" : "Available Tasks"}</span>
-            <ChevronRight className="w-3.5 h-3.5" />
+            <span>{viewMode === "available" ? t.tasks.myCompleted : t.tasks.availableTasks}</span>
+            <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </button>
         </div>
 
@@ -380,7 +382,7 @@ export function Tasks() {
             <div className="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-1">
               <CheckCircle2 className="w-4 h-4" />
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">Completed</span>
+            <span className="text-[10px] text-slate-400 font-medium">{t.tasks.statCompleted}</span>
             <span className="text-sm font-black text-white tabular-nums mt-0.5">{taskStats.completed}</span>
           </button>
 
@@ -395,7 +397,7 @@ export function Tasks() {
             <div className="w-7 h-7 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center mb-1">
               <img src={ASSETS_3D.starCoin} alt="" className="w-4 h-4 object-contain" />
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">Task Earned</span>
+            <span className="text-[10px] text-slate-400 font-medium">{t.tasks.statEarned}</span>
             <span className="text-sm font-black text-emerald-400 tabular-nums mt-0.5">
               +{formatCoins(taskStats.earned)}
             </span>
@@ -412,7 +414,7 @@ export function Tasks() {
             <div className="w-7 h-7 rounded-xl bg-purple-500/15 text-purple-300 flex items-center justify-center mb-1">
               <Clock className="w-4 h-4" />
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">In Review</span>
+            <span className="text-[10px] text-slate-400 font-medium">{t.tasks.statInReview}</span>
             <span className="text-sm font-black text-amber-400 tabular-nums mt-0.5">{taskStats.pending}</span>
           </button>
         </div>
@@ -429,7 +431,7 @@ export function Tasks() {
               : "bg-[#0c162e] text-slate-400 border border-white/5 hover:text-white"
           }`}
         >
-          Available ({totalAvailableCount})
+          {t.tasks.tabAvailable(totalAvailableCount)}
         </button>
 
         <button
@@ -442,7 +444,7 @@ export function Tasks() {
           }`}
         >
           <Clock className="w-3.5 h-3.5" />
-          <span>Pending ({taskStats.pending})</span>
+          <span>{t.tasks.tabPending(taskStats.pending)}</span>
         </button>
 
         <button
@@ -455,7 +457,7 @@ export function Tasks() {
           }`}
         >
           <CheckCircle2 className="w-3.5 h-3.5" />
-          <span>Completed ({taskStats.completed})</span>
+          <span>{t.tasks.tabCompleted(taskStats.completed)}</span>
         </button>
 
         {taskStats.rejected > 0 && (
@@ -469,7 +471,7 @@ export function Tasks() {
             }`}
           >
             <XCircle className="w-3.5 h-3.5" />
-            <span>Declined ({taskStats.rejected})</span>
+            <span>{t.tasks.tabDeclined(taskStats.rejected)}</span>
           </button>
         )}
       </div>
@@ -479,33 +481,33 @@ export function Tasks() {
         <button
           type="button"
           onClick={() => selectViewMode("rejected", true)}
-          className="w-full min-h-[48px] rounded-2xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-rose-500/15 transition active:scale-98"
+          className="w-full min-h-[48px] rounded-2xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 flex items-center justify-between text-left rtl:text-right hover:bg-rose-500/15 transition active:scale-98"
         >
           <div className="flex items-center gap-2.5 min-w-0 pr-2">
             <RotateCcw className="w-4 h-4 text-rose-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-bold text-rose-200">
-                {resubmittableRejected.length} Declined {resubmittableRejected.length === 1 ? "Task" : "Tasks"} Ready to Resubmit
+                {t.tasks.declinedAlertTitle(resubmittableRejected.length)}
               </div>
               <div className="text-[10px] text-rose-300/80 truncate">
-                Tap here to review feedback and upload updated proof
+                {t.tasks.declinedAlertSub}
               </div>
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-rose-300 shrink-0" />
+          <ChevronRight className="w-4 h-4 text-rose-300 shrink-0 rtl:rotate-180" />
         </button>
       )}
 
       {/* Task List / Submission History Content */}
       <div className="space-y-2.5">
         {loading ? (
-          <PayvoraLoadingState message="Loading tasks..." size="md" className="py-12" />
+          <PayvoraLoadingState message={t.tasks.loading} size="md" className="py-12" />
         ) : viewMode === "available" ? (
           filteredJobs.length === 0 ? (
             <div className="card-glass-dark p-7 text-center space-y-2.5">
               {searchQuery || activeTab !== "All" ? (
                 <>
-                  <p className="text-xs font-semibold text-white">No available tasks match your filter.</p>
+                  <p className="text-xs font-semibold text-white">{t.tasks.noMatch}</p>
                   <button
                     type="button"
                     onClick={() => {
@@ -514,15 +516,15 @@ export function Tasks() {
                     }}
                     className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-sky-500/20 text-[#38bdf8] border border-sky-500/30 text-xs font-bold"
                   >
-                    Reset Filters
+                    {t.tasks.resetFilters}
                   </button>
                 </>
               ) : taskStats.pending > 0 || taskStats.completed > 0 || taskStats.rejected > 0 ? (
                 <>
                   <CheckCircle2 className="w-7 h-7 text-sky-400 mx-auto" />
-                  <p className="text-xs font-semibold text-white">You&apos;re All Caught Up!</p>
+                  <p className="text-xs font-semibold text-white">{t.tasks.allCaughtUp}</p>
                   <p className="text-[11px] text-slate-400">
-                    All currently available tasks have already been submitted. Track your progress in Pending or Completed.
+                    {t.tasks.allCaughtUpDesc}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     {taskStats.pending > 0 && (
@@ -531,7 +533,7 @@ export function Tasks() {
                         onClick={() => selectViewMode("pending")}
                         className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold"
                       >
-                        View {taskStats.pending} Pending
+                        {t.tasks.viewPendingBtn(taskStats.pending)}
                       </button>
                     )}
                     {resubmittableRejected.length > 0 && (
@@ -540,19 +542,20 @@ export function Tasks() {
                         onClick={() => selectViewMode("rejected")}
                         className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold"
                       >
-                        Resubmit {resubmittableRejected.length} Declined
+                        {t.tasks.resubmitDeclinedBtn(resubmittableRejected.length)}
                       </button>
                     )}
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-slate-400">No active tasks available right now. Check back soon!</p>
+                <p className="text-xs text-slate-400">{t.tasks.noActiveTasks}</p>
               )}
             </div>
           ) : (
             filteredJobs.map((job) => {
               const userSub = submissionByTaskId.get(job.id);
               const isDeclinedResubmit = userSub?.submission_status === "rejected";
+              const categoryLabel = t.tasks.tabs[job.category as keyof typeof t.tasks.tabs] || job.category;
               return (
                 <motion.div
                   key={job.id}
@@ -567,21 +570,21 @@ export function Tasks() {
                       : "hover:border-sky-400/40"
                   }`}
                 >
-                  <div className="flex-1 min-w-0 pr-3">
+                  <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
                     <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                       <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                        {job.category}
+                        {categoryLabel}
                       </span>
                       {job.verificationType === "auto_telegram_join" && (
                         <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-0.5">
                           <Zap className="w-2.5 h-2.5" />
-                          <span>Instant</span>
+                          <span>{t.tasks.instant}</span>
                         </span>
                       )}
                       {isDeclinedResubmit && (
                         <span className="text-[10px] font-bold text-rose-300 bg-rose-500/20 border border-rose-500/35 px-2 py-0.5 rounded-full flex items-center gap-1">
                           <RotateCcw className="w-2.5 h-2.5" />
-                          <span>Declined · Resubmit</span>
+                          <span>{t.tasks.declinedResubmit}</span>
                         </span>
                       )}
                       <span className="text-[10px] text-slate-400 flex items-center gap-1">
@@ -597,17 +600,17 @@ export function Tasks() {
                     {isDeclinedResubmit ? (
                       <div className="text-[10px] text-rose-300/90 mt-1 truncate">
                         {userSub?.admin_comment
-                          ? `Reason: ${userSub.admin_comment}`
-                          : "Tap to upload updated proof"}
+                          ? `${t.common.reasonPrefix} ${userSub.admin_comment}`
+                          : t.tasks.tapUploadProof}
                       </div>
                     ) : (
                       <div className="flex items-center gap-2 text-[10px] mt-1">
                         <span className="text-slate-400">
-                          {job.available}/{job.total} slots left
+                          {t.tasks.slotsLeft(job.available, job.total)}
                         </span>
                         {(job.pendingCount ?? 0) > 0 && (
                           <span className="text-amber-300/90">
-                            · {job.pendingCount} in review
+                            · {t.tasks.inReviewCount(job.pendingCount ?? 0)}
                           </span>
                         )}
                       </div>
@@ -618,7 +621,7 @@ export function Tasks() {
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums flex items-center gap-0.5">
                       <span>{job.pay}</span>
-                      <ChevronRight className="w-3 h-3" />
+                      <ChevronRight className="w-3 h-3 rtl:rotate-180" />
                     </span>
                   </div>
                 </motion.div>
@@ -630,10 +633,10 @@ export function Tasks() {
             {pendingSubmissions.length > 0 && (
               <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 flex items-center justify-between text-xs">
                 <span className="text-amber-200 font-semibold">
-                  {pendingSubmissions.length} {pendingSubmissions.length === 1 ? "task" : "tasks"} awaiting review
+                  {t.tasks.awaitingReview(pendingSubmissions.length)}
                 </span>
                 <span className="text-amber-300 font-extrabold tabular-nums">
-                  +{formatCoins(taskStats.pendingAmount)} pending
+                  {t.tasks.pendingAmount(formatCoins(taskStats.pendingAmount))}
                 </span>
               </div>
             )}
@@ -641,9 +644,9 @@ export function Tasks() {
             {pendingSubmissions.length === 0 ? (
               <div className="card-glass-dark p-8 text-center space-y-2">
                 <Clock className="w-8 h-8 text-amber-400/70 mx-auto" />
-                <p className="text-xs font-semibold text-white">No Tasks Pending Review</p>
+                <p className="text-xs font-semibold text-white">{t.tasks.noPendingTitle}</p>
                 <p className="text-[11px] text-slate-400">
-                  Tasks you submit will appear here while waiting for verification.
+                  {t.tasks.noPendingDesc}
                 </p>
               </div>
             ) : (
@@ -657,25 +660,25 @@ export function Tasks() {
                   }}
                   className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-amber-500/20 hover:border-amber-400/40 transition-all"
                 >
-                  <div className="flex-1 min-w-0 pr-3">
+                  <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
                     <div className="flex items-center gap-1.5 mb-1">
                       <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                        {sub.task_category}
+                        {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                        Pending Review
+                        {t.tasks.pendingReviewBadge}
                       </span>
                     </div>
                     <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
                     <div className="text-[10px] text-slate-400 mt-1">
-                      Submitted {new Date(sub.submitted_at).toLocaleDateString()}
+                      {t.tasks.submittedOn(new Date(sub.submitted_at).toLocaleDateString())}
                     </div>
                   </div>
                   <div className="text-right shrink-0 flex items-center gap-1.5">
                     <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
                       +{formatCoins(sub.task_reward)}
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />
                   </div>
                 </motion.div>
               ))
@@ -686,10 +689,10 @@ export function Tasks() {
             {completedSubmissions.length > 0 && (
               <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 flex items-center justify-between text-xs">
                 <span className="text-emerald-200 font-semibold">
-                  {completedSubmissions.length} {completedSubmissions.length === 1 ? "task" : "tasks"} completed
+                  {t.tasks.completedCountLabel(completedSubmissions.length)}
                 </span>
                 <span className="text-emerald-300 font-extrabold tabular-nums">
-                  Total Earned: +{formatCoins(taskStats.earned)}
+                  {t.tasks.totalEarnedLabel(formatCoins(taskStats.earned))}
                 </span>
               </div>
             )}
@@ -697,9 +700,9 @@ export function Tasks() {
             {completedSubmissions.length === 0 ? (
               <div className="card-glass-dark p-8 text-center space-y-2">
                 <CheckCircle2 className="w-8 h-8 text-emerald-400/70 mx-auto" />
-                <p className="text-xs font-semibold text-white">No Completed Tasks Yet</p>
+                <p className="text-xs font-semibold text-white">{t.tasks.noCompletedTitle}</p>
                 <p className="text-[11px] text-slate-400">
-                  Complete available tasks and earn rewards straight into your wallet.
+                  {t.tasks.noCompletedDesc}
                 </p>
               </div>
             ) : (
@@ -715,25 +718,25 @@ export function Tasks() {
                     }}
                     className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-emerald-500/20 hover:border-emerald-400/40 transition-all"
                   >
-                    <div className="flex-1 min-w-0 pr-3">
+                    <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
                       <div className="flex items-center gap-1.5 mb-1">
                         <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                          {sub.task_category}
+                          {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                          Approved
+                          {t.tasks.approvedBadge}
                         </span>
                       </div>
                       <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
                       <div className="text-[10px] text-slate-400 mt-1">
-                        Completed {new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString()}
+                        {t.tasks.completedOn(new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString())}
                       </div>
                     </div>
                     <div className="text-right shrink-0 flex items-center gap-1.5">
                       <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums">
                         +{formatCoins(earnedAmt)}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />
                     </div>
                   </motion.div>
                 );
@@ -762,18 +765,18 @@ export function Tasks() {
                 }}
                 className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-rose-500/20 hover:border-rose-400/40 transition-all"
               >
-                <div className="flex-1 min-w-0 pr-3">
+                <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
-                      {sub.task_category}
+                      {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                      Declined
+                      {t.tasks.declinedBadge}
                     </span>
                   </div>
                   <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
                   <div className="text-[10px] text-rose-300/90 mt-1 truncate">
-                    {sub.admin_comment || `Reviewed ${new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString()}`}
+                    {sub.admin_comment || t.tasks.reviewedOn(new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString())}
                   </div>
                   <div
                     className={`text-[10px] font-semibold mt-1 ${
@@ -781,13 +784,13 @@ export function Tasks() {
                     }`}
                   >
                     {canResubmit
-                      ? "Tap to fix & resubmit proof"
+                      ? t.tasks.tapFixResubmit
                       : maxReached
-                      ? `Maximum resubmission limit (${MAX_TASK_RESUBMISSION_ATTEMPTS}) reached`
-                      : "Task is no longer accepting submissions"}
+                      ? t.tasks.maxAttemptsReached(MAX_TASK_RESUBMISSION_ATTEMPTS)
+                      : t.tasks.noLongerAccepting}
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 rtl:rotate-180" />
               </motion.div>
             );
           })

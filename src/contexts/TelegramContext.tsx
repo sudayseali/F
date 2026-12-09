@@ -8,6 +8,7 @@ import {
   decodeJwtPayload,
   isTokenExpired,
   registerTokenRefreshHandler,
+  invokeEdgeFunction,
 } from '../lib/supabase';
 import {
   classifyAuthResponse,
@@ -17,6 +18,18 @@ import {
 import { SplashScreen, type StartupStage } from '../components/SplashScreen';
 import { ChannelJoinGate } from '../components/ChannelJoinGate';
 import { APP_CONFIG } from '../config/appConfig';
+import {
+  type BotLang,
+  SUPPORTED_LANGUAGES,
+  URL_LANG_SESSION_KEY,
+  isSupportedLang,
+  getLanguageMeta,
+  resolveUrlLangParam,
+  persistStoredLanguage,
+  resolveInitialAppLanguage,
+  applyDocumentLanguageAttributes,
+} from '../i18n/languages';
+import { APP_TRANSLATIONS, type AppTranslations } from '../i18n/translations';
 
 // Real user context with server-verified UUID and data
 interface TelegramUser {
@@ -28,6 +41,7 @@ interface TelegramUser {
   balance?: number;
   status?: string;
   channel_joined?: boolean;
+  preferred_language?: BotLang | null;
 }
 
 export interface RuntimeAppConfig {
@@ -77,14 +91,26 @@ interface TelegramContextType {
   runtimeConfig: RuntimeAppConfig;
   authError: string | null;
   refreshUser: () => Promise<void>;
+  lang: BotLang;
+  dir: "ltr" | "rtl";
+  t: AppTranslations;
+  isUpdatingLanguage: boolean;
+  setLanguage: (nextLang: BotLang) => Promise<{ persisted: boolean }>;
 }
+
+const DEFAULT_LANG: BotLang = "en";
 
 const TelegramContext = createContext<TelegramContextType>({
   user: null,
   location: null,
   runtimeConfig: DEFAULT_RUNTIME_CONFIG,
   authError: null,
-  refreshUser: async () => {}
+  refreshUser: async () => {},
+  lang: DEFAULT_LANG,
+  dir: SUPPORTED_LANGUAGES[0].dir,
+  t: APP_TRANSLATIONS[DEFAULT_LANG],
+  isUpdatingLanguage: false,
+  setLanguage: async () => ({ persisted: false }),
 });
 
 export const useTelegram = () => useContext(TelegramContext);
@@ -175,18 +201,52 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const [isSplashMinDone, setIsSplashMinDone] = useState(false);
   const [startupStage, setStartupStage] = useState<StartupStage>('telegram');
   const [isInsideTelegram, setIsInsideTelegram] = useState(false);
+  const [lang, setLangState] = useState<BotLang>(() => resolveInitialAppLanguage());
+  const [isUpdatingLanguage, setIsUpdatingLanguage] = useState(false);
+  const langRef = useRef<BotLang>(lang);
   const inFlightInitRef = useRef<Promise<void> | null>(null);
+
+  useEffect(() => {
+    langRef.current = lang;
+    applyDocumentLanguageAttributes(lang);
+  }, [lang]);
+
+  const applyServerLanguage = useCallback((candidate: unknown) => {
+    if (isSupportedLang(candidate)) {
+      setLangState(candidate);
+      persistStoredLanguage(candidate);
+      return candidate;
+    }
+    return null;
+  }, []);
 
   // Secure user profile refresh using authenticated session (RLS enforces auth.uid() = id)
   const fetchUserData = useCallback(async (userUuid: string): Promise<TelegramUser | null> => {
     try {
-      const { data, error } = await supabase
+      let data: any = null;
+      let error: any = null;
+
+      const primary = await supabase
         .from('users')
-        .select('id, telegram_id, username, first_name, last_name, wallet_balance, status, channel_joined')
+        .select('id, telegram_id, username, first_name, last_name, wallet_balance, status, channel_joined, preferred_language')
         .eq('id', userUuid)
         .maybeSingle();
 
+      data = primary.data;
+      error = primary.error;
+
+      if (error && String(error.message || "").toLowerCase().includes("preferred_language")) {
+        const fallback = await supabase
+          .from('users')
+          .select('id, telegram_id, username, first_name, last_name, wallet_balance, status, channel_joined')
+          .eq('id', userUuid)
+          .maybeSingle();
+        data = fallback.data;
+        error = fallback.error;
+      }
+
       if (data && !error && data.status !== 'suspended') {
+        const serverLang = applyServerLanguage(data.preferred_language);
         const mapped: TelegramUser = {
           id: data.telegram_id,
           uuid: data.id,
@@ -196,6 +256,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
           balance: Number(data.wallet_balance || 0),
           status: data.status || 'active',
           channel_joined: Boolean(data.channel_joined ?? true),
+          preferred_language: serverLang,
         };
         setUser(mapped);
         return mapped;
@@ -204,7 +265,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
       console.error("Error refreshing user profile:", err);
     }
     return null;
-  }, []);
+  }, [applyServerLanguage]);
 
   const refreshUser = useCallback(async () => {
     if (user?.uuid) {
@@ -212,12 +273,47 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
     }
   }, [user?.uuid, fetchUserData]);
 
+  const setLanguage = useCallback(async (nextLang: BotLang): Promise<{ persisted: boolean }> => {
+    if (!isSupportedLang(nextLang)) {
+      return { persisted: false };
+    }
+    const prevLang = langRef.current;
+    setLangState(nextLang);
+    persistStoredLanguage(nextLang);
+    try {
+      sessionStorage.setItem(URL_LANG_SESSION_KEY, nextLang);
+    } catch {}
+    setUser((prev) => (prev ? { ...prev, preferred_language: nextLang } : prev));
+
+    if (!user?.uuid) {
+      return { persisted: false };
+    }
+
+    setIsUpdatingLanguage(true);
+    try {
+      const res = await invokeEdgeFunction<{ language?: string; persisted?: boolean }>("alerts", {
+        action: "set_language",
+        language: nextLang,
+      });
+      return { persisted: res?.persisted !== false };
+    } catch (err) {
+      setLangState(prevLang);
+      persistStoredLanguage(prevLang);
+      setUser((prev) => (prev ? { ...prev, preferred_language: prevLang } : prev));
+      throw err;
+    } finally {
+      setIsUpdatingLanguage(false);
+    }
+  }, [user?.uuid]);
+
   const executeAuthOnce = useCallback(async (tg: any): Promise<AuthAttemptOutcome> => {
     const startParam = resolveStartParam(tg);
+    const urlLang = resolveUrlLangParam();
     const { data: authResponse, error: invokeErr } = await supabase.functions.invoke('auth', {
       body: {
         initData: tg.initData,
-        start_param: startParam
+        start_param: startParam,
+        ...(urlLang ? { preferred_language: urlLang } : {}),
       }
     });
 
@@ -249,7 +345,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             },
             body: JSON.stringify({
               initData: tg.initData,
-              start_param: startParam
+              start_param: startParam,
+              ...(urlLang ? { preferred_language: urlLang } : {}),
             })
           });
           httpStatus = directRes.status;
@@ -324,7 +421,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             const gateError =
               payloadData.verification_error ||
               (isChannelRetry
-                ? `Membership in @${cleanHandle} is not confirmed yet. Tap Join @${cleanHandle}, subscribe to the channel, then tap Verify & Continue.`
+                ? APP_TRANSLATIONS[langRef.current].gates.notConfirmedErr(cleanHandle)
                 : null);
 
             setChannelGate({
@@ -379,6 +476,10 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             }
 
             if (verifiedProfile) {
+              const serverLang =
+                applyServerLanguage(verifiedProfile.preferred_language) ||
+                applyServerLanguage(verifiedProfile.resolved_language);
+
               setUser({
                 id: verifiedProfile.telegram_id,
                 uuid: verifiedProfile.id,
@@ -388,6 +489,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
                 balance: Number(verifiedProfile.wallet_balance || 0),
                 status: verifiedProfile.status || 'active',
                 channel_joined: Boolean(verifiedProfile.channel_joined ?? true),
+                preferred_language: serverLang,
               });
             } else if (verifiedUuid) {
               await fetchUserData(verifiedUuid);
@@ -441,7 +543,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
 
     inFlightInitRef.current = promise;
     return promise;
-  }, [executeAuthOnce, fetchUserData]);
+  }, [executeAuthOnce, fetchUserData, applyServerLanguage]);
 
   useEffect(() => {
     registerTokenRefreshHandler(async () => {
@@ -474,6 +576,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   }, [initTelegram]);
 
   const showSplash = !isTelegramInitDone || !isSplashMinDone;
+  const t = APP_TRANSLATIONS[lang];
+  const dir = getLanguageMeta(lang).dir;
 
   let mainView: ReactNode;
   if (!isTelegramInitDone) {
@@ -486,9 +590,9 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
         </div>
-        <h1 className="text-xl font-bold text-white mb-2">Security Restriction</h1>
+        <h1 className="text-xl font-bold text-white mb-2">{t.gates.vpnTitle}</h1>
         <p className="text-slate-400 text-sm max-w-xs">
-          Access denied due to VPN or Proxy detection. Please turn off VPN and re-open.
+          {t.gates.vpnBody}
         </p>
       </div>
     );
@@ -512,13 +616,13 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         </div>
 
         <h1 className="text-xl font-black text-white mb-2">
-          {isInsideTelegram && authError ? "Authentication Failed" : "Payvora Telegram App"}
+          {isInsideTelegram && authError ? t.gates.authFailedTitle : t.gates.openAppTitle}
         </h1>
 
         <p className="text-slate-400 text-xs max-w-xs mb-6 leading-relaxed">
           {isInsideTelegram && authError
             ? authError
-            : "Ka fur barnaamijka gudaha bot-kaaga rasmiga ah ee Telegram si aad si ammaan ah ugu xidhanto akoonkaaga."}
+            : t.gates.openAppBody}
         </p>
 
         <div className="flex flex-col gap-2.5 w-full max-w-xs">
@@ -534,7 +638,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
               }}
               className="w-full py-3 bg-[#0284c7] hover:bg-[#0369a1] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold rounded-xl shadow-lg transition active:scale-95"
             >
-              {isRetryingAuth ? 'Verifying...' : 'Retry Verification'}
+              {isRetryingAuth ? t.gates.verifying : t.gates.retryVerification}
             </button>
           )}
 
@@ -544,7 +648,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             rel="noopener noreferrer"
             className="w-full py-3 bg-[#0284c7] hover:bg-[#0369a1] text-white text-xs font-bold rounded-xl shadow-lg transition active:scale-95 flex items-center justify-center gap-2"
           >
-            <span>Open in @{APP_CONFIG.telegram.botUsername}</span>
+            <span>{t.gates.openInBot(APP_CONFIG.telegram.botUsername)}</span>
           </a>
         </div>
       </div>
@@ -554,7 +658,20 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <TelegramContext.Provider value={{ user, location, runtimeConfig, authError, refreshUser }}>
+    <TelegramContext.Provider
+      value={{
+        user,
+        location,
+        runtimeConfig,
+        authError,
+        refreshUser,
+        lang,
+        dir,
+        t,
+        isUpdatingLanguage,
+        setLanguage,
+      }}
+    >
       {mainView}
       <AnimatePresence>
         {showSplash && (

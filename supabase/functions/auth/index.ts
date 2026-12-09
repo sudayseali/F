@@ -11,6 +11,7 @@ import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
+import { isSupportedBotLang, resolveBotLanguage } from "../_shared/bot-i18n.ts";
 
 function isMissingColumnError(err: any, columnName?: string): boolean {
   if (!err || typeof err !== "object") return false;
@@ -56,7 +57,7 @@ Deno.serve(async (req: Request) => {
     const JWT_SECRET = (Deno.env.get("JWT_SECRET") || Deno.env.get("SUPABASE_JWT_SECRET") || Deno.env.get("CUSTOM_JWT_SECRET") || "").trim().replace(/^["']|["']$/g, '').trim();
 
     const body = await req.json().catch(() => ({}));
-    const { initData, start_param } = body;
+    const { initData, start_param, preferred_language: rawPreferredLanguage } = body;
 
     if (!initData) {
       throw new AppError("Missing required Telegram initData parameter.", 400, "MISSING_INIT_DATA");
@@ -88,14 +89,15 @@ Deno.serve(async (req: Request) => {
 
     const tgUser = verification.user;
 
-    // 2. Lookup existing user by telegram_id (resilient if channel_joined / token_version migrations are pending)
+    // 2. Lookup existing user by telegram_id (resilient if channel_joined / token_version / preferred_language migrations are pending)
     let hasChannelJoinedCol = true;
     let hasTokenVersionCol = true;
+    let hasPreferredLangCol = true;
     let existingUser: any = null;
 
     const lookupRes = await supabaseAdmin
       .from("users")
-      .select("id, status, channel_joined, token_version, wallet_balance, total_earned, total_withdrawn")
+      .select("id, status, channel_joined, token_version, preferred_language, wallet_balance, total_earned, total_withdrawn")
       .eq("telegram_id", tgUser.id)
       .maybeSingle();
 
@@ -103,13 +105,20 @@ Deno.serve(async (req: Request) => {
       if (isMissingColumnError(lookupRes.error)) {
         hasChannelJoinedCol = !isMissingColumnError(lookupRes.error, "channel_joined");
         hasTokenVersionCol = !isMissingColumnError(lookupRes.error, "token_version");
+        hasPreferredLangCol = !isMissingColumnError(lookupRes.error, "preferred_language");
+        const fallbackCols = [
+          "id",
+          "status",
+          ...(hasChannelJoinedCol ? ["channel_joined"] : []),
+          ...(hasTokenVersionCol ? ["token_version"] : []),
+          ...(hasPreferredLangCol ? ["preferred_language"] : []),
+          "wallet_balance",
+          "total_earned",
+          "total_withdrawn",
+        ].join(", ");
         const fallbackLookup = await supabaseAdmin
           .from("users")
-          .select(
-            hasChannelJoinedCol
-              ? "id, status, channel_joined, wallet_balance, total_earned, total_withdrawn"
-              : "id, status, wallet_balance"
-          )
+          .select(fallbackCols)
           .eq("telegram_id", tgUser.id)
           .maybeSingle();
 
@@ -147,12 +156,23 @@ Deno.serve(async (req: Request) => {
     }
 
     // 3. Upsert User Profile securely via Server Admin Client (resilient across schema versions)
+    const seededBotLang = isSupportedBotLang(rawPreferredLanguage)
+      ? rawPreferredLanguage.trim().toLowerCase()
+      : null;
+    const existingDbLang =
+      hasPreferredLangCol && isSupportedBotLang(existingUser?.preferred_language)
+        ? existingUser.preferred_language.trim().toLowerCase()
+        : null;
+
     const upsertPayload: Record<string, unknown> = {
       telegram_id: tgUser.id,
       username: tgUser.username ?? null,
       first_name: tgUser.first_name ?? "Telegram User",
       last_name: tgUser.last_name ?? null,
       last_active_at: new Date().toISOString(),
+      ...(hasPreferredLangCol && !existingDbLang && seededBotLang
+        ? { preferred_language: seededBotLang }
+        : {}),
     };
 
     const selectCols = [
@@ -167,6 +187,7 @@ Deno.serve(async (req: Request) => {
       "status",
       ...(hasChannelJoinedCol ? ["channel_joined"] : []),
       ...(hasTokenVersionCol ? ["token_version"] : []),
+      ...(hasPreferredLangCol ? ["preferred_language"] : []),
       "created_at",
     ].join(", ");
 
@@ -180,18 +201,28 @@ Deno.serve(async (req: Request) => {
     if (upsertRes.error || !upsertRes.data) {
       if (upsertRes.error && isMissingColumnError(upsertRes.error)) {
         hasChannelJoinedCol = false;
-        const { last_active_at: _omit, ...baseUpsertPayload } = upsertPayload;
+        if (isMissingColumnError(upsertRes.error, "preferred_language")) {
+          hasPreferredLangCol = false;
+        }
+        const {
+          last_active_at: _omit,
+          preferred_language: _omitLang,
+          ...baseUpsertPayload
+        } = upsertPayload;
 
         let fallbackUpsert = await supabaseAdmin
           .from("users")
           .upsert(
-            isMissingColumnError(upsertRes.error, "last_active_at") ? baseUpsertPayload : upsertPayload,
+            isMissingColumnError(upsertRes.error, "last_active_at") ||
+            isMissingColumnError(upsertRes.error, "preferred_language")
+              ? baseUpsertPayload
+              : upsertPayload,
             { onConflict: "telegram_id" }
           )
           .select("id, telegram_id, username, first_name, last_name")
           .single();
 
-        if (fallbackUpsert.error && isMissingColumnError(fallbackUpsert.error, "last_active_at")) {
+        if (fallbackUpsert.error && isMissingColumnError(fallbackUpsert.error)) {
           fallbackUpsert = await supabaseAdmin
             .from("users")
             .upsert(baseUpsertPayload, { onConflict: "telegram_id" })
@@ -208,6 +239,7 @@ Deno.serve(async (req: Request) => {
           total_earned: existingUser?.total_earned ?? 0,
           total_withdrawn: existingUser?.total_withdrawn ?? 0,
           status: existingUser?.status ?? "active",
+          preferred_language: existingDbLang || seededBotLang || null,
           channel_joined: false,
         };
       } else {
@@ -409,6 +441,10 @@ Deno.serve(async (req: Request) => {
       maintenanceMessage: typeof rawMaint.message === "string" ? rawMaint.message : null,
     };
 
+    const resolvedUserLanguage = isSupportedBotLang(userRow.preferred_language)
+      ? userRow.preferred_language
+      : seededBotLang || resolveBotLanguage(tgUser.language_code);
+
     // 9. Return Verified Session and Profile
     return successResponse({
       access_token: jwt,
@@ -427,6 +463,10 @@ Deno.serve(async (req: Request) => {
         total_withdrawn: Number(userRow.total_withdrawn || 0),
         status: userRow.status,
         channel_joined: true,
+        preferred_language: isSupportedBotLang(userRow.preferred_language)
+          ? userRow.preferred_language
+          : null,
+        resolved_language: resolvedUserLanguage,
       }
     }, 200, req);
 

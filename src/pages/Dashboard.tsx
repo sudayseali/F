@@ -11,9 +11,11 @@ import { APP_CONFIG } from "../config/appConfig";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
 import { formatUsd, formatCoins } from "../lib/utils";
+import { useI18n } from "../i18n";
 
 export function Dashboard() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
+  const { t } = useI18n();
   const balance = user?.balance || 0;
   const dailyPts = runtimeConfig.dailyCheckInPoints;
   const dailyUsd = runtimeConfig.dailyCheckInUsd;
@@ -89,8 +91,8 @@ export function Dashboard() {
     if (!user?.uuid) {
       setModalState({
         isOpen: true,
-        title: "Authentication Required",
-        message: `Please open Payvora via @${APP_CONFIG.telegram.botUsername} to authenticate your session before claiming rewards.`,
+        title: t.dashboard.authReqTitle,
+        message: t.dashboard.authReqMsg(APP_CONFIG.telegram.botUsername),
         type: "error"
       });
       return;
@@ -105,10 +107,11 @@ export function Dashboard() {
       await refreshUser();
       tgHaptics.notification("success");
       const claimedPts = Number(resData?.points ?? dailyPts);
+      const unit = claimedPts === 1 ? t.dashboard.coinSingular : t.dashboard.coinPlural;
       setModalState({
         isOpen: true,
-        title: "Daily Reward Claimed!",
-        message: `You have received +${claimedPts.toLocaleString("en-US")} ${claimedPts === 1 ? "Coin" : "Coins"} credited directly to your Payvora wallet balance.`,
+        title: t.dashboard.dailySuccessTitle,
+        message: t.dashboard.dailySuccessMsg(claimedPts.toLocaleString("en-US"), unit),
         type: "success"
       });
     } catch (err: any) {
@@ -123,8 +126,8 @@ export function Dashboard() {
         setDailyClaimed(true);
         setModalState({
           isOpen: true,
-          title: "Daily Check-In",
-          message: rawMsg || "Daily reward already claimed today.",
+          title: t.dashboard.dailyCheckIn,
+          message: rawMsg || t.dashboard.dailyAlreadyMsg,
           type: "info"
         });
       } else {
@@ -135,10 +138,10 @@ export function Dashboard() {
           rawMsg.includes("Unauthorized");
         setModalState({
           isOpen: true,
-          title: isAuthIssue ? "Session Expired" : "Daily Check-In",
+          title: isAuthIssue ? t.dashboard.sessionExpiredTitle : t.dashboard.dailyCheckIn,
           message: isAuthIssue
-            ? `Your Telegram session has expired or is invalid. Please restart the app from @${APP_CONFIG.telegram.botUsername}.`
-            : (rawMsg || "Could not claim daily reward right now. Please try again later."),
+            ? t.dashboard.sessionExpiredMsg(APP_CONFIG.telegram.botUsername)
+            : (rawMsg || t.dashboard.dailyErrMsg),
           type: "error"
         });
       }
@@ -153,7 +156,7 @@ export function Dashboard() {
         <div className="rounded-2xl bg-amber-500/15 border border-amber-500/30 px-4 py-3 flex items-start gap-2.5 text-amber-200">
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <p className="text-xs leading-snug">
-            {runtimeConfig.maintenanceMessage || "Payvora is undergoing scheduled maintenance. Withdrawals are temporarily paused."}
+            {runtimeConfig.maintenanceMessage || t.dashboard.maintenanceDefault}
           </p>
         </div>
       )}
@@ -170,17 +173,17 @@ export function Dashboard() {
           />
         </div>
 
-        <div className="flex-1 pl-3 text-right">
+        <div className="flex-1 pl-3 rtl:pl-0 rtl:pr-3 text-right rtl:text-left">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-white/90 mb-1 border border-white/10 shadow-sm">
             <Wallet className="w-3.5 h-3.5 text-sky-200" />
-            <span>Available Balance</span>
+            <span>{t.dashboard.availableBalance}</span>
           </div>
 
           <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
             ${formatUsd(balance)}
           </div>
 
-          <div className="flex items-center justify-end gap-1 text-xs text-sky-200/90 font-medium">
+          <div className="flex items-center justify-end rtl:justify-start gap-1 text-xs text-sky-200/90 font-medium">
             <span className="text-amber-300">⭐</span>
             <span>≈ {formatCoins(balance)}</span>
           </div>
@@ -189,9 +192,9 @@ export function Dashboard() {
         <Link
           to="/wallet"
           onClick={() => tgHaptics.selection()}
-          className="ml-3 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition active:scale-90 shrink-0 border border-white/10 shadow-sm"
+          className="ml-3 rtl:ml-0 rtl:mr-3 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition active:scale-90 shrink-0 border border-white/10 shadow-sm"
         >
-          <ChevronRight className="w-5 h-5" />
+          <ChevronRight className="w-5 h-5 rtl:rotate-180" />
         </Link>
       </div>
 
@@ -209,7 +212,7 @@ export function Dashboard() {
               className="w-8 h-8 object-contain drop-shadow-sm"
             />
           </div>
-          <span className="text-xs font-bold text-white tracking-tight">Offers</span>
+          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.offers}</span>
         </Link>
 
         <Link
@@ -224,7 +227,7 @@ export function Dashboard() {
               className="w-8 h-8 object-contain drop-shadow-sm"
             />
           </div>
-          <span className="text-xs font-bold text-white tracking-tight">Tasks</span>
+          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.tasks}</span>
         </Link>
 
         <Link
@@ -239,7 +242,7 @@ export function Dashboard() {
               className="w-8 h-8 object-contain drop-shadow-sm"
             />
           </div>
-          <span className="text-xs font-bold text-white tracking-tight">Withdraw</span>
+          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.withdraw}</span>
         </Link>
 
         <Link
@@ -254,7 +257,7 @@ export function Dashboard() {
               className="w-8 h-8 object-contain drop-shadow-sm"
             />
           </div>
-          <span className="text-xs font-bold text-white tracking-tight">Friends</span>
+          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.friends}</span>
         </Link>
       </div>
 
@@ -272,16 +275,16 @@ export function Dashboard() {
             />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-white">Daily Check-In</h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-bold text-white">{t.dashboard.dailyCheckIn}</h3>
               <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-extrabold px-1.5 py-0.2 rounded-md tabular-nums">
-                +{dailyPts.toLocaleString("en-US")} {dailyPts === 1 ? "Coin" : "Coins"}
+                +{dailyPts.toLocaleString("en-US")} {dailyPts === 1 ? t.dashboard.coinSingular : t.dashboard.coinPlural}
               </span>
             </div>
             <p className="text-[11px] text-sky-100/80 mt-0.5 tabular-nums">
               {dailyEnabled
-                ? `Claim +${dailyPts.toLocaleString("en-US")} Coins every 24 hours`
-                : "Daily check-in rewards are temporarily paused"}
+                ? t.dashboard.dailySubActive(dailyPts.toLocaleString("en-US"))
+                : t.dashboard.dailySubPaused}
             </p>
           </div>
         </div>
@@ -297,9 +300,9 @@ export function Dashboard() {
           {isClaiming ? (
             <>
               <PayvoraSpinner size="xs" />
-              <span>Claiming...</span>
+              <span>{t.dashboard.claiming}</span>
             </>
-          ) : !dailyEnabled ? "Paused" : dailyClaimed ? "Claimed" : "Claim"}
+          ) : !dailyEnabled ? t.dashboard.paused : dailyClaimed ? t.dashboard.claimed : t.dashboard.claim}
         </button>
       </div>
 
@@ -308,15 +311,15 @@ export function Dashboard() {
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-1.5">
             <span className="text-[#38bdf8] text-base">⭐</span>
-            <span className="text-base font-bold text-white tracking-tight">Partner Offerwalls</span>
+            <span className="text-base font-bold text-white tracking-tight">{t.dashboard.partnerOfferwalls}</span>
           </div>
           <Link
             to="/offerwall"
             onClick={() => tgHaptics.selection()}
             className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5 min-h-[36px]"
           >
-            <span>View Partners</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>{t.dashboard.viewPartners}</span>
+            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </Link>
         </div>
 
@@ -336,21 +339,21 @@ export function Dashboard() {
                   <img src={ASSETS_3D.surveyPencil} alt="Surveys" className="w-7 h-7 object-contain" />
                 </div>
                 <span className="text-[10px] font-extrabold text-sky-300 uppercase tracking-wider">
-                  Surveys
+                  {t.dashboard.surveysBadge}
                 </span>
               </div>
 
               <h4 className="text-sm font-bold text-white group-hover:text-[#38bdf8] transition-colors">
-                Paid Surveys
+                {t.dashboard.paidSurveys}
               </h4>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                Answer partner surveys & earn
+                {t.dashboard.paidSurveysDesc}
               </p>
             </div>
 
             <div className="text-xs font-extrabold text-emerald-400 flex items-center gap-1 mt-3">
-              <span>Open Survey Walls</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <span>{t.dashboard.openSurveyWalls}</span>
+              <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </div>
           </Link>
 
@@ -369,21 +372,21 @@ export function Dashboard() {
                   <img src={ASSETS_3D.gameController} alt="Games" className="w-7 h-7 object-contain" />
                 </div>
                 <span className="text-[10px] font-extrabold text-purple-300 uppercase tracking-wider">
-                  Games & Apps
+                  {t.dashboard.gamesAppsBadge}
                 </span>
               </div>
 
               <h4 className="text-sm font-bold text-white group-hover:text-[#c084fc] transition-colors">
-                Offer Partners
+                {t.dashboard.offerPartners}
               </h4>
               <p className="text-[11px] text-slate-400 mt-0.5">
-                MyLead & partner game tasks
+                {t.dashboard.offerPartnersDesc}
               </p>
             </div>
 
             <div className="text-xs font-extrabold text-emerald-400 flex items-center gap-1 mt-3">
-              <span>Open Offerwalls</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <span>{t.dashboard.openOfferwalls}</span>
+              <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </div>
           </Link>
         </div>
@@ -397,7 +400,7 @@ export function Dashboard() {
               <CheckCircle className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-[11px] text-slate-400 font-medium">Approved Tasks</div>
+              <div className="text-[11px] text-slate-400 font-medium">{t.dashboard.approvedTasks}</div>
               <div className="text-xl font-black text-white tabular-nums">
                 {loading ? "-" : stats.completed}
               </div>
@@ -412,7 +415,7 @@ export function Dashboard() {
               <Clock className="w-5 h-5" />
             </div>
             <div>
-              <div className="text-[11px] text-slate-400 font-medium">Pending Review</div>
+              <div className="text-[11px] text-slate-400 font-medium">{t.dashboard.pendingReview}</div>
               <div className="text-xl font-black text-white tabular-nums">
                 {loading ? "-" : stats.pending}
               </div>
@@ -423,23 +426,23 @@ export function Dashboard() {
       </div>
 
       {/* Invite Friends & Earn Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#4c1d95] via-[#3b0764] to-[#1e1b4b] border border-purple-500/30 p-4 flex items-center justify-between shadow-xl">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#4c1d95] via-[#3b0764] to-[#1e1b4b] border border-purple-500/30 p-4 flex items-center justify-between shadow-xl gap-2">
         <div className="absolute left-1/3 top-2 text-purple-300/40 text-xs">✦</div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <img
             src={ASSETS_3D.giftPurple}
             alt="3D Purple Gift Box"
             className="w-13 h-13 object-contain drop-shadow-[0_8px_16px_rgba(168,85,247,0.5)] shrink-0"
           />
-          <div>
+          <div className="min-w-0">
             <h3 className="text-sm font-bold text-white tracking-tight">
-              Invite Friends & Earn
+              {t.dashboard.inviteTitle}
             </h3>
             <p className="text-[11px] text-purple-200/80 mt-0.5">
               {runtimeConfig.referralActive
-                ? `Receive a ${referralPct}% bonus on every offer!`
-                : "Share your invite link and track referrals"}
+                ? t.dashboard.inviteBonus(referralPct)
+                : t.dashboard.inviteFallback}
             </p>
           </div>
         </div>
@@ -449,8 +452,8 @@ export function Dashboard() {
           onClick={() => tgHaptics.selection()}
           className="bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-xs px-3.5 py-2 rounded-full shadow-lg flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
         >
-          <span>Invite Now</span>
-          <ArrowRight className="w-3.5 h-3.5" />
+          <span>{t.dashboard.inviteNow}</span>
+          <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
         </Link>
       </div>
 

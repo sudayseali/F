@@ -1,50 +1,7 @@
 import { ChevronRight, ShieldCheck, Clock, Zap, Globe, RefreshCw } from "lucide-react";
 import { PayvoraSpinner } from "../PayvoraSpinner";
 import type { PartnerWallInfo } from "../../types";
-
-interface PartnerMetaCopy {
-  description: string;
-  highlight: string;
-  region: string;
-}
-
-const PARTNER_COPY_MAP: Record<string, PartnerMetaCopy> = {
-  mylead: {
-    description: "Install apps, complete surveys and more.",
-    highlight: "High Rewards",
-    region: "Global Offers",
-  },
-  ayet: {
-    description: "Play games, complete tasks and earn rewards.",
-    highlight: "Best Offers",
-    region: "Worldwide",
-  },
-  lootably: {
-    description: "Install apps, play games and get rewarded.",
-    highlight: "Top Rewards",
-    region: "Global",
-  },
-  torox: {
-    description: "Complete offers and boost your earnings.",
-    highlight: "Premium Offers",
-    region: "Global",
-  },
-  adgate: {
-    description: "Complete offers and earn rewards.",
-    highlight: "Great Rewards",
-    region: "Global",
-  },
-  cpx: {
-    description: "Answer paid market surveys with instant credit.",
-    highlight: "Instant Credit",
-    region: "Global",
-  },
-  tapjoy: {
-    description: "Play featured games and earn coin rewards.",
-    highlight: "Game Tasks",
-    region: "Global",
-  },
-};
+import { useI18n } from "../../i18n";
 
 function PartnerBrandBadge({ providerKey, displayName }: { providerKey: string; displayName: string }) {
   switch (providerKey) {
@@ -179,6 +136,7 @@ export function PartnerWallsSection({
   onLaunchWall,
   onResetFilters,
 }: PartnerWallsSectionProps) {
+  const { t } = useI18n();
   if (loading) {
     return (
       <div className="space-y-3">
@@ -196,12 +154,12 @@ export function PartnerWallsSection({
     return (
       <div className="card-glass-dark p-6 text-center space-y-3">
         <p className="text-sm font-bold text-white">
-          {isFiltered ? "No Matching Offerwall Partners" : "No Offerwall Partners Available"}
+          {isFiltered ? t.offerwall.noMatchTitle : t.offerwall.noPartnersTitle}
         </p>
         <p className="text-xs text-slate-400">
           {isFiltered
-            ? "No partner companies matched the selected filter."
-            : "Partner offerwalls are temporarily hidden by the administrator. Please check back soon."}
+            ? t.offerwall.noMatchDesc
+            : t.offerwall.noPartnersDesc}
         </p>
         {isFiltered && onResetFilters && (
           <button
@@ -210,7 +168,7 @@ export function PartnerWallsSection({
             className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-full bg-[#0284c7] text-xs font-bold text-white whitespace-nowrap shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>Show All Partners</span>
+            <span>{t.offerwall.showAllPartners}</span>
           </button>
         )}
       </div>
@@ -222,10 +180,10 @@ export function PartnerWallsSection({
       {walls.map((wall) => {
         const isLive = wall.status === "active" && wall.configured_for_wall;
         const isLaunching = launchingProvider === wall.provider_key;
-        const copy = PARTNER_COPY_MAP[wall.provider_key] || {
-          description: wall.note || "Complete offers and earn rewards.",
-          highlight: "Verified Rewards",
-          region: "Global",
+        const copy = t.offerwall.partnerCopy[wall.provider_key] || {
+          description: wall.note || t.offerwall.partnerFallbackDesc,
+          highlight: t.offerwall.partnerFallbackHighlight,
+          region: t.offerwall.partnerFallbackRegion,
         };
 
         return (
@@ -248,12 +206,12 @@ export function PartnerWallsSection({
                 {isLive ? (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 whitespace-nowrap shrink-0">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Trusted Partner</span>
+                    <span>{t.offerwall.trustedPartner}</span>
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 whitespace-nowrap shrink-0">
                     <Clock className="w-3.5 h-3.5" />
-                    <span>Coming Soon</span>
+                    <span>{t.offerwall.comingSoon}</span>
                   </span>
                 )}
               </div>
@@ -286,8 +244,8 @@ export function PartnerWallsSection({
                   <PayvoraSpinner size="xs" />
                 ) : (
                   <>
-                    <span>Open</span>
-                    <ChevronRight className="w-4 h-4" />
+                    <span>{t.offerwall.openBtn}</span>
+                    <ChevronRight className="w-4 h-4 rtl:rotate-180" />
                   </>
                 )}
               </button>
@@ -298,7 +256,7 @@ export function PartnerWallsSection({
                 aria-disabled="true"
                 className="px-4 min-h-[44px] rounded-full bg-white/5 border border-white/10 text-xs font-bold text-slate-400 flex items-center justify-center shrink-0 whitespace-nowrap cursor-not-allowed"
               >
-                Soon
+                {t.offerwall.soonBtn}
               </button>
             )}
           </div>
