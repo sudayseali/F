@@ -1,7 +1,6 @@
 // supabase/functions/postback/index.ts
 // Unified Multi-Provider S2S Postback Handler (GET, JSON POST, Form-UrlEncoded POST)
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.7.1";
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
@@ -12,15 +11,7 @@ import {
 } from "../_shared/offers/postback-processor.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new Error("Server configuration missing database credentials");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {

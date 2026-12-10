@@ -3,7 +3,6 @@
 // distributed rate limiting, manual screenshot proof flow, AND instant Telegram
 // channel/group auto-verification (`auto_telegram_join`) via Bot getChatMember.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
@@ -15,15 +14,7 @@ import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
 import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_shared/channel-check.ts";
 import { verifyAndHashUploadedProof, isValidSha256Hex, isValidUserProofPath } from "../_shared/proof-hash.ts";
 import { notifyAdvertiserOfSubmission } from "../_shared/advertiser/notifications.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, path: string) {
   if (!isValidUserProofPath(userId, path)) return;
@@ -113,8 +104,8 @@ Deno.serve(async (req: Request) => {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // Distributed Rate Limiting: 10 task submissions per minute per IP
-    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `task_sub_ip_${clientIp}`, 10, 60);
+    // Distributed Rate Limiting: CGNAT-safe 120 task submissions per minute per IP (per-user 6/min remains strict below)
+    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `task_sub_ip_${clientIp}`, 120, 60);
     if (!ipRate.allowed) {
       throw new AppError("Too many task submissions. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
     }

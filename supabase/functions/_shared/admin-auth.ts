@@ -2,10 +2,10 @@
 // Strict administrator authentication & authorization verification
 
 import * as jose from 'https://esm.sh/jose@4.15.9';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { AppError } from './errors.ts';
 import { AdminRole, AdminPermission, hasPermission } from './permissions.ts';
 import { isValidUuid } from './validation.ts';
+import { getSupabaseAdmin } from './supabase-admin.ts';
 
 export interface VerifiedAdmin {
   id: string;
@@ -45,7 +45,6 @@ export async function verifyAdminRequest(
 
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-  const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
   const hsSecrets = Array.from(
     new Set(
       [
@@ -58,11 +57,11 @@ export async function verifyAdminRequest(
     )
   );
 
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+  if (!SUPABASE_URL) {
     throw new AppError('Server configuration missing for authentication.', 500, 'CONFIG_ERROR');
   }
 
-  const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+  const supabaseAdmin = getSupabaseAdmin();
 
   // 1. Inspect JWT algorithm safely (reject 'none' and algorithm confusion)
   let alg = '';

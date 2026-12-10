@@ -1853,6 +1853,103 @@ async function runAllSecurityTests() {
       "All admin upgrade security controls verified",
       `SqlLocked=${slaSqlLocked}, NoBulkSub=${noBulkSubReview}, Rbac=${adminRbacGatesOk}, Cron=${slaTomlAndCronOk}`
     );
+
+    const superMigSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260610000000_admin_super_controls_and_fraud_intelligence.sql"),
+      "utf8"
+    );
+
+    const superSqlLocked =
+      superMigSrc.includes("ALTER TABLE public.admin_notes FORCE ROW LEVEL SECURITY") &&
+      superMigSrc.includes("REVOKE ALL ON TABLE public.admin_notes FROM PUBLIC, anon, authenticated") &&
+      superMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.admin_adjust_advertiser_balance_atomic(UUID, UUID, NUMERIC, TEXT, TEXT) FROM PUBLIC, anon, authenticated") &&
+      superMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.admin_cascade_freeze_advertiser_atomic(UUID, UUID, TEXT, BOOLEAN, BOOLEAN) FROM PUBLIC, anon, authenticated") &&
+      superMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.admin_override_advertiser_submission_atomic(UUID, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated") &&
+      superMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.get_admin_fraud_intelligence() FROM PUBLIC, anon, authenticated") &&
+      superMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.get_admin_entity_timeline(TEXT, UUID, INTEGER) FROM PUBLIC, anon, authenticated");
+
+    const superRbacGatesOk =
+      adminApiSrc.includes('action === "adjust_advertiser_balance"') &&
+      adminApiSrc.includes('action === "cascade_freeze_advertiser"') &&
+      adminApiSrc.includes('action === "override_advertiser_submission"') &&
+      adminApiSrc.includes('action === "batch_reject_submissions"') &&
+      adminApiSrc.includes('action === "add_admin_note"') &&
+      adminApiSrc.includes('action === "get_admin_notes"') &&
+      adminApiSrc.includes('action === "get_entity_timeline"') &&
+      adminApiSrc.includes('action === "verify_user_channel_status"') &&
+      adminApiSrc.includes('action === "export_admin_report"') &&
+      adminApiSrc.includes("uniqueIds.length > 25") &&
+      adminApiSrc.includes('p_decision: "rejected"');
+
+    const authIpHashOk =
+      authFnSrc.includes("last_ip_hash") &&
+      authFnSrc.includes("last_country_code");
+
+    const rem36Passed = superSqlLocked && superRbacGatesOk && authIpHashOk;
+    recordTest(
+      "REMED-36",
+      "Admin super controls & 360 fraud intelligence: RLS/REVOKE locks, RBAC gates, rejection-only batch cap, IP-hash traceability",
+      "Defense In Depth",
+      rem36Passed,
+      "All admin super control & fraud intelligence checks passed",
+      `SqlLocked=${superSqlLocked}, Rbac=${superRbacGatesOk}, IpHash=${authIpHashOk}`
+    );
+
+    const scaleMigSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260611000000_concurrency_performance_and_safe_locks.sql"),
+      "utf8"
+    );
+    const adminClientSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/supabase-admin.ts"),
+      "utf8"
+    );
+    const settingsCacheSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/settings-cache.ts"),
+      "utf8"
+    );
+    const rateLimitSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/rate-limit.ts"),
+      "utf8"
+    );
+    const dailySrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/daily_checkin/index.ts"), "utf8");
+    const submitSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/submit_task/index.ts"), "utf8");
+    const withdrawSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/withdraw/index.ts"), "utf8");
+
+    const scaleSqlLocked =
+      scaleMigSrc.includes("trg_sync_task_pending_completions") &&
+      scaleMigSrc.includes("COALESCE(t.pending_completions, 0)") &&
+      scaleMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.submit_task_atomic(UUID, UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated") &&
+      scaleMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.complete_auto_telegram_task_atomic(UUID, UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated") &&
+      scaleMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.check_distributed_rate_limit(TEXT, INTEGER, INTEGER) FROM PUBLIC, anon, authenticated") &&
+      scaleMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.get_my_dashboard_summary() FROM PUBLIC, anon") &&
+      scaleMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.get_active_tasks_with_slots() FROM PUBLIC, anon");
+
+    const sharedSingletonAndCacheOk =
+      adminClientSrc.includes("persistSession: false") &&
+      sharedAuthSrc.includes("getSupabaseAdmin") &&
+      sharedAuthSrc.includes("user.status === 'suspended'") &&
+      sharedAuthSrc.includes("token_version") &&
+      settingsCacheSrc.includes("MAX_FLIGHT_ENTRIES") &&
+      rateLimitSrc.includes("MAX_MEMORY_ENTRIES");
+
+    const perUserLimitsIntact =
+      authFnSrc.includes("auth_tg_${tgUser.id}") &&
+      offersApiSrc.includes("offers_usr_${verifiedUser.id}") &&
+      dailySrc.includes("daily_usr_${userId}") &&
+      submitSrc.includes("task_sub_usr_${userId}") &&
+      withdrawSrc.includes("wd_usr_${authenticatedUserId}") &&
+      !offersApiSrc.includes("deno.land") &&
+      !settingsCacheSrc.includes("deno.land");
+
+    const rem37Passed = scaleSqlLocked && sharedSingletonAndCacheOk && perUserLimitsIntact;
+    recordTest(
+      "REMED-37",
+      "Concurrency & scalability hardening: trigger-backed slot counters, singleton DB pool, bounded caches & strict per-user rate limits",
+      "Scalability & Security",
+      rem37Passed,
+      "All zero-security-tradeoff scalability controls active",
+      `SqlLocked=${scaleSqlLocked}, SingletonAndCache=${sharedSingletonAndCacheOk}, PerUserLimits=${perUserLimitsIntact}`
+    );
   }
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

@@ -1,6 +1,7 @@
 // supabase/functions/_shared/rate-limit.ts
 // Dual-layer distributed and in-memory rate limiting for Supabase Edge Functions
 
+const MAX_MEMORY_ENTRIES = 20000;
 const memoryStore = new Map<string, { count: number; resetTime: number }>();
 
 export interface RateLimitResult {
@@ -70,6 +71,19 @@ export function checkRateLimit(
   const record = memoryStore.get(key);
 
   if (!record || now > record.resetTime) {
+    if (memoryStore.size >= MAX_MEMORY_ENTRIES && !memoryStore.has(key)) {
+      for (const [k, v] of memoryStore.entries()) {
+        if (now > v.resetTime) {
+          memoryStore.delete(k);
+        }
+      }
+      if (memoryStore.size >= MAX_MEMORY_ENTRIES) {
+        const oldestKey = memoryStore.keys().next().value;
+        if (oldestKey !== undefined) {
+          memoryStore.delete(oldestKey);
+        }
+      }
+    }
     memoryStore.set(key, { count: 1, resetTime: now + windowMs });
     return { allowed: true, remaining: maxRequests - 1, resetTime: now + windowMs };
   }

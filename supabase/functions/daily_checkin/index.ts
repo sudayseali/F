@@ -1,7 +1,6 @@
 // supabase/functions/daily_checkin/index.ts
 // Real, secure Daily Check-In Edge Function with JWT verification, distributed rate limit & 24h cooldown
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
@@ -9,15 +8,7 @@ import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts
 import { sendUserAlert } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
 import { formatCoinsAmount, formatUsdAmount } from "../_shared/validation.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
@@ -32,8 +23,8 @@ Deno.serve(async (req: Request) => {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // Distributed Rate Limiting: 6 daily check-in requests per minute per IP
-    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `daily_ip_${clientIp}`, 6, 60);
+    // Distributed Rate Limiting: CGNAT-safe 60 check-ins per minute per IP (per-user 4/min remains strict below)
+    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `daily_ip_${clientIp}`, 60, 60);
     if (!ipRate.allowed) {
       throw new AppError("Too many daily check-in requests. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
     }

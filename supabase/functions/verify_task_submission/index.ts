@@ -1,22 +1,13 @@
 // supabase/functions/verify_task_submission/index.ts
 // Secured administrative task submission review endpoint
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyAdminRequest } from "../_shared/admin-auth.ts";
 import { sanitizeString, isValidUuid, formatCoinsAmount } from "../_shared/validation.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);

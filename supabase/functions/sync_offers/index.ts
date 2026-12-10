@@ -1,7 +1,6 @@
 // supabase/functions/sync_offers/index.ts
 // Provider Catalog Synchronization Runner (Admin Authorized or Scheduled Cron Secret)
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyAdminRequest } from "../_shared/admin-auth.ts";
@@ -9,15 +8,7 @@ import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { getClientIp } from "../_shared/rate-limit.ts";
 import { syncAllEnabledProviders, syncProviderOffers } from "../_shared/offers/sync-engine.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);

@@ -1,23 +1,17 @@
 // supabase/functions/tapjoy_webhook/index.ts
 // Fail-closed Tapjoy Server-to-Server Callback unified with Custom Offers Engine
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getClientIp } from "../_shared/rate-limit.ts";
 import { processProviderPostback } from "../_shared/offers/postback-processor.ts";
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
     return new Response("Method Not Allowed", { status: 405 });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!supabaseUrl || !serviceKey) {
-    return new Response("500 Server Misconfiguration", { status: 500 });
-  }
-
   try {
-    const supabaseAdmin = createClient(supabaseUrl, serviceKey);
+    const supabaseAdmin = getSupabaseAdmin();
     const result = await processProviderPostback({
       req,
       supabaseAdmin,

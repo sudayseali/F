@@ -1,12 +1,12 @@
 // supabase/functions/cpa_postback/index.ts
 // Fail-closed CPA network postback receiver with strict secret check, required txId & atomic crediting
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
 import { getClientIp } from "../_shared/rate-limit.ts";
 import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -22,13 +22,12 @@ Deno.serve(async (req) => {
     return new Response("500 Server Misconfiguration - CPA_SECRET not set", { status: 500 });
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!supabaseUrl || !serviceKey) {
+  let supabaseAdmin: any;
+  try {
+    supabaseAdmin = getSupabaseAdmin();
+  } catch {
     return new Response("500 Server Misconfiguration", { status: 500 });
   }
-
-  const supabaseAdmin = createClient(supabaseUrl, serviceKey);
 
   try {
     const url = new URL(req.url);

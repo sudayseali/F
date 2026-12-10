@@ -5,7 +5,6 @@
 // identity check, checks optional FAUCETPAY_IPN_SECRET if configured, validates asset & USD amount,
 // prevents duplicate replays, and atomically credits advertiser_wallets exactly once.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
@@ -18,13 +17,7 @@ import {
   verifyFaucetPayCallbackSignature,
   verifyFaucetPayPaymentToken,
 } from "../_shared/advertiser/payments.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) throw new Error("Missing Supabase configuration");
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {

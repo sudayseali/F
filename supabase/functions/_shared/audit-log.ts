@@ -1,7 +1,7 @@
 // supabase/functions/_shared/audit-log.ts
 // Centralized security & financial audit logging
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { tryGetSupabaseAdmin } from './supabase-admin.ts';
 
 export interface AuditLogEntry {
   actorId?: string;
@@ -14,13 +14,10 @@ export interface AuditLogEntry {
 }
 
 export async function logAuditEvent(entry: AuditLogEntry): Promise<void> {
-  const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-  const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) return;
+  const supabase = tryGetSupabaseAdmin();
+  if (!supabase) return;
 
   try {
-    const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
     const { error } = await supabase.from('audit_logs').insert({
       actor_id: entry.actorId || null,
       actor_type: entry.actorType,

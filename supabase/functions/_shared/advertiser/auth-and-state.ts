@@ -4,6 +4,7 @@
 
 import { constantTimeCompare } from "../telegram-verification.ts";
 import { BotLang, isSupportedBotLang, resolveBotLanguage } from "../bot-i18n.ts";
+import { getCachedSetting } from "../settings-cache.ts";
 
 export interface TelegramUpdateSender {
   id: number;
@@ -260,14 +261,18 @@ export async function syncAdvertiserAccount(
 
 export async function loadAdvertiserRuntimeConfig(supabaseAdmin: any): Promise<AdvertiserRuntimeConfig> {
   try {
-    const { data } = await supabaseAdmin
-      .from("app_settings")
-      .select("value")
-      .eq("key", "advertiser_config")
-      .maybeSingle();
+    let rawCfg = await getCachedSetting(supabaseAdmin, "advertiser_config");
+    if (rawCfg === null && typeof supabaseAdmin?.from === "function") {
+      const { data } = await supabaseAdmin
+        .from("app_settings")
+        .select("value")
+        .eq("key", "advertiser_config")
+        .maybeSingle();
+      rawCfg = data?.value ?? null;
+    }
 
-    if (data?.value && typeof data.value === "object") {
-      const v = data.value as Record<string, unknown>;
+    if (rawCfg && typeof rawCfg === "object") {
+      const v = rawCfg as Record<string, unknown>;
       const minTaskReward = Math.max(
         0.05,
         Number(v.min_task_reward_usd ?? DEFAULT_ADVERTISER_CONFIG.min_task_reward_usd)

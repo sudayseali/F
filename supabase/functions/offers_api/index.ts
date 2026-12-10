@@ -1,7 +1,6 @@
 // supabase/functions/offers_api/index.ts
 // Authenticated User Offers Marketplace API (Discovery, Details, History, Disputes & Partner Walls)
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
@@ -11,15 +10,8 @@ import { checkIpReputation } from "../_shared/vpn-check.ts";
 import { getAllProviderStatuses, getProviderAdapter } from "../_shared/providers/registry.ts";
 import { buildRewardCalculator, loadCommissionConfig } from "../_shared/offers/reward-engine.ts";
 import type { DeviceType } from "../_shared/providers/types.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { singleFlight } from "../_shared/settings-cache.ts";
 
 function checkOfferEligibility(
   offer: {
@@ -139,12 +131,18 @@ Deno.serve(async (req: Request) => {
     const supabaseAdmin = getSupabaseAdmin();
     const clientIp = getClientIp(req);
 
-    const rate = await checkDistributedRateLimit(supabaseAdmin, `offers_api_${clientIp}`, 60, 60);
+    // CGNAT-safe IP rate limit + strict per-user limit
+    const rate = await checkDistributedRateLimit(supabaseAdmin, `offers_api_${clientIp}`, 300, 60);
     if (!rate.allowed) {
       throw new AppError("Too many requests. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
     }
 
     const verifiedUser = await verifyUserRequest(req);
+    const userRate = await checkDistributedRateLimit(supabaseAdmin, `offers_usr_${verifiedUser.id}`, 45, 60);
+    if (!userRate.allowed) {
+      throw new AppError("Too many offer requests. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
+    }
+
     const vpnCheck = await checkIpReputation(supabaseAdmin, clientIp, "offers_api");
 
     const url = new URL(req.url);
@@ -174,19 +172,24 @@ Deno.serve(async (req: Request) => {
       const sort = String(body.sort || url.searchParams.get("sort") || "featured").toLowerCase();
       const includeCpxLive = body.includeCpxLive !== false;
 
-      const [{ data: providers }, { data: rawOffers }, { data: progressRows }, { data: completionRows }] =
+      const [catalogSnap, { data: progressRows }, { data: completionRows }] =
         await Promise.all([
-          supabaseAdmin
-            .from("offer_providers")
-            .select("id, provider_key, display_name, integration_type, status, is_visible, api_enabled, custom_listing_enabled, hosted_wall_url_template, commission_override_percent, last_sync_at, metadata")
-            .order("display_name", { ascending: true }),
-          supabaseAdmin
-            .from("offers")
-            .select("*")
-            .eq("is_active", true)
-            .order("is_featured", { ascending: false })
-            .order("user_reward", { ascending: false })
-            .limit(200),
+          singleFlight("offers_marketplace_catalog_v1", 30_000, async () => {
+            const [{ data: provs }, { data: offs }] = await Promise.all([
+              supabaseAdmin
+                .from("offer_providers")
+                .select("id, provider_key, display_name, integration_type, status, is_visible, api_enabled, custom_listing_enabled, hosted_wall_url_template, commission_override_percent, last_sync_at, metadata")
+                .order("display_name", { ascending: true }),
+              supabaseAdmin
+                .from("offers")
+                .select("*")
+                .eq("is_active", true)
+                .order("is_featured", { ascending: false })
+                .order("user_reward", { ascending: false })
+                .limit(200),
+            ]);
+            return { providers: provs || [], offers: offs || [] };
+          }),
           supabaseAdmin
             .from("offer_user_status")
             .select("offer_id, progress_status, reward_amount, status_note, last_updated_at")
@@ -197,6 +200,9 @@ Deno.serve(async (req: Request) => {
             .eq("user_id", verifiedUser.id),
         ]);
 
+      const providers = catalogSnap.providers;
+      let catalogRows = catalogSnap.offers;
+
       const providerMap = new Map<string, any>();
       const providerByKey = new Map<string, any>();
       for (const p of providers || []) {
@@ -204,7 +210,7 @@ Deno.serve(async (req: Request) => {
         providerByKey.set(p.provider_key, p);
       }
 
-      // Live CPX survey hydration when configured (user-specific API)
+      // Throttled shared CPX survey hydration (at most once per 120s per isolate — avoids DDoSing DB + CPX on every request)
       const cpxProv = providerByKey.get("cpx");
       const cpxAdapter = getProviderAdapter("cpx");
       const cpxStatus = cpxAdapter?.getProviderStatus();
@@ -217,81 +223,86 @@ Deno.serve(async (req: Request) => {
         (category === "all" || category === "surveys") &&
         (providerFilter === "all" || providerFilter === "cpx")
       ) {
-        try {
-          const liveFetch = await cpxAdapter.fetchOffers({
-            userId: verifiedUser.id,
-            userIp: clientIp,
-            userAgent: req.headers.get("user-agent") || "",
-            limit: 8,
-            timeoutMs: 4500,
-          });
-          if (liveFetch.offers.length > 0) {
-            const cfg = await loadCommissionConfig(supabaseAdmin);
-            const calc = buildRewardCalculator(
-              cfg,
-              "cpx",
-              cpxProv.commission_override_percent !== null ? Number(cpxProv.commission_override_percent) : null
-            );
-            const cpxAppId = (Deno.env.get("CPX_APP_ID") || "").trim();
-            const nowIso = new Date().toISOString();
-            const cpxUpserts: Record<string, unknown>[] = [];
+        const syncedCpx = await singleFlight("cpx_live_sync_tick", 120_000, async () => {
+          try {
+            const liveFetch = await cpxAdapter.fetchOffers({
+              userId: verifiedUser.id,
+              userIp: clientIp,
+              userAgent: req.headers.get("user-agent") || "",
+              limit: 8,
+              timeoutMs: 4500,
+            });
+            if (liveFetch.offers.length > 0) {
+              const cfg = await loadCommissionConfig(supabaseAdmin);
+              const calc = buildRewardCalculator(
+                cfg,
+                "cpx",
+                cpxProv.commission_override_percent !== null ? Number(cpxProv.commission_override_percent) : null
+              );
+              const cpxAppId = (Deno.env.get("CPX_APP_ID") || "").trim();
+              const nowIso = new Date().toISOString();
+              const cpxUpserts: Record<string, unknown>[] = [];
 
-            for (const rawSurvey of liveFetch.offers) {
-              const norm = cpxAdapter.normalizeOffer(rawSurvey, calc);
-              if (!norm) continue;
-              // Never persist user-signed ext_user_id/secure_hash in shared offers table
-              const cleanSurveyUrl = cpxAppId
-                ? `https://offers.cpx-research.com/index.php?app_id=${encodeURIComponent(cpxAppId)}&survey_id=${encodeURIComponent(norm.external_offer_id)}`
-                : norm.destination_url;
-              cpxUpserts.push({
-                provider_id: cpxProv.id,
-                external_offer_id: norm.external_offer_id,
-                title: norm.title,
-                description: norm.description,
-                instructions: norm.instructions,
-                steps: norm.steps,
-                category: "surveys",
-                provider_reward: norm.provider_reward,
-                user_reward: norm.user_reward,
-                commission_percent: norm.commission_percent,
-                currency: norm.currency,
-                is_estimated_reward: false,
-                estimated_time: norm.estimated_time,
-                countries: [],
-                excluded_countries: [],
-                device_types: ["all"],
-                new_user_only: false,
-                tracking_type: "survey",
-                destination_url: cleanSurveyUrl,
-                is_featured: norm.is_featured,
-                is_active: true,
-                synced_at: nowIso,
-                updated_at: nowIso,
-              });
-            }
+              for (const rawSurvey of liveFetch.offers) {
+                const norm = cpxAdapter.normalizeOffer(rawSurvey, calc);
+                if (!norm) continue;
+                // Never persist user-signed ext_user_id/secure_hash in shared offers table
+                const cleanSurveyUrl = cpxAppId
+                  ? `https://offers.cpx-research.com/index.php?app_id=${encodeURIComponent(cpxAppId)}&survey_id=${encodeURIComponent(norm.external_offer_id)}`
+                  : norm.destination_url;
+                cpxUpserts.push({
+                  provider_id: cpxProv.id,
+                  external_offer_id: norm.external_offer_id,
+                  title: norm.title,
+                  description: norm.description,
+                  instructions: norm.instructions,
+                  steps: norm.steps,
+                  category: "surveys",
+                  provider_reward: norm.provider_reward,
+                  user_reward: norm.user_reward,
+                  commission_percent: norm.commission_percent,
+                  currency: norm.currency,
+                  is_estimated_reward: false,
+                  estimated_time: norm.estimated_time,
+                  countries: [],
+                  excluded_countries: [],
+                  device_types: ["all"],
+                  new_user_only: false,
+                  tracking_type: "survey",
+                  destination_url: cleanSurveyUrl,
+                  is_featured: norm.is_featured,
+                  is_active: true,
+                  synced_at: nowIso,
+                  updated_at: nowIso,
+                });
+              }
 
-            if (cpxUpserts.length > 0) {
-              await supabaseAdmin
-                .from("offers")
-                .upsert(cpxUpserts, { onConflict: "provider_id,external_offer_id" });
+              if (cpxUpserts.length > 0) {
+                await supabaseAdmin
+                  .from("offers")
+                  .upsert(cpxUpserts, { onConflict: "provider_id,external_offer_id" });
+                const { data: refreshedOffers } = await supabaseAdmin
+                  .from("offers")
+                  .select("*")
+                  .eq("is_active", true)
+                  .order("is_featured", { ascending: false })
+                  .order("user_reward", { ascending: false })
+                  .limit(200);
+                if (refreshedOffers) {
+                  catalogSnap.offers = refreshedOffers;
+                  return refreshedOffers;
+                }
+              }
             }
+          } catch (err) {
+            console.warn("[OFFERS_API_CPX_LIVE_WARN]", err);
           }
-        } catch (err) {
-          console.warn("[OFFERS_API_CPX_LIVE_WARN]", err);
-        }
-      }
+          return null;
+        });
 
-      // Re-read active offers if CPX live surveys were just refreshed or use existing
-      let catalogRows = rawOffers || [];
-      if (includeCpxLive && cpxProv?.status === "active" && cpxProv?.is_visible !== false && cpxStatus?.configuredForApi) {
-        const { data: refreshedOffers } = await supabaseAdmin
-          .from("offers")
-          .select("*")
-          .eq("is_active", true)
-          .order("is_featured", { ascending: false })
-          .order("user_reward", { ascending: false })
-          .limit(200);
-        if (refreshedOffers) catalogRows = refreshedOffers;
+        if (Array.isArray(syncedCpx)) {
+          catalogRows = syncedCpx;
+        }
       }
 
       const progressMap = new Map<string, any>();

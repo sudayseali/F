@@ -3,6 +3,7 @@
 
 import { formatCoinsAmount, formatUsdAmount } from "./validation.ts";
 import { type BotLang, isSupportedBotLang } from "./bot-i18n.ts";
+import { getCachedSetting } from "./settings-cache.ts";
 
 export type AlertCategory = "referral" | "task" | "offer" | "system";
 
@@ -271,14 +272,10 @@ export async function notifyReferrerOfCommission(
     let pct = 10;
     let active = true;
     try {
-      const { data: cfgRow } = await supabaseAdmin
-        .from("app_settings")
-        .select("value")
-        .eq("key", "referral_config")
-        .maybeSingle();
-      if (cfgRow?.value && typeof cfgRow.value === "object") {
-        active = (cfgRow.value as any).active !== false;
-        const parsedPct = Number((cfgRow.value as any).commission_percent);
+      const cfgVal = await getCachedSetting(supabaseAdmin, "referral_config");
+      if (cfgVal && typeof cfgVal === "object") {
+        active = (cfgVal as any).active !== false;
+        const parsedPct = Number((cfgVal as any).commission_percent);
         if (Number.isFinite(parsedPct) && parsedPct >= 0 && parsedPct <= 50) {
           pct = parsedPct;
         }

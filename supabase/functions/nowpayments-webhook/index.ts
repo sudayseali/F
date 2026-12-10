@@ -4,20 +4,13 @@
 // constant-time signature verification, fail-closed missing secret, duplicate event
 // protection, asset/network validation, and atomic deposit crediting.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
 import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from "../_shared/advertiser/bot-ui.ts";
 import { evaluateDepositPolicy, verifyNowPaymentsIpnSignature } from "../_shared/advertiser/payments.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) throw new Error("Missing Supabase configuration");
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {

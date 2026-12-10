@@ -1,7 +1,6 @@
 // supabase/functions/withdraw/index.ts
 // Secure user withdrawal endpoint with server-side authentication, distributed rate limiting & validation
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
@@ -10,15 +9,8 @@ import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { getCachedSettings } from "../_shared/settings-cache.ts";
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
@@ -33,8 +25,8 @@ Deno.serve(async (req: Request) => {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // Distributed rate limiting (max 5 withdrawal requests per 60s per IP)
-    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `wd_ip_${clientIp}`, 5, 60);
+    // Distributed rate limiting (CGNAT-safe 15 withdrawal requests per 60s per IP; per-user stays strict at 3/min)
+    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `wd_ip_${clientIp}`, 15, 60);
     if (!ipRate.allowed) {
       throw new AppError("Too many withdrawal requests. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
     }
@@ -66,16 +58,12 @@ Deno.serve(async (req: Request) => {
       throw new AppError("Identity mismatch: Cannot request withdrawal on behalf of another user.", 403, "FORBIDDEN_IDENTITY_MISMATCH");
     }
 
-    // Load runtime payout & anti-fraud controls from app_settings
-    const { data: cfgRows } = await supabaseAdmin
-      .from("app_settings")
-      .select("key, value")
-      .in("key", ["payout_config", "anti_fraud_config", "maintenance_mode"]);
-
-    const cfgMap = new Map<string, any>();
-    for (const row of cfgRows || []) {
-      cfgMap.set(row.key, row.value);
-    }
+    // Load runtime payout & anti-fraud controls from isolate-cached app_settings
+    const cfgMap = await getCachedSettings(supabaseAdmin, [
+      "payout_config",
+      "anti_fraud_config",
+      "maintenance_mode",
+    ]);
 
     const maintCfg = cfgMap.get("maintenance_mode");
     if (maintCfg && maintCfg.enabled === true) {

@@ -2,8 +2,8 @@
 // Standard user JWT authentication verification
 
 import * as jose from 'https://esm.sh/jose@4.15.9';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { AppError } from './errors.ts';
+import { getSupabaseAdmin } from './supabase-admin.ts';
 
 export interface VerifiedUser {
   id: string; // Internal UUID
@@ -21,10 +21,8 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
 
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   const JWT_SECRET = Deno.env.get('JWT_SECRET') || Deno.env.get('SUPABASE_JWT_SECRET') || Deno.env.get('CUSTOM_JWT_SECRET');
-  const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-  const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-  if (!JWT_SECRET || !SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
+  if (!JWT_SECRET) {
     throw new AppError('Server configuration missing for authentication', 500, 'CONFIG_ERROR');
   }
 
@@ -44,7 +42,7 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
     throw new AppError('Invalid token subject', 401, 'INVALID_SESSION');
   }
 
-  const supabaseAdmin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+  const supabaseAdmin = getSupabaseAdmin();
   let user: any = null;
   let userError: any = null;
 

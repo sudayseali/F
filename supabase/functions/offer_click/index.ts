@@ -1,7 +1,6 @@
 // supabase/functions/offer_click/index.ts
 // Authenticated Opaque Click Attribution & Signed Partner Wall Launcher
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
@@ -14,15 +13,7 @@ import {
   getProviderAdapter,
 } from "../_shared/providers/registry.ts";
 import type { DeviceType } from "../_shared/providers/types.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 function detectDevice(req: Request, requestedDevice?: string): DeviceType {
   if (requestedDevice && ["android", "ios", "desktop", "all"].includes(requestedDevice.toLowerCase())) {

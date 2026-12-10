@@ -2,13 +2,13 @@
 // Authenticated user Help & Support submission endpoint.
 // Messages are stored privately in `support_messages` and readable ONLY by Payvora admins.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handleCors } from "../_shared/cors.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyUserRequest } from "../_shared/auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { sanitizeString } from "../_shared/validation.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 const ALLOWED_CATEGORIES = new Set([
   "general",
@@ -18,15 +18,6 @@ const ALLOWED_CATEGORIES = new Set([
   "account",
   "bug",
 ]);
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) {
-    throw new AppError("Server configuration missing database credentials", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, key);
-}
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
@@ -74,7 +65,7 @@ Deno.serve(async (req: Request) => {
     }
 
     // Distributed anti-spam rate limiting (IP + per-user window)
-    const ipLimit = await checkDistributedRateLimit(supabaseAdmin, `support_ip_${clientIp}`, 15, 60);
+    const ipLimit = await checkDistributedRateLimit(supabaseAdmin, `support_ip_${clientIp}`, 60, 60);
     if (!ipLimit.allowed) {
       throw new AppError("Too many requests from this IP. Please wait a minute.", 429, "RATE_LIMIT_EXCEEDED");
     }

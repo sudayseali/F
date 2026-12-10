@@ -1,7 +1,6 @@
 // supabase/functions/auth/index.ts
 // Secure Telegram WebApp Authentication, Referral Attribution, Channel Gate & Session Edge Function
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import * as jose from "https://esm.sh/jose@4.15.9";
 import { handleCors } from "../_shared/cors.ts";
 import { verifyTelegramInitData } from "../_shared/telegram-verification.ts";
@@ -12,6 +11,8 @@ import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
 import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
 import { isSupportedBotLang, resolveBotLanguage } from "../_shared/bot-i18n.ts";
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { getCachedSetting, getCachedSettings } from "../_shared/settings-cache.ts";
 
 function isMissingColumnError(err: any, columnName?: string): boolean {
   if (!err || typeof err !== "object") return false;
@@ -23,15 +24,6 @@ function isMissingColumnError(err: any, columnName?: string): boolean {
   return columnName
     ? new RegExp(`column .*${columnName}.* does not exist|could not find the '${columnName}' column`, "i").test(msg)
     : /column .* does not exist|could not find the '.*' column/i.test(msg);
-}
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !serviceKey) {
-    throw new AppError("Server configuration missing: SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is not configured.", 500, "CONFIG_ERROR");
-  }
-  return createClient(url, serviceKey);
 }
 
 Deno.serve(async (req: Request) => {
@@ -47,8 +39,8 @@ Deno.serve(async (req: Request) => {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // Distributed Rate Limiting: 20 auth attempts per minute per IP
-    const rate = await checkDistributedRateLimit(supabaseAdmin, `auth_ip_${clientIp}`, 20, 60);
+    // Distributed Rate Limiting: CGNAT-safe 120 auth attempts per minute per IP
+    const rate = await checkDistributedRateLimit(supabaseAdmin, `auth_ip_${clientIp}`, 120, 60);
     if (!rate.allowed) {
       throw new AppError("Too many authentication attempts. Please try again later.", 429, "RATE_LIMIT_EXCEEDED");
     }
@@ -88,6 +80,12 @@ Deno.serve(async (req: Request) => {
     }
 
     const tgUser = verification.user;
+
+    // Per-account distributed rate limit after cryptographic verification
+    const userAuthRate = await checkDistributedRateLimit(supabaseAdmin, `auth_tg_${tgUser.id}`, 15, 60);
+    if (!userAuthRate.allowed) {
+      throw new AppError("Too many login attempts for this account. Please wait a minute.", 429, "RATE_LIMIT_EXCEEDED");
+    }
 
     // 2. Lookup existing user by telegram_id (resilient if channel_joined / token_version / preferred_language migrations are pending)
     let hasChannelJoinedCol = true;
@@ -292,12 +290,8 @@ Deno.serve(async (req: Request) => {
 
               let refPct = 10;
               try {
-                const { data: refCfg } = await supabaseAdmin
-                  .from("app_settings")
-                  .select("value")
-                  .eq("key", "referral_config")
-                  .maybeSingle();
-                const pctNum = Number((refCfg?.value as any)?.commission_percent);
+                const refCfg = await getCachedSetting(supabaseAdmin, "referral_config");
+                const pctNum = Number((refCfg as any)?.commission_percent);
                 if (Number.isFinite(pctNum) && pctNum >= 0 && pctNum <= 50) {
                   refPct = pctNum;
                 }
@@ -387,6 +381,29 @@ Deno.serve(async (req: Request) => {
       ? rawIpCountry
       : null;
 
+    if (vpnCheck.ipHash || resolvedCountryCode) {
+      try {
+        const geoUpdate: Record<string, string | null> = {};
+        if (vpnCheck.ipHash && /^[a-f0-9]{16,128}$/i.test(vpnCheck.ipHash)) {
+          geoUpdate.last_ip_hash = vpnCheck.ipHash.toLowerCase();
+        }
+        if (resolvedCountryCode) {
+          geoUpdate.last_country_code = resolvedCountryCode;
+        }
+        if (Object.keys(geoUpdate).length > 0) {
+          const { error: geoErr } = await supabaseAdmin
+            .from("users")
+            .update(geoUpdate)
+            .eq("id", userRow.id);
+          if (geoErr && geoErr.code !== "42703" && geoErr.code !== "PGRST204") {
+            console.warn("[AUTH_IP_HASH_UPDATE_WARN]", geoErr.message);
+          }
+        }
+      } catch {
+        // Non-blocking traceability signal
+      }
+    }
+
     // 7. Issue Cryptographically Signed User JWT (bound to revocable token_version `tv`)
     const secret = new TextEncoder().encode(JWT_SECRET);
     const tokenVersion = Number(userRow.token_version ?? 1);
@@ -404,16 +421,13 @@ Deno.serve(async (req: Request) => {
       .setExpirationTime("4h")
       .sign(secret);
 
-    // 8. Load public runtime app_settings so User Mini App stays synced with Admin controls
-    const { data: runtimeRows } = await supabaseAdmin
-      .from("app_settings")
-      .select("key, value")
-      .in("key", ["payout_config", "referral_config", "daily_checkin_config", "maintenance_mode"]);
-
-    const rtMap = new Map<string, any>();
-    for (const row of runtimeRows || []) {
-      rtMap.set(row.key, row.value);
-    }
+    // 8. Load public runtime app_settings (isolate-cached) so User Mini App stays synced with Admin controls
+    const rtMap = await getCachedSettings(supabaseAdmin, [
+      "payout_config",
+      "referral_config",
+      "daily_checkin_config",
+      "maintenance_mode",
+    ]);
 
     const rawPayout = rtMap.get("payout_config") || {};
     const rawReferral = rtMap.get("referral_config") || {};

@@ -2,6 +2,7 @@
 // Decimal-safe Offer Normalization & Commission Calculation Engine
 
 import type { RewardCalculator, RewardSplit } from "../providers/types.ts";
+import { getCachedSetting } from "../settings-cache.ts";
 
 export interface CommissionConfig {
   defaultUserSharePercent: number;
@@ -48,17 +49,21 @@ function floorMicroUsd(amount: number): number {
 
 export async function loadCommissionConfig(supabaseAdmin: any): Promise<CommissionConfig> {
   try {
-    const { data, error } = await supabaseAdmin
-      .from("app_settings")
-      .select("value")
-      .eq("key", "offerwall_commission_config")
-      .maybeSingle();
+    let rawValue: unknown = await getCachedSetting(supabaseAdmin, "offerwall_commission_config");
+    if (rawValue === null && typeof supabaseAdmin?.from === "function") {
+      const { data, error } = await supabaseAdmin
+        .from("app_settings")
+        .select("value")
+        .eq("key", "offerwall_commission_config")
+        .maybeSingle();
+      if (!error) rawValue = data?.value ?? null;
+    }
 
-    if (error || !data?.value || typeof data.value !== "object") {
+    if (!rawValue || typeof rawValue !== "object") {
       return { ...DEFAULT_COMMISSION_CONFIG };
     }
 
-    const raw = data.value as Record<string, unknown>;
+    const raw = rawValue as Record<string, unknown>;
     const defaultShare = Number(raw.default_user_share_percent);
     const minReward = Number(raw.min_user_reward_usd);
     const maxReward = Number(raw.max_user_reward_usd);

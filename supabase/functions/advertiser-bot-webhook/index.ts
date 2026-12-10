@@ -6,7 +6,6 @@
 //   - Deduplicates Telegram update_id & rapid callback clicks via DB idempotency guard
 //   - Enforces distributed per-IP and per-user rate limits
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import {
   claimTelegramUpdateIdempotency,
@@ -17,13 +16,7 @@ import {
   verifyAdvertiserBotWebhookSecret,
 } from "../_shared/advertiser/auth-and-state.ts";
 import { handleAdvertiserCallback, handleAdvertiserMessage } from "../_shared/advertiser/bot-handlers.ts";
-
-function getSupabaseAdmin() {
-  const url = Deno.env.get("SUPABASE_URL") || "";
-  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!url || !key) throw new Error("Missing Supabase configuration");
-  return createClient(url, key);
-}
+import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") {

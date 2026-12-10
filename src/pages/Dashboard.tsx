@@ -51,6 +51,28 @@ export function Dashboard() {
       }
 
       try {
+        const { data: summaryData, error: summaryErr } = await supabase.rpc("get_my_dashboard_summary");
+
+        if (!summaryErr && summaryData && typeof summaryData === "object") {
+          const s = summaryData as {
+            completed_count?: number;
+            pending_count?: number;
+            last_daily_claim_at?: string | null;
+          };
+          setStats({
+            completed: Number(s.completed_count || 0),
+            pending: Number(s.pending_count || 0),
+          });
+          if (s.last_daily_claim_at) {
+            const lastClaimMs = new Date(s.last_daily_claim_at).getTime();
+            if (Number.isFinite(lastClaimMs) && Date.now() - lastClaimMs < 24 * 3600 * 1000) {
+              setDailyClaimed(true);
+            }
+          }
+          return;
+        }
+
+        // Graceful fallback if migration 20260611 is not yet applied
         const [subsRes, userRes] = await Promise.all([
           supabase
             .from("submissions")
