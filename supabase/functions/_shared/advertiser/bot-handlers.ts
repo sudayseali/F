@@ -542,7 +542,7 @@ async function promptDepositAmount(
     label: option.label,
   });
 
-  const minAmt = provider === "faucetpay" ? Math.min(config.min_deposit_usd, 1.0) : config.min_deposit_usd;
+  const minAmt = config.min_deposit_usd;
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
@@ -590,7 +590,7 @@ async function createAndShowDepositInvoice(
     return;
   }
 
-  const minAmt = provider === "faucetpay" ? Math.min(config.min_deposit_usd, 1.0) : config.min_deposit_usd;
+  const minAmt = config.min_deposit_usd;
   const amountUsd = Math.round(rawUsdAmount * 100) / 100;
 
   if (!Number.isFinite(amountUsd) || amountUsd < minAmt || amountUsd > config.max_deposit_usd) {

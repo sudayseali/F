@@ -334,6 +334,12 @@ Deno.serve(async (req: Request) => {
               advertiserEscrowReservedUsd: Number(econData.advertiserEscrowReservedUsd || 0),
               advertiserTotalDepositedUsd: Number(econData.advertiserTotalDepositedUsd || 0),
               advertiserFeeRevenueUsd: Number(econData.advertiserFeeRevenueUsd || 0),
+              advertiserFeeRefundedUsd: Number(econData.advertiserFeeRefundedUsd || 0),
+              advertiserReferralPendingUsd: Number(econData.advertiserReferralPendingUsd || 0),
+              advertiserReferralAvailableUsd: Number(econData.advertiserReferralAvailableUsd || 0),
+              advertiserReferralReversedUsd: Number(econData.advertiserReferralReversedUsd || 0),
+              advertiserReferralTotalUsd: Number(econData.advertiserReferralTotalUsd || 0),
+              advertiserNetFeeRevenueUsd: Number(econData.advertiserNetFeeRevenueUsd || 0),
               offerwallGrossRevenueUsd: Number(econData.offerwallGrossRevenueUsd || 0),
               offerwallNetMarginUsd: Number(econData.offerwallNetMarginUsd || 0),
               platformNetRevenueUsd: Number(econData.platformNetRevenueUsd || 0),
@@ -1232,12 +1238,26 @@ Deno.serve(async (req: Request) => {
         throw new AppError("Setting key and value are required.", 400, "INVALID_SETTINGS");
       }
 
+      const ALLOWED_SETTING_KEYS = new Set([
+        "advertiser_config",
+        "referral_config",
+        "payout_config",
+        "daily_checkin_config",
+        "anti_fraud_config",
+        "maintenance_mode",
+        "offerwall_commission_config",
+      ]);
+
+      if (!ALLOWED_SETTING_KEYS.has(cleanKey)) {
+        throw new AppError(`Unknown or restricted setting key '${cleanKey}'.`, 400, "INVALID_SETTING_KEY");
+      }
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new AppError(`${cleanKey} value must be a JSON object.`, 400, "INVALID_SETTINGS");
+      }
+
       let nextValue: unknown = value;
 
       if (cleanKey === "advertiser_config") {
-        if (!value || typeof value !== "object" || Array.isArray(value)) {
-          throw new AppError("advertiser_config value must be a JSON object.", 400, "INVALID_SETTINGS");
-        }
         const v = value as Record<string, unknown>;
         const feePct = Number(v.platform_fee_percent ?? 5.0);
         const refPct = Number(v.advertiser_referral_commission_percent ?? 10.0);
@@ -1287,9 +1307,6 @@ Deno.serve(async (req: Request) => {
           support_handle: sanitizeString(String(v.support_handle || "@PayvoraSupport"), 64) || "@PayvoraSupport",
         };
       } else if (cleanKey === "referral_config") {
-        if (!value || typeof value !== "object" || Array.isArray(value)) {
-          throw new AppError("referral_config value must be a JSON object.", 400, "INVALID_SETTINGS");
-        }
         const rv = value as Record<string, unknown>;
         const pct = Number(rv.commission_percent ?? 10);
         if (!Number.isFinite(pct) || pct < 0 || pct > 50) {
@@ -1299,6 +1316,80 @@ Deno.serve(async (req: Request) => {
           ...rv,
           active: rv.active !== false,
           commission_percent: Math.round(pct * 100) / 100,
+        };
+      } else if (cleanKey === "payout_config") {
+        const pv = value as Record<string, unknown>;
+        const minWd = Number(pv.min_withdrawal ?? 1.0);
+        if (!Number.isFinite(minWd) || minWd < 0.05 || minWd > 1000) {
+          throw new AppError("payout_config.min_withdrawal must be between $0.05 and $1,000.", 400, "INVALID_SETTING_VALUE");
+        }
+        const allowedSet = new Set(["usdt", "usdt_bep20", "trx"]);
+        const rawMethods = Array.isArray(pv.supported_methods) ? pv.supported_methods : ["usdt", "usdt_bep20", "trx"];
+        const cleanMethods = Array.from(
+          new Set(rawMethods.map((m) => String(m || "").trim().toLowerCase()).filter((m) => allowedSet.has(m)))
+        );
+        if (cleanMethods.length === 0) {
+          throw new AppError("payout_config.supported_methods must include at least one valid method.", 400, "INVALID_SETTING_VALUE");
+        }
+        nextValue = {
+          min_withdrawal: Math.round(minWd * 100) / 100,
+          withdrawals_enabled: pv.withdrawals_enabled !== false,
+          supported_methods: cleanMethods,
+        };
+      } else if (cleanKey === "daily_checkin_config") {
+        const dv = value as Record<string, unknown>;
+        const pts = Math.floor(Number(dv.points ?? 10));
+        const rewardUsd = Number(dv.reward_usd ?? pts / 1000);
+        if (!Number.isFinite(pts) || pts < 1 || pts > 10000) {
+          throw new AppError("daily_checkin_config.points must be between 1 and 10,000.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(rewardUsd) || rewardUsd < 0.001 || rewardUsd > 10) {
+          throw new AppError("daily_checkin_config.reward_usd must be between $0.001 and $10.", 400, "INVALID_SETTING_VALUE");
+        }
+        nextValue = {
+          enabled: dv.enabled !== false,
+          points: pts,
+          reward_usd: Math.round(rewardUsd * 10000) / 10000,
+        };
+      } else if (cleanKey === "anti_fraud_config") {
+        const av = value as Record<string, unknown>;
+        const maxDaily = Math.floor(Number(av.max_daily_withdrawals ?? 3));
+        if (!Number.isFinite(maxDaily) || maxDaily < 1 || maxDaily > 50) {
+          throw new AppError("anti_fraud_config.max_daily_withdrawals must be between 1 and 50.", 400, "INVALID_SETTING_VALUE");
+        }
+        const riskThresh = Number(av.vpn_risk_threshold ?? 66);
+        nextValue = {
+          ...av,
+          vpn_detection_enabled: av.vpn_detection_enabled !== false,
+          max_daily_withdrawals: maxDaily,
+          vpn_risk_threshold: Number.isFinite(riskThresh) ? Math.min(100, Math.max(20, Math.floor(riskThresh))) : 66,
+        };
+      } else if (cleanKey === "maintenance_mode") {
+        const mv = value as Record<string, unknown>;
+        const msg = typeof mv.message === "string" && mv.message.trim() ? sanitizeString(mv.message, 250) : null;
+        nextValue = {
+          enabled: mv.enabled === true,
+          message: msg,
+        };
+      } else if (cleanKey === "offerwall_commission_config") {
+        const ov = value as Record<string, unknown>;
+        const share = Number(ov.default_user_share_percent ?? 60);
+        const minR = Number(ov.min_user_reward_usd ?? 0.005);
+        const maxR = Number(ov.max_user_reward_usd ?? 250);
+        if (!Number.isFinite(share) || share < 10 || share > 100) {
+          throw new AppError("default_user_share_percent must be between 10 and 100.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(minR) || minR < 0.001 || minR > 10) {
+          throw new AppError("min_user_reward_usd must be between $0.001 and $10.", 400, "INVALID_SETTING_VALUE");
+        }
+        if (!Number.isFinite(maxR) || maxR < 10 || maxR > 5000) {
+          throw new AppError("max_user_reward_usd must be between $10 and $5000.", 400, "INVALID_SETTING_VALUE");
+        }
+        nextValue = {
+          ...ov,
+          default_user_share_percent: Math.round(share * 100) / 100,
+          min_user_reward_usd: Math.round(minR * 10000) / 10000,
+          max_user_reward_usd: Math.round(maxR * 100) / 100,
         };
       }
 
@@ -3093,12 +3184,22 @@ Deno.serve(async (req: Request) => {
         notificationsStored = res.stored ? 1 : 0;
         telegramDelivered = res.telegramSent ? 1 : 0;
       } else if (target === "all_users") {
-        const { data: users, error: usersErr } = await supabaseAdmin
+        let { data: users, error: usersErr } = await supabaseAdmin
           .from("users")
-          .select("id, telegram_id")
+          .select("id, telegram_id, preferred_language")
           .eq("status", "active")
           .order("last_active_at", { ascending: false })
           .limit(500);
+        if (usersErr && (usersErr.code === "42703" || usersErr.code === "PGRST204")) {
+          const fallbackRes = await supabaseAdmin
+            .from("users")
+            .select("id, telegram_id")
+            .eq("status", "active")
+            .order("last_active_at", { ascending: false })
+            .limit(500);
+          users = fallbackRes.data as any;
+          usersErr = fallbackRes.error;
+        }
         if (usersErr) throw usersErr;
 
         const targets = users || [];
@@ -3124,7 +3225,7 @@ Deno.serve(async (req: Request) => {
           if (sendTelegram) {
             const botToken = cleanSecret("TELEGRAM_BOT_TOKEN");
             const appUrlRaw = cleanSecret("FRONTEND_URL") || "https://payvora-tan.vercel.app/";
-            const appUrl = appUrlRaw.startsWith("https://") ? appUrlRaw : "https://payvora-tan.vercel.app/";
+            const baseAppUrl = appUrlRaw.startsWith("https://") ? appUrlRaw : "https://payvora-tan.vercel.app/";
             const notifByUser = new Map<string, string>();
             for (const r of insertedRows || []) notifByUser.set(r.user_id, r.id);
 
@@ -3137,6 +3238,17 @@ Deno.serve(async (req: Request) => {
                 await Promise.all(
                   batch.map(async (u: any) => {
                     try {
+                      const userLang = typeof u.preferred_language === "string" ? u.preferred_language.trim().toLowerCase() : "";
+                      let recipientUrl = baseAppUrl;
+                      if (/^[a-z]{2}$/.test(userLang)) {
+                        try {
+                          const parsed = new URL(baseAppUrl);
+                          parsed.searchParams.set("lang", userLang);
+                          recipientUrl = parsed.toString();
+                        } catch {
+                          // fallback baseAppUrl
+                        }
+                      }
                       const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -3146,7 +3258,7 @@ Deno.serve(async (req: Request) => {
                           parse_mode: "HTML",
                           disable_web_page_preview: true,
                           reply_markup: {
-                            inline_keyboard: [[{ text: "🚀 Open Payvora", web_app: { url: appUrl } }]],
+                            inline_keyboard: [[{ text: "🚀 Open Payvora", web_app: { url: recipientUrl } }]],
                           },
                         }),
                         signal: AbortSignal.timeout(4000),

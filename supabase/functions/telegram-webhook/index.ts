@@ -62,7 +62,7 @@ async function saveWorkerPreferredLanguage(telegramId: number, lang: BotLang): P
   const creds = getSupabaseRestCreds();
   if (!creds) return;
   try {
-    await fetch(`${creds.url}/rest/v1/users?telegram_id=eq.${Math.floor(telegramId)}`, {
+    const res = await fetch(`${creds.url}/rest/v1/users?telegram_id=eq.${Math.floor(telegramId)}`, {
       method: "PATCH",
       headers: {
         apikey: creds.key,
@@ -72,12 +72,15 @@ async function saveWorkerPreferredLanguage(telegramId: number, lang: BotLang): P
       },
       body: JSON.stringify({
         preferred_language: lang,
-        updated_at: new Date().toISOString(),
       }),
       signal: AbortSignal.timeout(2500),
     });
-  } catch {
-    // Non-blocking best-effort persistence (works seamlessly even before user opens Mini App)
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.warn("[WORKER_LANG_SAVE_WARN]", res.status, errText.slice(0, 160));
+    }
+  } catch (err) {
+    console.warn("[WORKER_LANG_SAVE_ERR]", String(err));
   }
 }
 

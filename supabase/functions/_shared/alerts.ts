@@ -2,6 +2,7 @@
 // Unified non-blocking Referral, Task & Offers Alert Dispatcher (In-App Inbox + Telegram Bot Push)
 
 import { formatCoinsAmount, formatUsdAmount } from "./validation.ts";
+import { type BotLang, isSupportedBotLang } from "./bot-i18n.ts";
 
 export type AlertCategory = "referral" | "task" | "offer" | "system";
 
@@ -74,12 +75,25 @@ function isCategoryEnabled(prefs: AlertPrefs, category: AlertCategory): boolean 
   return true;
 }
 
-function buildTelegramWebAppUrl(actionUrl?: string): string {
+function buildTelegramWebAppUrl(actionUrl?: string, lang?: BotLang | null): string {
   const base = getSafeWebAppUrl().replace(/\/$/, "");
-  if (!actionUrl || typeof actionUrl !== "string") return `${base}/`;
-  const trimmed = actionUrl.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return `${base}/`;
-  return `${base}${trimmed}`;
+  let path = "/";
+  if (actionUrl && typeof actionUrl === "string") {
+    const trimmed = actionUrl.trim();
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      path = trimmed;
+    }
+  }
+  const full = `${base}${path}`;
+  if (!lang || !isSupportedBotLang(lang)) return full;
+  try {
+    const parsed = new URL(full);
+    parsed.searchParams.set("lang", lang);
+    return parsed.toString();
+  } catch {
+    const sep = full.includes("?") ? "&" : "?";
+    return `${full}${sep}lang=${encodeURIComponent(lang)}`;
+  }
 }
 
 function getCategoryBadge(category: AlertCategory): string {
@@ -99,12 +113,13 @@ async function pushTelegramAlert(
   telegramId: number,
   htmlText: string,
   ctaLabel = "🚀 Open Payvora",
-  actionUrl?: string
+  actionUrl?: string,
+  lang?: BotLang | null
 ): Promise<boolean> {
   const botToken = getBotToken();
   if (!botToken || !telegramId || telegramId <= 0) return false;
 
-  const appUrl = buildTelegramWebAppUrl(actionUrl);
+  const appUrl = buildTelegramWebAppUrl(actionUrl, lang);
   try {
     const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: "POST",
@@ -150,19 +165,23 @@ export async function sendUserAlert(
   try {
     let telegramId = params.telegramId ?? null;
     let prefs = { ...DEFAULT_ALERT_PREFS };
+    let userLang: BotLang | null = null;
 
-    // Resolve telegram_id and alert_prefs if not fully supplied
+    // Resolve telegram_id, alert_prefs, and preferred_language if available
     const { data: userRow, error: userErr } = await supabaseAdmin
       .from("users")
-      .select("telegram_id, alert_prefs")
+      .select("telegram_id, alert_prefs, preferred_language")
       .eq("id", params.userId)
       .maybeSingle();
 
     if (!userErr && userRow) {
       telegramId = telegramId ?? userRow.telegram_id ?? null;
       prefs = normalizeAlertPrefs(userRow.alert_prefs);
+      if (isSupportedBotLang(userRow.preferred_language)) {
+        userLang = userRow.preferred_language.trim().toLowerCase() as BotLang;
+      }
     } else if (userErr) {
-      // Fallback if alert_prefs column not migrated yet
+      // Fallback if alert_prefs or preferred_language column not migrated yet
       const { data: minUser } = await supabaseAdmin
         .from("users")
         .select("telegram_id")
@@ -219,7 +238,8 @@ export async function sendUserAlert(
         telegramId,
         params.telegramText || defaultHtml,
         params.ctaLabel || "🚀 Open Payvora",
-        params.actionUrl
+        params.actionUrl,
+        userLang
       );
 
       if (telegramSent && notificationId) {
@@ -320,12 +340,23 @@ export async function broadcastNewTaskAlert(
   task: { id: string; title: string; reward: number; category?: string }
 ): Promise<{ notified: number }> {
   try {
-    const { data: recipients, error } = await supabaseAdmin
+    let { data: recipients, error } = await supabaseAdmin
       .from("users")
-      .select("id, telegram_id, alert_prefs")
+      .select("id, telegram_id, alert_prefs, preferred_language")
       .eq("status", "active")
       .order("last_active_at", { ascending: false })
       .limit(150);
+
+    if (error && (error.code === "42703" || error.code === "PGRST204")) {
+      const fb = await supabaseAdmin
+        .from("users")
+        .select("id, telegram_id, alert_prefs")
+        .eq("status", "active")
+        .order("last_active_at", { ascending: false })
+        .limit(150);
+      recipients = fb.data as any;
+      error = fb.error;
+    }
 
     if (error || !recipients || recipients.length === 0) {
       return { notified: 0 };
@@ -382,7 +413,10 @@ export async function broadcastNewTaskAlert(
       const batch = pushTargets.slice(i, i + 20);
       await Promise.all(
         batch.map(async (u: any) => {
-          const sent = await pushTelegramAlert(u.telegram_id, htmlText, "📌 Open Task", actionUrl);
+          const rLang: BotLang | null = isSupportedBotLang(u.preferred_language)
+            ? (u.preferred_language.trim().toLowerCase() as BotLang)
+            : null;
+          const sent = await pushTelegramAlert(u.telegram_id, htmlText, "📌 Open Task", actionUrl, rLang);
           if (sent) {
             const nId = notifIdByUser.get(u.id);
             if (nId) deliveredNotifIds.push(nId);

@@ -169,16 +169,15 @@ Deno.serve(async (req: Request) => {
 
       const { error } = await supabaseAdmin
         .from("users")
-        .update({ preferred_language: rawLang, updated_at: new Date().toISOString() })
+        .update({ preferred_language: rawLang })
         .eq("id", user.id);
 
       if (error) {
-        const msg = String(error.message || "");
-        const missingCol =
-          error.code === "42703" ||
-          error.code === "PGRST204" ||
-          msg.toLowerCase().includes("preferred_language");
-        if (!missingCol) throw error;
+        const msg = String(error.message || "").toLowerCase();
+        const missingPreferredLangCol =
+          (error.code === "42703" || error.code === "PGRST204") &&
+          msg.includes("preferred_language");
+        if (!missingPreferredLangCol) throw error;
         return successResponse({ language: rawLang, persisted: false }, 200, req);
       }
 

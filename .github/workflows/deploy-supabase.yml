@@ -95,6 +95,7 @@ jobs:
           [ -n "${{ secrets.CPA_SECRET }}" ] && echo "CPA_SECRET=${{ secrets.CPA_SECRET }}" >> .env.func
           [ -n "${{ secrets.TAPJOY_SECRET }}" ] && echo "TAPJOY_SECRET=${{ secrets.TAPJOY_SECRET }}" >> .env.func
           [ -n "${{ secrets.TAPJOY_SECRET_KEY }}" ] && echo "TAPJOY_SECRET_KEY=${{ secrets.TAPJOY_SECRET_KEY }}" >> .env.func
+          [ -n "${{ secrets.TAPJOY_SDK_KEY }}" ] && echo "TAPJOY_SDK_KEY=${{ secrets.TAPJOY_SDK_KEY }}" >> .env.func
           [ -n "${{ secrets.TAPJOY_WALL_URL }}" ] && echo "TAPJOY_WALL_URL=${{ secrets.TAPJOY_WALL_URL }}" >> .env.func
           [ -n "${{ secrets.MYLEAD_LOCKER_ID }}" ] && echo "MYLEAD_LOCKER_ID=${{ secrets.MYLEAD_LOCKER_ID }}" >> .env.func
           [ -n "${{ secrets.MYLEAD_WALL_URL }}" ] && echo "MYLEAD_WALL_URL=${{ secrets.MYLEAD_WALL_URL }}" >> .env.func

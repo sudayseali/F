@@ -4,7 +4,9 @@
 
 import { formatCoinsAmount } from "../validation.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../alerts.ts";
+import { resolveAdvertiserLang } from "./auth-and-state.ts";
 import { escapeHtml, sendLoggedAdvertiserMessage, sendLoggedAdvertiserPhoto } from "./bot-ui.ts";
+import { getAdvBotTexts } from "./i18n.ts";
 
 /**
  * Notifies the owning advertiser immediately in the Advertiser Telegram Bot
@@ -36,7 +38,7 @@ export async function notifyAdvertiserOfSubmission(
     const [{ data: advRow }, { data: workerRow }] = await Promise.all([
       supabaseAdmin
         .from("advertisers")
-        .select("id, telegram_id, status")
+        .select("id, telegram_id, status, preferred_language, language_code")
         .eq("id", taskRow.advertiser_id)
         .maybeSingle(),
       supabaseAdmin
@@ -50,30 +52,31 @@ export async function notifyAdvertiserOfSubmission(
       return false;
     }
 
+    const advLang = resolveAdvertiserLang(advRow);
+    const t = getAdvBotTexts(advLang);
+
     const workerLabel = params.submittedUsername
       ? params.submittedUsername
       : workerRow?.username
       ? `@${workerRow.username}`
-      : workerRow?.first_name || "Payvora Worker";
+      : workerRow?.first_name || t.defaultWorkerName;
 
     const attemptNote = (params.attemptCount || 1) > 1 ? ` (Resubmission #${params.attemptCount})` : "";
     const caption = [
       `📥 <b>New Task Submission${escapeHtml(attemptNote)}</b>`,
       "",
-      `📋 Task: <b>${escapeHtml(taskRow.title)}</b>`,
-      `👤 Worker: <b>${escapeHtml(workerLabel)}</b>`,
-      `🪙 Reward: <b>${escapeHtml(formatCoinsAmount(taskRow.reward))}</b> ($${Number(taskRow.reward || 0).toFixed(3)})`,
-      `🆔 Submission: <code>${escapeHtml(params.submissionId.slice(0, 8))}</code>`,
-      "",
-      "Review the proof screenshot and approve or reject below:",
+      `📋 ${escapeHtml(taskRow.title)}`,
+      `👤 <b>${escapeHtml(workerLabel)}</b>`,
+      `🪙 <b>${escapeHtml(formatCoinsAmount(taskRow.reward))}</b> ($${Number(taskRow.reward || 0).toFixed(3)})`,
+      `🆔 <code>${escapeHtml(params.submissionId.slice(0, 8))}</code>`,
     ].join("\n");
 
     const buttons = [
       [
-        { text: "✅ Approve", callback_data: `sub:app:${params.submissionId}` },
-        { text: "❌ Reject", callback_data: `sub:rej:${params.submissionId}` },
+        { text: t.btnApprove, callback_data: `sub:app:${params.submissionId}` },
+        { text: t.btnReject, callback_data: `sub:rej:${params.submissionId}` },
       ],
-      [{ text: "📝 Pending Queue", callback_data: "menu:submissions" }],
+      [{ text: t.btnPendingSubmissions, callback_data: "menu:submissions" }],
     ];
 
     let signedUrl: string | null = null;
@@ -93,6 +96,7 @@ export async function notifyAdvertiserOfSubmission(
         photoUrl: signedUrl,
         caption,
         inlineKeyboard: buttons,
+        proofOpenLinkText: t.openProofLinkText,
       });
       return res.delivered;
     }
