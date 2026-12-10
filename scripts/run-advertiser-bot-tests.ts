@@ -2864,9 +2864,9 @@ async function runTests() {
 
   // 1. Welcome & Help WebApp launch URLs include ?lang=<code> while preserving start_param
   const welcomeSo = buildWelcomeMessage("https://payvora-tan.vercel.app/", "ref_42", "so");
-  const welcomeUrlSo = String(welcomeSo.reply_markup.inline_keyboard[0][0].web_app.url || "");
+  const welcomeUrlSo = String((welcomeSo.reply_markup.inline_keyboard[0][0] as any)?.web_app?.url || "");
   const helpAr = buildHelpMessagePayload("https://payvora-tan.vercel.app/", "ar");
-  const helpUrlAr = String(helpAr.reply_markup.inline_keyboard[0][0].web_app.url || "");
+  const helpUrlAr = String((helpAr.reply_markup.inline_keyboard[0][0] as any)?.web_app?.url || "");
   const botLaunchUrlsCarryLang =
     welcomeUrlSo.includes("lang=so") &&
     welcomeUrlSo.includes("start_param=ref_42") &&
@@ -2921,8 +2921,8 @@ async function runTests() {
         ) &&
         typeof dict.nav?.home === "string" &&
         dict.nav.home.trim().length > 0 &&
-        typeof dict.profile?.languageSectionTitle === "string" &&
-        dict.profile.languageSectionTitle.trim().length > 0
+        typeof dict.profile?.languageTitle === "string" &&
+        dict.profile.languageTitle.trim().length > 0
       );
     });
 
