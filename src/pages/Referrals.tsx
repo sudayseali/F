@@ -1,4 +1,4 @@
-import { Copy, Share2, CheckCircle2, ArrowLeft, Megaphone, Clock, RotateCcw } from "lucide-react";
+import { Copy, Share2, CheckCircle2, ArrowLeft } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { supabase } from "../lib/supabase";
@@ -7,8 +7,7 @@ import { tgHaptics, openTgLink, tgBackButton } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
-import { copyTextToClipboard, formatCoins, formatLocaleDate, formatUsd } from "../lib/utils";
-import type { AdvertiserReferralSummary } from "../types";
+import { copyTextToClipboard, formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
 
 const REFERRALS_PAGE_SIZE = 15;
@@ -18,10 +17,8 @@ export function Referrals() {
   const { user, runtimeConfig } = useTelegram();
   const { t, lang } = useI18n();
   const [copied, setCopied] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [referrals, setReferrals] = useState<any[]>([]);
   const [totalEarned, setTotalEarned] = useState(0);
-  const [advSummary, setAdvSummary] = useState<AdvertiserReferralSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(REFERRALS_PAGE_SIZE);
 
@@ -40,10 +37,7 @@ export function Referrals() {
         return;
       }
       try {
-        const [workerRes, advRes] = await Promise.all([
-          supabase.rpc("get_my_referrals"),
-          supabase.rpc("get_my_advertiser_referral_summary"),
-        ]);
+        const workerRes = await supabase.rpc("get_my_referrals");
 
         if (workerRes.error) throw workerRes.error;
 
@@ -58,19 +52,6 @@ export function Referrals() {
           setReferrals(normalized);
           const earned = normalized.reduce((acc, curr) => acc + Number(curr.total_commission_earned || 0), 0);
           setTotalEarned(earned);
-        }
-
-        if (!advRes.error && advRes.data && !(advRes.data as any).error) {
-          const raw = advRes.data as any;
-          setAdvSummary({
-            commission_percent: Number(raw.commission_percent ?? 10),
-            referred_advertisers_count: Number(raw.referred_advertisers_count ?? 0),
-            pending_usd: Number(raw.pending_usd ?? 0),
-            available_usd: Number(raw.available_usd ?? 0),
-            reversed_usd: Number(raw.reversed_usd ?? 0),
-            fractional_remainder_usd: Number(raw.fractional_remainder_usd ?? 0),
-            items: Array.isArray(raw.items) ? raw.items : [],
-          });
         }
       } catch (err) {
         console.error("Error fetching referrals:", err);
@@ -90,15 +71,6 @@ export function Referrals() {
     }
   };
 
-  const copyRefCode = async () => {
-    tgHaptics.selection();
-    const ok = await copyTextToClipboard(refCode);
-    if (ok) {
-      setCopiedCode(true);
-      setTimeout(() => setCopiedCode(false), 2000);
-    }
-  };
-
   const shareToTelegram = () => {
     tgHaptics.impact("medium");
     const text = t.referrals.shareMessage;
@@ -108,13 +80,6 @@ export function Referrals() {
 
   const visibleReferrals = referrals.slice(0, visibleCount);
   const hasMoreReferrals = referrals.length > visibleCount;
-
-  const advPendingUsd = advSummary?.pending_usd ?? 0;
-  const advAvailableUsd = advSummary?.available_usd ?? 0;
-  const advReversedUsd = advSummary?.reversed_usd ?? 0;
-  const advRemainderUsd = advSummary?.fractional_remainder_usd ?? 0;
-  const advCommissionPercent = advSummary?.commission_percent ?? 10;
-  const advItems = advSummary?.items ?? [];
 
   return (
     <div className="space-y-4 pb-6">
@@ -150,7 +115,7 @@ export function Referrals() {
         </h2>
         <p className="text-xs text-purple-200/90 max-w-xs mx-auto mb-4 leading-relaxed">
           {runtimeConfig.referralActive
-            ? t.referrals.inviteDesc(runtimeConfig.referralBonusPercent, advCommissionPercent)
+            ? t.referrals.inviteDesc(runtimeConfig.referralBonusPercent)
             : t.referrals.invitePausedDesc}
         </p>
 
@@ -198,124 +163,6 @@ export function Referrals() {
             {formatCoins(totalEarned)}
           </div>
         </div>
-      </div>
-
-      {/* Advertiser Campaign Referral Commission Section */}
-      <div className="card-glass-dark p-4 space-y-3 rounded-2xl border border-sky-500/20">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-sky-500/15 text-[#38bdf8] flex items-center justify-center shrink-0">
-              <Megaphone className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-xs font-bold text-white tracking-tight">
-                {t.referrals.advTitle}
-              </h3>
-              <p className="text-[11px] text-slate-400">
-                {t.referrals.advSubtitle(advCommissionPercent)}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={copyRefCode}
-            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#0c162e] border border-white/10 text-[11px] font-mono text-sky-300 hover:border-sky-400/50 transition flex items-center gap-1.5 shrink-0"
-          >
-            {copiedCode ? (
-              <>
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-emerald-400">{t.common.copied}</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                <span>{refCode}</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <div className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5">
-            <div className="text-[11px] text-slate-400">{t.referrals.advertisersLabel}</div>
-            <div className="text-sm font-black text-white tabular-nums mt-0.5">
-              {advSummary?.referred_advertisers_count ?? 0}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5">
-            <div className="text-[11px] text-amber-300/90 flex items-center gap-1">
-              <Clock className="w-3 h-3" />
-              <span>{t.referrals.pendingLabel}</span>
-            </div>
-            <div className="text-sm font-black text-amber-300 tabular-nums mt-0.5">
-              ${formatUsd(advPendingUsd, 6)}
-            </div>
-          </div>
-          <div className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5">
-            <div className="text-[11px] text-emerald-300/90">{t.referrals.availableLabel}</div>
-            <div className="text-sm font-black text-emerald-400 tabular-nums mt-0.5">
-              ${formatUsd(advAvailableUsd, 6)}
-            </div>
-          </div>
-        </div>
-
-        {(advReversedUsd > 0 || advRemainderUsd > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] px-2.5 py-2 rounded-xl bg-[#0c162e]/80 border border-white/5 text-slate-300">
-            {advRemainderUsd > 0 && (
-              <span className="tabular-nums">
-                {t.referrals.microCarryover}: <strong className="text-sky-300">${formatUsd(advRemainderUsd, 8)}</strong>{" "}
-                {t.referrals.carryoverHint}
-              </span>
-            )}
-            {advReversedUsd > 0 && (
-              <span className="text-rose-300 tabular-nums flex items-center gap-1">
-                <RotateCcw className="w-3 h-3" />
-                {t.referrals.reversedLabel(formatUsd(advReversedUsd, 6))}
-              </span>
-            )}
-          </div>
-        )}
-
-        {advItems.length > 0 ? (
-          <div className="space-y-2 pt-1">
-            {advItems.slice(0, 10).map((item) => {
-              const badgeClass =
-                item.status === "available"
-                  ? "badge-green-pill"
-                  : item.status === "reversed"
-                  ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                  : "bg-amber-500/15 text-amber-300 border border-amber-500/30";
-              const statusLabel = t.referrals.statusLabels[String(item.status).toLowerCase()] || item.status;
-              return (
-                <div
-                  key={item.id}
-                  className="p-2.5 rounded-xl bg-[#0c162e] border border-white/5 flex items-center justify-between gap-2"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white truncate">
-                      {t.referrals.campaignRef(item.campaign_ref)}
-                    </div>
-                    <div className="text-[11px] text-slate-400">
-                      {t.referrals.feeLabel(formatUsd(item.platform_fee_amount, 4))} · {formatLocaleDate(item.created_at, lang)}
-                    </div>
-                  </div>
-                  <div className="text-right rtl:text-left shrink-0">
-                    <div className="text-xs font-extrabold text-emerald-400 tabular-nums">
-                      +${formatUsd(item.commission_amount, 6)}
-                    </div>
-                    <span className={`${badgeClass} text-[10px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
-                      {statusLabel}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="text-[11px] text-slate-400 bg-[#0c162e]/70 border border-white/5 rounded-xl p-3 leading-relaxed">
-            {t.referrals.advEmptyInfo(refCode, advCommissionPercent)}
-          </div>
-        )}
       </div>
 
       {/* Friends List */}
