@@ -41,3 +41,54 @@ export function formatUsd(amount: unknown, maxDecimals = 4): string {
   const extra = frac.slice(2).replace(/0+$/, "");
   return `${whole}.${minTwo}${extra}`;
 }
+
+export async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback to execCommand below for restricted WebViews
+  }
+
+  try {
+    if (typeof document !== "undefined") {
+      const textarea = document.createElement("textarea");
+      textarea.value = text;
+      textarea.setAttribute("readonly", "");
+      textarea.style.position = "fixed";
+      textarea.style.top = "-9999px";
+      textarea.style.left = "-9999px";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.focus();
+      textarea.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(textarea);
+      return Boolean(ok);
+    }
+  } catch {
+    // Clipboard unavailable
+  }
+  return false;
+}
+
+export function formatLocaleDate(
+  input: string | number | Date | null | undefined,
+  lang = "en",
+  withTime = false
+): string {
+  if (!input) return "";
+  const date = input instanceof Date ? input : new Date(input);
+  if (!Number.isFinite(date.getTime())) return "";
+  try {
+    return withTime
+      ? date.toLocaleString(lang || undefined)
+      : date.toLocaleDateString(lang || undefined);
+  } catch {
+    return withTime ? date.toLocaleString("en-US") : date.toLocaleDateString("en-US");
+  }
+}
+

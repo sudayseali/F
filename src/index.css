@@ -25,11 +25,17 @@
     background-color: #030712;
     color: #f8fafc;
     font-family: var(--font-sans);
-    antialiased: true;
-    user-select: none;
-    -webkit-user-select: none;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     touch-action: manipulation;
     overflow-x: hidden;
+  }
+
+  button,
+  nav,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
   }
 }
 

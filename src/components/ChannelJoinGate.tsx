@@ -62,7 +62,7 @@ export function ChannelJoinGate({
         initial={prefersReducedMotion ? false : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="relative z-10 w-full max-w-md flex flex-col items-center"
+        className="relative z-10 w-full max-w-md md:max-w-lg flex flex-col items-center"
       >
         {/* Brand Header */}
         <div className="flex items-center gap-2.5 mb-6">

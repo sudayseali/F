@@ -6,7 +6,7 @@ import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
-import { formatCoins } from "../lib/utils";
+import { formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
 
 interface TaskRecord {
@@ -54,7 +54,7 @@ export function TaskDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user, refreshUser } = useTelegram();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [task, setTask] = useState<TaskRecord | null>(null);
   const [existingSubmission, setExistingSubmission] = useState<ExistingSubmission | null>(null);
@@ -355,7 +355,7 @@ export function TaskDetails() {
       <div className="space-y-4 pb-6">
         <button
           onClick={() => navigate("/tasks")}
-          className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           <span>{t.taskDetails.backToTasks}</span>
@@ -370,7 +370,7 @@ export function TaskDetails() {
       <div className="space-y-4 pb-6">
         <button
           onClick={() => navigate("/tasks")}
-          className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           <span>{t.taskDetails.backToTasks}</span>
@@ -407,23 +407,23 @@ export function TaskDetails() {
           tgHaptics.impact("light");
           navigate("/tasks");
         }}
-        className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+        className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         <span>{t.taskDetails.backToTasks}</span>
       </button>
 
       {/* Task Info Card */}
-      <div className="card-glass-dark p-4.5 space-y-3">
+      <div className="card-glass-dark p-4 sm:p-5 space-y-3">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[10px] font-bold text-[#38bdf8] bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap text-[11px]">
+              <span className="font-bold text-[#38bdf8]">
                 {t.tasks.tabs[(task.category || "Other") as keyof typeof t.tasks.tabs] || task.category || t.tasks.tabs.Other}
               </span>
               {isAutoTelegramJoin && (
-                <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-0.5">
-                  <Zap className="w-2.5 h-2.5" />
+                <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-md flex items-center gap-1">
+                  <Zap className="w-3 h-3" />
                   <span>{t.taskDetails.instantVerify}</span>
                 </span>
               )}
@@ -432,14 +432,14 @@ export function TaskDetails() {
               {task.title}
             </h2>
           </div>
-          <div className="text-right shrink-0">
-            <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums">
+          <div className="text-right rtl:text-left shrink-0">
+            <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-lg tabular-nums inline-block">
               +{formatCoins(task.reward || 0)}
             </span>
           </div>
         </div>
 
-        <p className="text-xs text-slate-400 leading-relaxed">
+        <p className="text-xs text-slate-300 leading-relaxed select-text">
           {task.description}
         </p>
 
@@ -465,13 +465,13 @@ export function TaskDetails() {
       </div>
 
       {/* Instructions & Submission */}
-      <div className="card-glass-dark p-4.5 space-y-4">
+      <div className="card-glass-dark p-4 sm:p-5 space-y-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
           {t.taskDetails.instructions}
         </h3>
 
         {task.proof_instructions ? (
-          <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line">
+          <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line select-text">
             {task.proof_instructions}
           </p>
         ) : isAutoTelegramJoin ? (
@@ -545,7 +545,7 @@ export function TaskDetails() {
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
-                  className="px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition active:scale-95"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition active:scale-95"
                 >
                   {t.taskDetails.backToTasks}
                 </button>
@@ -585,9 +585,9 @@ export function TaskDetails() {
                     ? t.taskDetails.pendingReviewTitle(formatCoins(task.reward || 0))
                     : t.taskDetails.submissionDeclined}
                 </h4>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-300 select-text">
                   {t.taskDetails.submittedOnNote(
-                    new Date(existingSubmission.submitted_at).toLocaleDateString(),
+                    formatLocaleDate(existingSubmission.submitted_at, lang),
                     existingSubmission.admin_comment
                   )}
                 </p>
@@ -601,7 +601,7 @@ export function TaskDetails() {
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
-                  className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
                 >
                   {t.taskDetails.backToTasks}
                 </button>
@@ -620,7 +620,7 @@ export function TaskDetails() {
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
-                  className="px-4 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
                 >
                   {t.taskDetails.browseAvailable}
                 </button>
@@ -721,9 +721,10 @@ export function TaskDetails() {
                         <button
                           type="button"
                           onClick={removeImage}
-                          className="absolute top-2 right-2 p-1.5 bg-black/60 text-white rounded-full active:scale-95"
+                          aria-label={t.common.cancel}
+                          className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[40px] min-h-[40px] flex items-center justify-center bg-black/70 text-white rounded-full active:scale-95"
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-4 h-4" />
                         </button>
                       </div>
                     ) : (

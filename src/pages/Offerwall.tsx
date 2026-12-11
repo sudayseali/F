@@ -65,6 +65,8 @@ export function Offerwall() {
   const [activeWallUrl, setActiveWallUrl] = useState<string | null>(null);
   const [activeWallName, setActiveWallName] = useState("");
   const [iframeLoading, setIframeLoading] = useState(true);
+  const [iframeReloadKey, setIframeReloadKey] = useState(0);
+  const [iframeSlowHint, setIframeSlowHint] = useState(false);
 
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyProgress, setHistoryProgress] = useState<OfferHistoryProgressItem[]>([]);
@@ -168,9 +170,21 @@ export function Offerwall() {
     setActiveWallUrl(null);
     setActiveWallName("");
     setIframeLoading(true);
+    setIframeSlowHint(false);
     refreshUser?.();
     loadPartnerWalls();
   }, [refreshUser, loadPartnerWalls]);
+
+  useEffect(() => {
+    if (!activeWallUrl || !iframeLoading) {
+      setIframeSlowHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIframeSlowHint(true);
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [activeWallUrl, iframeLoading, iframeReloadKey]);
 
   useEffect(() => {
     if (activeWallUrl) {
@@ -227,6 +241,8 @@ export function Offerwall() {
       setActiveWallName(res.providerName || wall.display_name);
       setActiveWallUrl(safeUrl);
       setIframeLoading(true);
+      setIframeSlowHint(false);
+      setIframeReloadKey((k) => k + 1);
     } catch (err: any) {
       const errMsg = typeof err?.message === "string" && err.message.trim()
         ? err.message
@@ -363,7 +379,7 @@ export function Offerwall() {
               <button
                 type="button"
                 onClick={() => setCategory("all")}
-                className="text-sky-400 font-bold min-h-[36px] px-2"
+                className="text-sky-400 font-bold min-h-[44px] px-2"
               >
                 {t.offerwall.showAll}
               </button>
@@ -494,8 +510,8 @@ export function Offerwall() {
                   onClick={() => {
                     tgHaptics.impact("light");
                     setIframeLoading(true);
-                    const iframe = document.getElementById("offerwall-frame") as HTMLIFrameElement;
-                    if (iframe) iframe.src = activeWallUrl;
+                    setIframeSlowHint(false);
+                    setIframeReloadKey((k) => k + 1);
                   }}
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-white rounded-lg active:scale-95"
                   title={t.offerwall.reloadTitle}
@@ -515,18 +531,32 @@ export function Offerwall() {
 
             <div className="flex-1 relative bg-[#030712]">
               {iframeLoading && (
-                <div className="absolute inset-0 bg-[#030712] z-10 flex flex-col items-center justify-center gap-3">
+                <div className="absolute inset-0 bg-[#030712] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
                   <PayvoraSpinner size="lg" />
                   <p className="text-xs font-semibold text-slate-300">
                     {t.offerwall.connectingTo(activeWallName)}
                   </p>
+                  {iframeSlowHint && (
+                    <button
+                      type="button"
+                      onClick={() => openTgLink(activeWallUrl)}
+                      className="mt-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#0284c7] text-white text-xs font-bold flex items-center gap-1.5 shadow-lg active:scale-95"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>{t.offerwall.openBrowserTitle}</span>
+                    </button>
+                  )}
                 </div>
               )}
               <iframe
+                key={`${activeWallUrl}-${iframeReloadKey}`}
                 id="offerwall-frame"
                 src={activeWallUrl}
                 title={activeWallName}
-                onLoad={() => setIframeLoading(false)}
+                onLoad={() => {
+                  setIframeLoading(false);
+                  setIframeSlowHint(false);
+                }}
                 className="w-full h-full border-0"
                 allow="fullscreen"
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"

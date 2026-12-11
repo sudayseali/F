@@ -84,6 +84,38 @@ async function attachDuplicateProofCounts(supabaseAdmin: any, rows: any[]): Prom
   return counts;
 }
 
+async function attachUsersToSubmissions(supabaseAdmin: any, rows: any[]): Promise<any[]> {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const userIds = Array.from(
+    new Set(
+      rows
+        .map((r: any) => String(r?.user_id || r?.worker_id || ""))
+        .filter((id: string) => isValidUuid(id))
+    )
+  );
+  if (userIds.length === 0) return rows;
+
+  const { data: usersData, error } = await supabaseAdmin
+    .from("users")
+    .select("id, telegram_id, username, first_name")
+    .in("id", userIds);
+
+  if (error) throw error;
+
+  const userMap = new Map<string, any>();
+  for (const u of usersData || []) {
+    if (u?.id) userMap.set(u.id, u);
+  }
+
+  return rows.map((row: any) => {
+    const uid = row?.user_id || row?.worker_id;
+    return {
+      ...row,
+      user: uid ? (userMap.get(uid) ?? null) : null,
+    };
+  });
+}
+
 async function probeTelegramWebhookHealth(botToken: string): Promise<{
   configured: boolean;
   ok: boolean;
@@ -1216,7 +1248,7 @@ Deno.serve(async (req: Request) => {
 
       let query = supabaseAdmin
         .from("submissions")
-        .select("*, task:tasks(id, title, reward, source_type, advertiser_id), user:users(id, telegram_id, username, first_name)", { count: "exact" });
+        .select("*, task:tasks(id, title, reward, source_type, advertiser_id)", { count: "exact" });
 
       if (status !== "all") {
         query = query.eq("status", status);
@@ -1268,11 +1300,14 @@ Deno.serve(async (req: Request) => {
         totalCount = count || 0;
       }
 
-      const hashCounts = await attachDuplicateProofCounts(supabaseAdmin, rawSubmissions);
+      const [enrichedSubmissions, hashCounts] = await Promise.all([
+        attachUsersToSubmissions(supabaseAdmin, rawSubmissions),
+        attachDuplicateProofCounts(supabaseAdmin, rawSubmissions),
+      ]);
 
       // Sign private proof URLs (1-hour expiry) + attach duplicate proof metadata
       const signedSubmissions = await Promise.all(
-        rawSubmissions.map(async (sub: any) => {
+        enrichedSubmissions.map(async (sub: any) => {
           const normHash = typeof sub?.proof_hash === "string" ? sub.proof_hash.trim().toLowerCase() : null;
           const dupCount = normHash ? hashCounts.get(normHash) || 1 : 0;
           const objectPath = extractProofObjectPath(sub?.proof_text);
@@ -3049,7 +3084,7 @@ Deno.serve(async (req: Request) => {
 
       let subQuery = supabaseAdmin
         .from("submissions")
-        .select("*, task:tasks(id, title, reward, source_type, advertiser_id), user:users(id, telegram_id, username, first_name)", { count: "exact" })
+        .select("*, task:tasks(id, title, reward, source_type, advertiser_id)", { count: "exact" })
         .in("task_id", taskIds);
 
       if (["pending", "approved", "rejected"].includes(statusFilter)) {
@@ -3073,11 +3108,14 @@ Deno.serve(async (req: Request) => {
       if (subErr) throw subErr;
       if (revErr) throw revErr;
 
-      const hashCounts = await attachDuplicateProofCounts(supabaseAdmin, submissions || []);
+      const [enrichedSubmissions, hashCounts] = await Promise.all([
+        attachUsersToSubmissions(supabaseAdmin, submissions || []),
+        attachDuplicateProofCounts(supabaseAdmin, submissions || []),
+      ]);
       const nowMs = Date.now();
 
       const signedSubmissions = await Promise.all(
-        (submissions || []).map(async (sub: any) => {
+        enrichedSubmissions.map(async (sub: any) => {
           const normHash = typeof sub?.proof_hash === "string" ? sub.proof_hash.trim().toLowerCase() : null;
           const dupCount = normHash ? hashCounts.get(normHash) || 1 : 0;
           const submittedMs = sub?.submitted_at ? new Date(sub.submitted_at).getTime() : nowMs;

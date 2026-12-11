@@ -19,7 +19,7 @@ export function Layout() {
         <div className="absolute bottom-10 left-0 w-[280px] h-[280px] bg-blue-600/10 rounded-full blur-[90px]" />
       </div>
 
-      <div className="w-full max-w-md min-h-screen flex flex-col bg-[#030712] relative shadow-2xl">
+      <div className="w-full max-w-md md:max-w-2xl min-h-screen flex flex-col bg-[#030712] relative shadow-2xl md:border-x md:border-white/[0.06]">
         <Navigation />
 
         {authError && (

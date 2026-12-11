@@ -109,7 +109,7 @@ export function Profile() {
             {initial}
           </div>
           {isChannelVerified && (
-            <div className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#0088cc] border-2 border-[#030712] flex items-center justify-center text-white shadow-sm">
+            <div className="absolute -bottom-0.5 -right-0.5 rtl:right-auto rtl:-left-0.5 w-5 h-5 rounded-full bg-[#0088cc] border-2 border-[#030712] flex items-center justify-center text-white shadow-sm">
               <Check className="w-2.5 h-2.5 stroke-[3.5]" />
             </div>
           )}
@@ -119,7 +119,7 @@ export function Profile() {
           <h2 className="text-lg font-bold text-white tracking-tight">{displayName}</h2>
         </div>
 
-        <p className="text-xs text-slate-400 mb-2 tabular-nums">
+        <p className="text-xs text-slate-400 mb-2 tabular-nums select-text">
           {t.profile.tgIdPrefix} {user?.id ? user.id.toString() : t.profile.notConnected}
         </p>
 
@@ -140,7 +140,7 @@ export function Profile() {
       <div className="grid grid-cols-2 gap-2.5">
         <div className="card-glass-dark p-3.5 rounded-2xl">
           <div className="text-[11px] text-slate-400 font-medium mb-0.5">{t.profile.accountId}</div>
-          <div className="text-sm font-mono font-bold text-white truncate tabular-nums">
+          <div className="text-sm font-mono font-bold text-white truncate tabular-nums select-text">
             {user?.id ? user.id.toString() : "—"}
           </div>
         </div>
@@ -166,7 +166,7 @@ export function Profile() {
           }}
           className="w-full min-h-[60px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-white/5 transition"
         >
-          <div className="flex items-center gap-3 min-w-0 pr-2">
+          <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
             <div className="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/25 text-[#38bdf8] flex items-center justify-center shrink-0">
               {isUpdatingLanguage ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -230,7 +230,7 @@ export function Profile() {
                 );
               })}
             </div>
-            <p className="text-[10px] text-slate-400 text-center">
+            <p className="text-[11px] text-slate-400 text-center">
               {t.profile.languageSyncedHint(APP_CONFIG.telegram.botUsername)}
             </p>
           </div>
@@ -250,7 +250,7 @@ export function Profile() {
               }}
               className="w-full min-h-[56px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-white/5 transition active:bg-white/10"
             >
-              <div className="flex items-center gap-3 min-w-0 pr-2">
+              <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${item.iconColor} border border-white/5 overflow-hidden`}>
                   <img
                     src={item.icon3D}
@@ -262,7 +262,7 @@ export function Profile() {
                   <div className="text-xs font-bold text-white flex items-center gap-2">
                     <span>{item.label}</span>
                     {item.badgeCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500 text-white text-[10px] font-extrabold tabular-nums">
+                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500 text-white text-[11px] font-extrabold tabular-nums">
                         {item.badgeCount > 99 ? "99+" : item.badgeCount}
                       </span>
                     )}

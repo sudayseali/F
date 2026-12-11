@@ -10,7 +10,7 @@ import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatUsd, formatCoins } from "../lib/utils";
+import { copyTextToClipboard, formatCoins, formatLocaleDate, formatUsd } from "../lib/utils";
 import type { PaymentMethod } from "../types";
 import { useI18n, type AppTranslations } from "../i18n";
 
@@ -46,7 +46,7 @@ function validateClientAddress(method: PaymentMethod, addr: string, t: AppTransl
 
 export function Wallet() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const balance = user?.balance || 0;
 
   const minWithdrawalUsd = runtimeConfig.minWithdrawalUsd;
@@ -127,12 +127,13 @@ export function Wallet() {
     fetchTransactions();
   }, [fetchTransactions]);
 
-  const handleCopyHash = (hash: string) => {
+  const handleCopyHash = async (hash: string) => {
     tgHaptics.selection();
-    navigator.clipboard.writeText(hash).then(() => {
+    const ok = await copyTextToClipboard(hash);
+    if (ok) {
       setCopiedTxHash(hash);
       setTimeout(() => setCopiedTxHash(null), 1800);
-    }).catch(() => {});
+    }
   };
 
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
@@ -337,7 +338,7 @@ export function Wallet() {
 
           <div className="flex items-center justify-between pb-1 border-b border-white/10">
             <h3 className="text-sm font-bold text-white">{t.wallet.selectMethod}</h3>
-            <span className="badge-green-pill text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums">
+            <span className="badge-green-pill text-[11px] font-bold px-2 py-0.5 rounded-md tabular-nums">
               {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
             </span>
           </div>
@@ -365,13 +366,13 @@ export function Wallet() {
                       tgHaptics.impact("light");
                       setMethod(m.id);
                     }}
-                    className={`w-full text-left p-3.5 min-h-[60px] rounded-2xl border transition flex items-center justify-between ${
+                    className={`w-full text-left rtl:text-right p-3.5 min-h-[60px] rounded-2xl border transition flex items-center justify-between ${
                       isSelected
                         ? `${badgeTone} text-white shadow-lg`
                         : "bg-[#0c162e] border-white/5 text-slate-400 hover:border-white/15"
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0 pr-2">
+                    <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
                       {m.id === "usdt" ? (
                         <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#059669] via-[#10b981] to-[#26a17b] text-white flex items-center justify-center font-black text-xl shadow-md shrink-0">
                           ₮
@@ -391,23 +392,23 @@ export function Wallet() {
                         <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
                           <span>{m.name}</span>
                           {m.id === "usdt" && (
-                            <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md">
+                            <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md">
                               {t.wallet.stablecoin}
                             </span>
                           )}
                           {m.id === "usdt_bep20" && (
-                            <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[9px] font-extrabold px-1.5 py-0.5 rounded-md">
+                            <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md">
                               BSC
                             </span>
                           )}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate">
+                        <div className="text-[11px] text-slate-400 truncate">
                           {t.wallet.methodDesc[m.id as "usdt" | "usdt_bep20" | "trx"] || t.wallet.methodDesc.trx}
                         </div>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <span className="badge-green-pill text-[10px] font-bold px-2 py-0.5 rounded-md tabular-nums">
+                    <div className="text-right rtl:text-left shrink-0">
+                      <span className="badge-green-pill text-[11px] font-bold px-2 py-0.5 rounded-md tabular-nums">
                         {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
                       </span>
                     </div>
@@ -434,14 +435,14 @@ export function Wallet() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     disabled={payoutsPaused}
-                    className="w-full min-h-[44px] bg-[#0c162e] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400 disabled:opacity-50 tabular-nums"
+                    className="w-full min-h-[48px] bg-[#0c162e] border border-white/10 rounded-xl pl-3.5 pr-16 rtl:pr-3.5 rtl:pl-16 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400 disabled:opacity-50 tabular-nums"
                     required
                   />
                   <button
                     type="button"
                     disabled={payoutsPaused}
                     onClick={() => setAmount(formatUsd(Math.floor(balance * 10000 + 1e-9) / 10000))}
-                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[10px] font-bold hover:bg-sky-500/30 active:scale-95 transition disabled:opacity-40"
+                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[52px] px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[11px] font-bold hover:bg-sky-500/30 active:scale-95 transition disabled:opacity-40"
                   >
                     {t.wallet.maxBtn}
                   </button>
@@ -501,7 +502,7 @@ export function Wallet() {
               }}
               disabled={refreshingHistory}
               aria-label={t.common.refresh}
-              className="min-h-[36px] px-2.5 py-1 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50"
+              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingHistory ? "animate-spin" : ""}`} />
               <span>{t.common.refresh}</span>
@@ -544,10 +545,10 @@ export function Wallet() {
                 return (
                   <div
                     key={tx.id}
-                    className="p-3 rounded-xl bg-[#0c162e] border border-white/5 space-y-2"
+                    className="p-3 rounded-xl bg-[#0c162e]/75 border border-white/5 space-y-2"
                   >
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                      <div className="flex items-center gap-2.5 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
                         <div
                           className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
                             isDebit
@@ -565,14 +566,14 @@ export function Wallet() {
                           <div className="text-xs font-bold text-white capitalize truncate">
                             {typeLabel}
                           </div>
-                          <div className="text-[10px] text-slate-400">
-                            {new Date(tx.created_at).toLocaleDateString()}
+                          <div className="text-[11px] text-slate-400">
+                            {formatLocaleDate(tx.created_at, lang)}
                             {linkedWithdrawal?.method ? ` · ${linkedWithdrawal.method.toUpperCase()}` : ""}
                             {isAdvRefTx ? ` · $${absAmount}` : ""}
                           </div>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
+                      <div className="text-right rtl:text-left shrink-0">
                         <div
                           className={`text-xs font-bold tabular-nums ${
                             isDebit ? "text-amber-400" : "text-emerald-400"
@@ -584,30 +585,30 @@ export function Wallet() {
                             ? `-${formatCoins(Math.abs(rawAmount))}`
                             : `+${formatCoins(Math.abs(rawAmount))}`}
                         </div>
-                        <span className={`${statusStyle} text-[9px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
+                        <span className={`${statusStyle} text-[10px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
                           {statusLabel}
                         </span>
                       </div>
                     </div>
 
                     {linkedWithdrawal?.tx_hash && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1.5 text-[10px]">
-                        <span className="text-emerald-300 font-mono truncate">
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-[11px]">
+                        <span className="text-emerald-300 font-mono truncate select-text">
                           TX: {linkedWithdrawal.tx_hash}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyHash(linkedWithdrawal.tx_hash!)}
-                          className="shrink-0 text-emerald-300 hover:text-white flex items-center gap-1 font-bold"
+                          className="shrink-0 min-h-[40px] px-2 -mr-1 text-emerald-300 hover:text-white flex items-center gap-1 font-bold"
                         >
                           {copiedTxHash === linkedWithdrawal.tx_hash ? (
                             <>
-                              <Check className="w-3 h-3" />
+                              <Check className="w-3.5 h-3.5" />
                               <span>{t.common.copied}</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3 h-3" />
+                              <Copy className="w-3.5 h-3.5" />
                               <span>{t.common.copy}</span>
                             </>
                           )}
@@ -616,7 +617,7 @@ export function Wallet() {
                     )}
 
                     {linkedWithdrawal?.rejection_reason && (
-                      <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 text-[10px] text-rose-200">
+                      <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 text-[11px] text-rose-200 select-text">
                         <span className="font-bold">{t.common.reasonPrefix} </span>
                         {linkedWithdrawal.rejection_reason}
                       </div>

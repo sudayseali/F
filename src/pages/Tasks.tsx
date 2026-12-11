@@ -14,7 +14,7 @@ import {
   MAX_TASK_RESUBMISSION_ATTEMPTS,
   TASK_CATEGORY_TABS,
 } from "../lib/taskLifecycle";
-import { formatCoins } from "../lib/utils";
+import { formatCoins, formatLocaleDate } from "../lib/utils";
 import type { TaskItem, UserTaskSubmissionItem } from "../types";
 import { useI18n } from "../i18n";
 
@@ -23,7 +23,7 @@ type TaskViewMode = "available" | "pending" | "completed" | "rejected";
 export function Tasks() {
   const navigate = useNavigate();
   const { location, user } = useTelegram();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [viewMode, setViewMode] = useState<TaskViewMode>("available");
   const [activeTab, setActiveTab] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
@@ -282,7 +282,7 @@ export function Tasks() {
                     tgHaptics.selection();
                     setActiveTab(tab);
                   }}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${
+                  className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all duration-200 active:scale-95 ${
                     isActive
                       ? "bg-[#0284c7] text-white shadow-md shadow-sky-500/30"
                       : "bg-[#0c162e] text-slate-400 hover:text-white border border-white/5"
@@ -302,16 +302,16 @@ export function Tasks() {
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.tasks.searchPlaceholder}
               aria-label={t.tasks.searchAria}
-              className="w-full pl-9 pr-9 py-2 rounded-xl bg-[#0c162e] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
+              className="w-full min-h-[44px] pl-9 pr-11 rtl:pl-11 rtl:pr-9 py-2.5 rounded-xl bg-[#0c162e] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400/70"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label={t.tasks.clearSearch}
-                className="absolute right-2.5 rtl:right-auto rtl:left-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                className="absolute right-1 rtl:right-auto rtl:left-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center text-slate-400 hover:text-white rounded-lg"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -323,7 +323,7 @@ export function Tasks() {
         <div className="absolute top-0 right-0 w-40 h-40 bg-sky-500/15 rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex items-center gap-4 mb-3">
-          <div className="shrink-0 -ml-1">
+          <div className="shrink-0 -ml-1 rtl:ml-0 rtl:-mr-1">
             <img
               src={ASSETS_3D.rocket}
               alt="3D Rocket"
@@ -347,7 +347,7 @@ export function Tasks() {
             const el = document.getElementById("tasks-list-anchor");
             if (el) el.scrollIntoView({ behavior: "smooth" });
           }}
-          className="w-full py-2.5 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98"
+          className="w-full min-h-[44px] py-2.5 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98"
         >
           {t.tasks.viewTasks}
         </button>
@@ -363,7 +363,7 @@ export function Tasks() {
           <button
             type="button"
             onClick={() => selectViewMode(viewMode === "completed" ? "available" : "completed", true)}
-            className="text-xs font-bold text-[#38bdf8] flex items-center gap-0.5 cursor-pointer active:opacity-70"
+            className="min-h-[40px] text-xs font-bold text-[#38bdf8] flex items-center gap-0.5 cursor-pointer active:opacity-70"
           >
             <span>{viewMode === "available" ? t.tasks.myCompleted : t.tasks.availableTasks}</span>
             <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -382,7 +382,7 @@ export function Tasks() {
             <div className="w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center mb-1">
               <CheckCircle2 className="w-4 h-4" />
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">{t.tasks.statCompleted}</span>
+            <span className="text-[11px] text-slate-400 font-medium">{t.tasks.statCompleted}</span>
             <span className="text-sm font-black text-white tabular-nums mt-0.5">{taskStats.completed}</span>
           </button>
 
@@ -397,7 +397,7 @@ export function Tasks() {
             <div className="w-7 h-7 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center mb-1">
               <img src={ASSETS_3D.starCoin} alt="" className="w-4 h-4 object-contain" />
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">{t.tasks.statEarned}</span>
+            <span className="text-[11px] text-slate-400 font-medium">{t.tasks.statEarned}</span>
             <span className="text-sm font-black text-emerald-400 tabular-nums mt-0.5">
               +{formatCoins(taskStats.earned)}
             </span>
@@ -414,7 +414,7 @@ export function Tasks() {
             <div className="w-7 h-7 rounded-xl bg-purple-500/15 text-purple-300 flex items-center justify-center mb-1">
               <Clock className="w-4 h-4" />
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">{t.tasks.statInReview}</span>
+            <span className="text-[11px] text-slate-400 font-medium">{t.tasks.statInReview}</span>
             <span className="text-sm font-black text-amber-400 tabular-nums mt-0.5">{taskStats.pending}</span>
           </button>
         </div>
@@ -425,7 +425,7 @@ export function Tasks() {
         <button
           type="button"
           onClick={() => selectViewMode("available")}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 ${
             viewMode === "available"
               ? "bg-sky-500 text-white shadow-md shadow-sky-500/25"
               : "bg-[#0c162e] text-slate-400 border border-white/5 hover:text-white"
@@ -437,7 +437,7 @@ export function Tasks() {
         <button
           type="button"
           onClick={() => selectViewMode("pending")}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 ${
             viewMode === "pending"
               ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/25"
               : "bg-[#0c162e] text-slate-400 border border-white/5 hover:text-white"
@@ -450,7 +450,7 @@ export function Tasks() {
         <button
           type="button"
           onClick={() => selectViewMode("completed")}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 ${
+          className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 ${
             viewMode === "completed"
               ? "bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/25"
               : "bg-[#0c162e] text-slate-400 border border-white/5 hover:text-white"
@@ -464,7 +464,7 @@ export function Tasks() {
           <button
             type="button"
             onClick={() => selectViewMode("rejected")}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 ${
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 flex items-center gap-1.5 ${
               viewMode === "rejected"
                 ? "bg-rose-500 text-white shadow-md shadow-rose-500/25"
                 : "bg-[#0c162e] text-slate-400 border border-white/5 hover:text-white"
@@ -483,13 +483,13 @@ export function Tasks() {
           onClick={() => selectViewMode("rejected", true)}
           className="w-full min-h-[48px] rounded-2xl bg-rose-500/10 border border-rose-500/30 px-3.5 py-2.5 flex items-center justify-between text-left rtl:text-right hover:bg-rose-500/15 transition active:scale-98"
         >
-          <div className="flex items-center gap-2.5 min-w-0 pr-2">
+          <div className="flex items-center gap-2.5 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
             <RotateCcw className="w-4 h-4 text-rose-400 shrink-0" />
             <div className="min-w-0">
               <div className="text-xs font-bold text-rose-200">
                 {t.tasks.declinedAlertTitle(resubmittableRejected.length)}
               </div>
-              <div className="text-[10px] text-rose-300/80 truncate">
+              <div className="text-[11px] text-rose-300/85 truncate">
                 {t.tasks.declinedAlertSub}
               </div>
             </div>
@@ -553,8 +553,6 @@ export function Tasks() {
             </div>
           ) : (
             filteredJobs.map((job) => {
-              const userSub = submissionByTaskId.get(job.id);
-              const isDeclinedResubmit = userSub?.submission_status === "rejected";
               const categoryLabel = t.tasks.tabs[job.category as keyof typeof t.tasks.tabs] || job.category;
               return (
                 <motion.div
@@ -564,65 +562,48 @@ export function Tasks() {
                     tgHaptics.impact("light");
                     navigate(`/tasks/${job.id}`);
                   }}
-                  className={`card-glass-dark p-3.5 flex items-center justify-between cursor-pointer transition-all duration-200 group active:bg-[#0f1d3d] ${
-                    isDeclinedResubmit
-                      ? "border-rose-500/35 hover:border-rose-400/60"
-                      : "hover:border-sky-400/40"
-                  }`}
+                  className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer transition-all duration-200 group active:bg-[#0f1d3d] hover:border-sky-400/40"
                 >
                   <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                    <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                      <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                    <div className="flex items-center gap-2 mb-1 flex-wrap text-[11px]">
+                      <span className="text-[#38bdf8] font-bold">
                         {categoryLabel}
                       </span>
+                      <span className="text-slate-600" aria-hidden="true">·</span>
+                      <span className="text-slate-400 flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-sky-400" />
+                        <span>~{job.timeToComplete}</span>
+                      </span>
                       {job.verificationType === "auto_telegram_join" && (
-                        <span className="text-[10px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-0.5">
+                        <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
                           <Zap className="w-2.5 h-2.5" />
                           <span>{t.tasks.instant}</span>
                         </span>
                       )}
-                      {isDeclinedResubmit && (
-                        <span className="text-[10px] font-bold text-rose-300 bg-rose-500/20 border border-rose-500/35 px-2 py-0.5 rounded-full flex items-center gap-1">
-                          <RotateCcw className="w-2.5 h-2.5" />
-                          <span>{t.tasks.declinedResubmit}</span>
-                        </span>
-                      )}
-                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-sky-400" />
-                        <span>~{job.timeToComplete}</span>
-                      </span>
                     </div>
 
-                    <h3 className="text-xs font-bold text-white truncate group-hover:text-[#38bdf8] transition-colors">
+                    <h3 className="text-sm font-bold text-white truncate group-hover:text-[#38bdf8] transition-colors">
                       {job.title}
                     </h3>
 
-                    {isDeclinedResubmit ? (
-                      <div className="text-[10px] text-rose-300/90 mt-1 truncate">
-                        {userSub?.admin_comment
-                          ? `${t.common.reasonPrefix} ${userSub.admin_comment}`
-                          : t.tasks.tapUploadProof}
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 text-[10px] mt-1">
-                        <span className="text-slate-400">
-                          {t.tasks.slotsLeft(job.available, job.total)}
+                    <div className="flex items-center gap-2 text-[11px] mt-1">
+                      <span className="text-slate-400">
+                        {t.tasks.slotsLeft(job.available, job.total)}
+                      </span>
+                      {(job.pendingCount ?? 0) > 0 && (
+                        <span className="text-amber-300/90">
+                          · {t.tasks.inReviewCount(job.pendingCount ?? 0)}
                         </span>
-                        {(job.pendingCount ?? 0) > 0 && (
-                          <span className="text-amber-300/90">
-                            · {t.tasks.inReviewCount(job.pendingCount ?? 0)}
-                          </span>
-                        )}
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
 
                   {/* Reward & Arrow */}
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums flex items-center gap-0.5">
-                      <span>{job.pay}</span>
-                      <ChevronRight className="w-3 h-3 rtl:rotate-180" />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-xs font-extrabold text-emerald-400 tabular-nums">
+                      {job.pay}
                     </span>
+                    <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
                   </div>
                 </motion.div>
               );
@@ -661,24 +642,24 @@ export function Tasks() {
                   className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-amber-500/20 hover:border-amber-400/40 transition-all"
                 >
                   <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                    <div className="flex items-center gap-1.5 mb-1">
-                      <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                    <div className="flex items-center gap-2 mb-1 text-[11px]">
+                      <span className="text-[#38bdf8] font-bold">
                         {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                      <span className="font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/25">
                         {t.tasks.pendingReviewBadge}
                       </span>
                     </div>
-                    <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
-                    <div className="text-[10px] text-slate-400 mt-1">
-                      {t.tasks.submittedOn(new Date(sub.submitted_at).toLocaleDateString())}
+                    <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
+                    <div className="text-[11px] text-slate-400 mt-1">
+                      {t.tasks.submittedOn(formatLocaleDate(sub.submitted_at, lang))}
                     </div>
                   </div>
-                  <div className="text-right shrink-0 flex items-center gap-1.5">
-                    <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 tabular-nums">
+                  <div className="text-right rtl:text-left shrink-0 flex items-center gap-1.5">
+                    <span className="text-xs font-extrabold text-amber-300 tabular-nums">
                       +{formatCoins(sub.task_reward)}
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />
+                    <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
                   </div>
                 </motion.div>
               ))
@@ -719,24 +700,24 @@ export function Tasks() {
                     className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-emerald-500/20 hover:border-emerald-400/40 transition-all"
                   >
                     <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                      <div className="flex items-center gap-2 mb-1 text-[11px]">
+                        <span className="text-[#38bdf8] font-bold">
                           {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                         </span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        <span className="font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
                           {t.tasks.approvedBadge}
                         </span>
                       </div>
-                      <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
-                      <div className="text-[10px] text-slate-400 mt-1">
-                        {t.tasks.completedOn(new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString())}
+                      <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        {t.tasks.completedOn(formatLocaleDate(sub.reviewed_at || sub.submitted_at, lang))}
                       </div>
                     </div>
-                    <div className="text-right shrink-0 flex items-center gap-1.5">
-                      <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-full tabular-nums">
+                    <div className="text-right rtl:text-left shrink-0 flex items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-emerald-400 tabular-nums">
                         +{formatCoins(earnedAmt)}
                       </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />
+                      <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
                     </div>
                   </motion.div>
                 );
@@ -766,20 +747,20 @@ export function Tasks() {
                 className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-rose-500/20 hover:border-rose-400/40 transition-all"
               >
                 <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <span className="text-[10px] text-[#38bdf8] font-bold bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
+                  <div className="flex items-center gap-2 mb-1 text-[11px]">
+                    <span className="text-[#38bdf8] font-bold">
                       {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                     </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                    <span className="font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25">
                       {t.tasks.declinedBadge}
                     </span>
                   </div>
-                  <h3 className="text-xs font-bold text-white truncate">{sub.task_title}</h3>
-                  <div className="text-[10px] text-rose-300/90 mt-1 truncate">
-                    {sub.admin_comment || t.tasks.reviewedOn(new Date(sub.reviewed_at || sub.submitted_at).toLocaleDateString())}
+                  <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
+                  <div className="text-[11px] text-rose-300/90 mt-1 truncate">
+                    {sub.admin_comment || t.tasks.reviewedOn(formatLocaleDate(sub.reviewed_at || sub.submitted_at, lang))}
                   </div>
                   <div
-                    className={`text-[10px] font-semibold mt-1 ${
+                    className={`text-[11px] font-semibold mt-1 ${
                       canResubmit ? "text-sky-300" : "text-slate-400"
                     }`}
                   >

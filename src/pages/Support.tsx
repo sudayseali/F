@@ -6,6 +6,7 @@ import { tgBackButton, tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState, TelegramModal } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
+import { formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
 
 type SupportCategory = "general" | "tasks" | "offers" | "withdrawal" | "account" | "bug";
@@ -52,7 +53,7 @@ function getStatusBadgeClass(status: string): string {
 
 export function Support() {
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const [category, setCategory] = useState<SupportCategory>("general");
   const [subject, setSubject] = useState("");
@@ -191,7 +192,7 @@ export function Support() {
 
           <div className="py-2.5 px-3 rounded-xl bg-white/[0.04] border border-white/[0.08] text-xs text-slate-300 flex items-center justify-between">
             <span>{t.support.reference}</span>
-            <span className="font-mono font-bold text-white tabular-nums">
+            <span className="font-mono font-bold text-white tabular-nums select-text">
               {submittedTicket.reference}
             </span>
           </div>
@@ -329,7 +330,7 @@ export function Support() {
             }}
             disabled={loadingTickets}
             aria-label={t.common.refresh}
-            className="min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-slate-300 cursor-pointer transition disabled:opacity-50"
+            className="min-h-[40px] min-w-[40px] rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 flex items-center justify-center text-slate-300 cursor-pointer transition disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loadingTickets ? "animate-spin" : ""}`} />
           </button>
@@ -355,14 +356,14 @@ export function Support() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <h3 className="text-xs font-bold text-white truncate">{ticket.subject}</h3>
-                      <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums">
+                      <h3 className="text-xs font-bold text-white truncate select-text">{ticket.subject}</h3>
+                      <div className="text-[11px] text-slate-400 mt-0.5 font-mono tabular-nums select-text">
                         {ticket.reference} · <span className="capitalize">{catLabel}</span> ·{" "}
-                        {new Date(ticket.created_at).toLocaleDateString()}
+                        {formatLocaleDate(ticket.created_at, lang)}
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 px-2 py-0.5 rounded-md border text-[10px] font-bold capitalize ${getStatusBadgeClass(
+                      className={`shrink-0 px-2 py-0.5 rounded-md border text-[11px] font-bold capitalize ${getStatusBadgeClass(
                         ticket.status
                       )}`}
                     >
@@ -370,7 +371,7 @@ export function Support() {
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                  <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap break-words select-text">
                     {ticket.message}
                   </p>
 
@@ -380,11 +381,11 @@ export function Support() {
                         <span className="font-bold text-[#38bdf8]">{t.support.adminReply}</span>
                         {ticket.replied_at && (
                           <span className="text-slate-400 font-mono tabular-nums">
-                            {new Date(ticket.replied_at).toLocaleDateString()}
+                            {formatLocaleDate(ticket.replied_at, lang)}
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap break-words">
+                      <p className="text-xs text-slate-100 leading-relaxed whitespace-pre-wrap break-words select-text">
                         {ticket.admin_reply}
                       </p>
                     </div>

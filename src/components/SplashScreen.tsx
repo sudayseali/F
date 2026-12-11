@@ -152,7 +152,7 @@ export function SplashScreen({
       </div>
 
       {/* Main Mobile-First Container */}
-      <div className="relative z-10 w-full max-w-md h-full flex flex-col justify-between items-center px-6 pt-12 pb-8">
+      <div className="relative z-10 w-full max-w-md md:max-w-lg h-full flex flex-col justify-between items-center px-6 pt-12 pb-8">
         {/* 1. BRAND LOCKUP */}
         <motion.div
           initial={prefersReducedMotion ? false : { opacity: 0, y: -8 }}

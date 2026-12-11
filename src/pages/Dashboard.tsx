@@ -299,7 +299,7 @@ export function Dashboard() {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-sm font-bold text-white">{t.dashboard.dailyCheckIn}</h3>
-              <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[10px] font-extrabold px-1.5 py-0.2 rounded-md tabular-nums">
+              <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[11px] font-extrabold px-2 py-0.5 rounded-md tabular-nums">
                 +{dailyPts.toLocaleString("en-US")} {dailyPts === 1 ? t.dashboard.coinSingular : t.dashboard.coinPlural}
               </span>
             </div>
@@ -315,7 +315,7 @@ export function Dashboard() {
           type="button"
           onClick={handleClaimDaily}
           disabled={!dailyEnabled || dailyClaimed || isClaiming}
-          className={`btn-cyan-glow min-h-[40px] px-5 py-2 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-lg flex items-center justify-center gap-1.5 ${
+          className={`btn-cyan-glow min-h-[44px] px-5 py-2 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-lg flex items-center justify-center gap-1.5 ${
             !dailyEnabled || dailyClaimed || isClaiming ? "opacity-60 cursor-not-allowed" : "hover:brightness-110 active:scale-95"
           }`}
         >
@@ -338,7 +338,7 @@ export function Dashboard() {
           <Link
             to="/offerwall"
             onClick={() => tgHaptics.selection()}
-            className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5 min-h-[36px]"
+            className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5 min-h-[44px]"
           >
             <span>{t.dashboard.viewPartners}</span>
             <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -472,7 +472,7 @@ export function Dashboard() {
         <Link
           to="/referrals"
           onClick={() => tgHaptics.selection()}
-          className="bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-xs px-3.5 py-2 rounded-full shadow-lg flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+          className="bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-xs min-h-[44px] px-4 py-2 rounded-xl shadow-lg flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
         >
           <span>{t.dashboard.inviteNow}</span>
           <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />

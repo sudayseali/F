@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -21,11 +21,11 @@ import {
 } from "../contexts/AlertsContext";
 import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatCoins, formatUsd } from "../lib/utils";
+import { formatCoins, formatUsd, formatLocaleDate } from "../lib/utils";
 import { PayvoraLoadingState } from "./PayvoraSpinner";
 import { useI18n, type AppTranslations } from "../i18n";
 
-function formatAlertDate(iso: string, t: AppTranslations): string {
+function formatAlertDate(iso: string, t: AppTranslations, lang: string): string {
   const ts = new Date(iso).getTime();
   if (!Number.isFinite(ts)) return "";
   const diffMin = Math.floor((Date.now() - ts) / 60000);
@@ -33,7 +33,7 @@ function formatAlertDate(iso: string, t: AppTranslations): string {
   if (diffMin < 60) return t.alerts.minsAgo(diffMin);
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return t.alerts.hoursAgo(diffHr);
-  return new Date(ts).toLocaleDateString();
+  return formatLocaleDate(ts, lang);
 }
 
 function getCategoryStyle(category: AlertCategory, t: AppTranslations) {
@@ -51,7 +51,7 @@ function getCategoryStyle(category: AlertCategory, t: AppTranslations) {
 
 export function AlertsDrawer() {
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const {
     notifications,
     unreadCount,
@@ -66,6 +66,15 @@ export function AlertsDrawer() {
     updatePrefs,
   } = useAlerts();
   const prefersReducedMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (!isDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeAlertsDrawer();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDrawerOpen, closeAlertsDrawer]);
 
   const prefRows: {
     key: keyof AlertPreferences;
@@ -138,7 +147,7 @@ export function AlertsDrawer() {
             role="dialog"
             aria-modal="true"
             aria-label="Notifications Inbox & Preferences"
-            className="relative z-10 w-full max-w-md max-h-[85dvh] bg-[#060c1a] border-t sm:border border-white/[0.1] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
+            className="relative z-10 w-full max-w-md md:max-w-lg max-h-[85dvh] bg-[#060c1a] border-t sm:border border-white/[0.1] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
           >
             {/* Header */}
             <div className="px-5 pt-4 pb-3 border-b border-white/[0.07] space-y-3">
@@ -178,7 +187,7 @@ export function AlertsDrawer() {
                     tgHaptics.selection();
                     setDrawerTab("inbox");
                   }}
-                  className={`min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[44px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     drawerTab === "inbox"
                       ? "bg-[#0284c7] text-white shadow-sm"
                       : "text-slate-400 hover:text-white"
@@ -198,7 +207,7 @@ export function AlertsDrawer() {
                     tgHaptics.selection();
                     setDrawerTab("prefs");
                   }}
-                  className={`min-h-[40px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[44px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     drawerTab === "prefs"
                       ? "bg-[#0284c7] text-white shadow-sm"
                       : "text-slate-400 hover:text-white"
@@ -221,7 +230,7 @@ export function AlertsDrawer() {
                         tgHaptics.selection();
                         markAsRead();
                       }}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-sky-300 cursor-pointer transition"
+                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-sky-300 cursor-pointer transition"
                     >
                       <CheckCheck className="w-3.5 h-3.5" />
                       <span>{t.alerts.markAllRead}</span>
@@ -273,9 +282,9 @@ export function AlertsDrawer() {
                           <p className="text-[11px] text-slate-300 mt-0.5 leading-snug line-clamp-2">
                             {item.message}
                           </p>
-                          <div className="flex items-center justify-between mt-1.5 text-[10px] text-slate-400">
+                          <div className="flex items-center justify-between mt-1.5 text-[11px] text-slate-400">
                             <span>
-                              {meta.label} · {formatAlertDate(item.created_at, t)}
+                              {meta.label} · {formatAlertDate(item.created_at, t, lang)}
                               {!item.is_read ? ` · ${t.alerts.unreadTag}` : ""}
                             </span>
                             {item.action_url && <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />}

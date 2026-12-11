@@ -1,5 +1,5 @@
 import { CheckCircle2, Clock, XCircle, AlertTriangle, PlayCircle, MessageSquare } from "lucide-react";
-import { formatCoins } from "../../lib/utils";
+import { formatCoins, formatLocaleDate } from "../../lib/utils";
 import type { OfferDisputeItem, OfferHistoryProgressItem } from "../../types";
 import { useI18n, type AppTranslations } from "../../i18n";
 
@@ -51,7 +51,7 @@ export function OfferHistoryView({
   loading,
   onReportMissing,
 }: OfferHistoryViewProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   if (loading) {
     return (
       <div className="space-y-2.5">
@@ -102,14 +102,14 @@ export function OfferHistoryView({
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    {new Date(log.created_at).toLocaleString()}
+                    {formatLocaleDate(log.created_at, lang, true)}
                   </div>
                 </div>
-                <div className="text-right shrink-0">
+                <div className="text-right rtl:text-left shrink-0">
                   <div className="text-xs font-black text-emerald-400 tabular-nums">
                     {log.status === "reversed" ? "-" : "+"}{formatCoins(log.amount)}
                   </div>
-                  <div className={`text-[10px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
+                  <div className={`text-[11px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
                 </div>
               </div>
             );
@@ -143,21 +143,21 @@ export function OfferHistoryView({
                     <h4 className="text-sm font-bold text-white truncate">{title}</h4>
                   </div>
                   <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                    {provider} · {new Date(item.last_updated_at).toLocaleDateString()}
+                    {provider} · {formatLocaleDate(item.last_updated_at, lang)}
                     {item.status_note ? ` · ${item.status_note}` : ""}
                   </p>
                 </div>
 
-                <div className="text-right shrink-0">
+                <div className="text-right rtl:text-left shrink-0">
                   <div className="text-sm font-black text-emerald-400 tabular-nums">
                     {item.progress_status === "reversed" ? "-" : "+"}{formatCoins(displayAmount)}
                   </div>
-                  <div className={`text-[10px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
+                  <div className={`text-[11px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
                   {item.progress_status === "started" && (
                     <button
                       type="button"
                       onClick={() => onReportMissing(item.offer_id, item.click_id)}
-                      className="text-[10px] font-bold text-sky-400 hover:underline mt-0.5 min-h-[32px]"
+                      className="text-[11px] font-bold text-sky-400 hover:underline mt-0.5 min-h-[40px] px-1"
                     >
                       {t.offerwall.missingRewardBtn}
                     </button>
@@ -183,7 +183,7 @@ export function OfferHistoryView({
                     <MessageSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                     <span className="truncate">{d.offer?.title || "Offer Support Ticket"}</span>
                   </div>
-                  <span className={`text-[10px] font-bold uppercase ${meta.cls}`}>{meta.label}</span>
+                  <span className={`text-[11px] font-bold uppercase ${meta.cls}`}>{meta.label}</span>
                 </div>
                 <p className="text-[11px] text-slate-400">{d.reason}</p>
                 {d.admin_note && (
