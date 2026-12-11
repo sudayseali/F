@@ -6,7 +6,7 @@ import { supabase } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
-import { PayvoraLoadingState } from "../components";
+import { PayvoraLoadingState, TaskPlatformBadge } from "../components";
 import {
   canResubmitDeclinedTask,
   filterAvailableTasks,
@@ -64,6 +64,8 @@ export function Tasks() {
             id: task.id,
             category: task.category || "Other",
             title: task.title,
+            description: task.description || undefined,
+            targetUrl: task.target_url || null,
             pay: `+${formatCoins(task.reward)}`,
             timeToComplete: task.job_length ? `${task.job_length}m` : "5m",
             available,
@@ -90,6 +92,7 @@ export function Tasks() {
                 task_id: row.task_id,
                 task_title: row.task_title || "Micro-Task",
                 task_category: row.task_category || "Other",
+                task_target_url: row.task_target_url || null,
                 task_reward: Number(row.task_reward || 0),
                 task_status: row.task_status || "active",
                 submission_status: row.submission_status,
@@ -105,7 +108,7 @@ export function Tasks() {
           let subsData: any[] | null = null;
           const { data: subsWithAttempts, error: subsErr } = await supabase
             .from('submissions')
-            .select('id, task_id, status, admin_comment, submitted_at, reviewed_at, attempt_count, task:tasks(title, category, reward, status)')
+            .select('id, task_id, status, admin_comment, submitted_at, reviewed_at, attempt_count, task:tasks(title, category, target_url, reward, status)')
             .eq('user_id', user.uuid)
             .order('submitted_at', { ascending: false });
 
@@ -114,7 +117,7 @@ export function Tasks() {
           } else {
             const { data: legacySubs } = await supabase
               .from('submissions')
-              .select('id, task_id, status, admin_comment, submitted_at, reviewed_at, task:tasks(title, category, reward, status)')
+              .select('id, task_id, status, admin_comment, submitted_at, reviewed_at, task:tasks(title, category, target_url, reward, status)')
               .eq('user_id', user.uuid)
               .order('submitted_at', { ascending: false });
             subsData = legacySubs;
@@ -130,6 +133,7 @@ export function Tasks() {
                   task_id: s.task_id,
                   task_title: tObj?.title || "Micro-Task",
                   task_category: tObj?.category || "Other",
+                  task_target_url: tObj?.target_url || null,
                   task_reward: rewardVal,
                   task_status: tObj?.status || "active",
                   submission_status: s.status,
@@ -562,39 +566,49 @@ export function Tasks() {
                     tgHaptics.impact("light");
                     navigate(`/tasks/${job.id}`);
                   }}
-                  className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer transition-all duration-200 group active:bg-[#0f1d3d] hover:border-sky-400/40"
+                  className="card-glass-dark p-3.5 flex items-center justify-between gap-3 cursor-pointer transition-all duration-200 group active:bg-[#0f1d3d] hover:border-sky-400/40"
                 >
-                  <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                    <div className="flex items-center gap-2 mb-1 flex-wrap text-[11px]">
-                      <span className="text-[#38bdf8] font-bold">
-                        {categoryLabel}
-                      </span>
-                      <span className="text-slate-600" aria-hidden="true">·</span>
-                      <span className="text-slate-400 flex items-center gap-1">
-                        <Clock className="w-3 h-3 text-sky-400" />
-                        <span>~{job.timeToComplete}</span>
-                      </span>
-                      {job.verificationType === "auto_telegram_join" && (
-                        <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
-                          <Zap className="w-2.5 h-2.5" />
-                          <span>{t.tasks.instant}</span>
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <TaskPlatformBadge
+                      category={job.category}
+                      title={job.title}
+                      description={job.description}
+                      targetUrl={job.targetUrl}
+                      verificationType={job.verificationType}
+                      size="md"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 flex-wrap text-[11px]">
+                        <span className="text-[#38bdf8] font-bold">
+                          {categoryLabel}
                         </span>
-                      )}
-                    </div>
-
-                    <h3 className="text-sm font-bold text-white truncate group-hover:text-[#38bdf8] transition-colors">
-                      {job.title}
-                    </h3>
-
-                    <div className="flex items-center gap-2 text-[11px] mt-1">
-                      <span className="text-slate-400">
-                        {t.tasks.slotsLeft(job.available, job.total)}
-                      </span>
-                      {(job.pendingCount ?? 0) > 0 && (
-                        <span className="text-amber-300/90">
-                          · {t.tasks.inReviewCount(job.pendingCount ?? 0)}
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-400 flex items-center gap-1">
+                          <Clock className="w-3 h-3 text-sky-400" />
+                          <span>~{job.timeToComplete}</span>
                         </span>
-                      )}
+                        {job.verificationType === "auto_telegram_join" && (
+                          <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
+                            <Zap className="w-2.5 h-2.5" />
+                            <span>{t.tasks.instant}</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <h3 className="text-sm font-bold text-white truncate group-hover:text-[#38bdf8] transition-colors">
+                        {job.title}
+                      </h3>
+
+                      <div className="flex items-center gap-2 text-[11px] mt-1">
+                        <span className="text-slate-400">
+                          {t.tasks.slotsLeft(job.available, job.total)}
+                        </span>
+                        {(job.pendingCount ?? 0) > 0 && (
+                          <span className="text-amber-300/90">
+                            · {t.tasks.inReviewCount(job.pendingCount ?? 0)}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -631,7 +645,9 @@ export function Tasks() {
                 </p>
               </div>
             ) : (
-              pendingSubmissions.map((sub) => (
+              pendingSubmissions.map((sub) => {
+                const job = jobsById.get(sub.task_id);
+                return (
                 <motion.div
                   key={sub.submission_id}
                   whileTap={{ scale: 0.98 }}
@@ -639,20 +655,29 @@ export function Tasks() {
                     tgHaptics.impact("light");
                     navigate(`/tasks/${sub.task_id}`);
                   }}
-                  className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-amber-500/20 hover:border-amber-400/40 transition-all"
+                  className="card-glass-dark p-3.5 flex items-center justify-between gap-3 cursor-pointer border-amber-500/20 hover:border-amber-400/40 transition-all"
                 >
-                  <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                    <div className="flex items-center gap-2 mb-1 text-[11px]">
-                      <span className="text-[#38bdf8] font-bold">
-                        {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
-                      </span>
-                      <span className="font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/25">
-                        {t.tasks.pendingReviewBadge}
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
-                    <div className="text-[11px] text-slate-400 mt-1">
-                      {t.tasks.submittedOn(formatLocaleDate(sub.submitted_at, lang))}
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <TaskPlatformBadge
+                      category={sub.task_category}
+                      title={sub.task_title}
+                      targetUrl={sub.task_target_url || job?.targetUrl}
+                      verificationType={job?.verificationType}
+                      size="md"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1 text-[11px]">
+                        <span className="text-[#38bdf8] font-bold">
+                          {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
+                        </span>
+                        <span className="font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                          {t.tasks.pendingReviewBadge}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
+                      <div className="text-[11px] text-slate-400 mt-1">
+                        {t.tasks.submittedOn(formatLocaleDate(sub.submitted_at, lang))}
+                      </div>
                     </div>
                   </div>
                   <div className="text-right rtl:text-left shrink-0 flex items-center gap-1.5">
@@ -662,7 +687,8 @@ export function Tasks() {
                     <ChevronRight className="w-4 h-4 text-slate-400 rtl:rotate-180" />
                   </div>
                 </motion.div>
-              ))
+                );
+              })
             )}
           </>
         ) : viewMode === "completed" ? (
@@ -689,6 +715,7 @@ export function Tasks() {
             ) : (
               completedSubmissions.map((sub) => {
                 const earnedAmt = Number(sub.earned_amount || sub.task_reward || 0);
+                const job = jobsById.get(sub.task_id);
                 return (
                   <motion.div
                     key={sub.submission_id}
@@ -697,20 +724,29 @@ export function Tasks() {
                       tgHaptics.impact("light");
                       navigate(`/tasks/${sub.task_id}`);
                     }}
-                    className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-emerald-500/20 hover:border-emerald-400/40 transition-all"
+                    className="card-glass-dark p-3.5 flex items-center justify-between gap-3 cursor-pointer border-emerald-500/20 hover:border-emerald-400/40 transition-all"
                   >
-                    <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                      <div className="flex items-center gap-2 mb-1 text-[11px]">
-                        <span className="text-[#38bdf8] font-bold">
-                          {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
-                        </span>
-                        <span className="font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                          {t.tasks.approvedBadge}
-                        </span>
-                      </div>
-                      <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
-                      <div className="text-[11px] text-slate-400 mt-1">
-                        {t.tasks.completedOn(formatLocaleDate(sub.reviewed_at || sub.submitted_at, lang))}
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <TaskPlatformBadge
+                        category={sub.task_category}
+                        title={sub.task_title}
+                        targetUrl={sub.task_target_url || job?.targetUrl}
+                        verificationType={job?.verificationType}
+                        size="md"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1 text-[11px]">
+                          <span className="text-[#38bdf8] font-bold">
+                            {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
+                          </span>
+                          <span className="font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                            {t.tasks.approvedBadge}
+                          </span>
+                        </div>
+                        <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
+                        <div className="text-[11px] text-slate-400 mt-1">
+                          {t.tasks.completedOn(formatLocaleDate(sub.reviewed_at || sub.submitted_at, lang))}
+                        </div>
                       </div>
                     </div>
                     <div className="text-right rtl:text-left shrink-0 flex items-center gap-1.5">
@@ -744,31 +780,40 @@ export function Tasks() {
                   tgHaptics.impact("light");
                   navigate(`/tasks/${sub.task_id}`);
                 }}
-                className="card-glass-dark p-3.5 flex items-center justify-between cursor-pointer border-rose-500/20 hover:border-rose-400/40 transition-all"
+                className="card-glass-dark p-3.5 flex items-center justify-between gap-3 cursor-pointer border-rose-500/20 hover:border-rose-400/40 transition-all"
               >
-                <div className="flex-1 min-w-0 pr-3 rtl:pr-0 rtl:pl-3">
-                  <div className="flex items-center gap-2 mb-1 text-[11px]">
-                    <span className="text-[#38bdf8] font-bold">
-                      {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
-                    </span>
-                    <span className="font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25">
-                      {t.tasks.declinedBadge}
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
-                  <div className="text-[11px] text-rose-300/90 mt-1 truncate">
-                    {sub.admin_comment || t.tasks.reviewedOn(formatLocaleDate(sub.reviewed_at || sub.submitted_at, lang))}
-                  </div>
-                  <div
-                    className={`text-[11px] font-semibold mt-1 ${
-                      canResubmit ? "text-sky-300" : "text-slate-400"
-                    }`}
-                  >
-                    {canResubmit
-                      ? t.tasks.tapFixResubmit
-                      : maxReached
-                      ? t.tasks.maxAttemptsReached(MAX_TASK_RESUBMISSION_ATTEMPTS)
-                      : t.tasks.noLongerAccepting}
+                <div className="flex items-center gap-3 flex-1 min-w-0">
+                  <TaskPlatformBadge
+                    category={sub.task_category}
+                    title={sub.task_title}
+                    targetUrl={sub.task_target_url || job?.targetUrl}
+                    verificationType={job?.verificationType}
+                    size="md"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 mb-1 text-[11px]">
+                      <span className="text-[#38bdf8] font-bold">
+                        {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
+                      </span>
+                      <span className="font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                        {t.tasks.declinedBadge}
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white truncate">{sub.task_title}</h3>
+                    <div className="text-[11px] text-rose-300/90 mt-1 truncate">
+                      {sub.admin_comment || t.tasks.reviewedOn(formatLocaleDate(sub.reviewed_at || sub.submitted_at, lang))}
+                    </div>
+                    <div
+                      className={`text-[11px] font-semibold mt-1 ${
+                        canResubmit ? "text-sky-300" : "text-slate-400"
+                      }`}
+                    >
+                      {canResubmit
+                        ? t.tasks.tapFixResubmit
+                        : maxReached
+                        ? t.tasks.maxAttemptsReached(MAX_TASK_RESUBMISSION_ATTEMPTS)
+                        : t.tasks.noLongerAccepting}
+                    </div>
                   </div>
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-400 shrink-0 rtl:rotate-180" />

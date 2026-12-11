@@ -44,6 +44,8 @@ export interface TaskItem {
   id: string;
   category: string;
   title: string;
+  description?: string;
+  targetUrl?: string | null;
   pay: string;
   timeToComplete: string;
   available: number;
@@ -58,6 +60,7 @@ export interface UserTaskSubmissionItem {
   task_id: string;
   task_title: string;
   task_category: string;
+  task_target_url?: string | null;
   task_reward: number;
   task_status: string;
   submission_status: "pending" | "approved" | "rejected";

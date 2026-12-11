@@ -163,7 +163,9 @@ export function filterAvailableTasks(
     if (q) {
       const hayTitle = String(job.title || "").toLowerCase();
       const hayCat = String(job.category || "").toLowerCase();
-      if (!hayTitle.includes(q) && !hayCat.includes(q)) return false;
+      const hayDesc = String(job.description || "").toLowerCase();
+      const hayUrl = String(job.targetUrl || "").toLowerCase();
+      if (!hayTitle.includes(q) && !hayCat.includes(q) && !hayDesc.includes(q) && !hayUrl.includes(q)) return false;
     }
 
     return true;

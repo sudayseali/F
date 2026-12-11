@@ -366,7 +366,7 @@ export async function notifyReferrerOfCommission(
  */
 export async function broadcastNewTaskAlert(
   supabaseAdmin: any,
-  task: { id: string; title: string; reward: number; category?: string }
+  task: { id: string; title: string; reward: number; category?: string; targetUrl?: string | null }
 ): Promise<{ notified: number }> {
   try {
     let { data: recipients, error } = await supabaseAdmin
@@ -408,7 +408,11 @@ export async function broadcastNewTaskAlert(
       message: message.slice(0, 500),
       amount: rewardNum > 0 ? rewardNum : null,
       action_url: actionUrl,
-      metadata: { task_id: task.id, category: task.category || "Other" },
+      metadata: {
+        task_id: task.id,
+        category: task.category || "Other",
+        target_url: task.targetUrl || null,
+      },
       telegram_sent: false,
     }));
 

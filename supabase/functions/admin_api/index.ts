@@ -965,12 +965,20 @@ Deno.serve(async (req: Request) => {
         );
       }
 
+      const rawCategory = sanitizeString(category || (rawVerType === "auto_telegram_join" ? "Social" : "Other"), 40);
+      const safeUrlLower = (safeTargetUrl || "").toLowerCase();
+      const inferredCategory =
+        (rawCategory === "Other" || rawCategory === "Social") &&
+        (safeUrlLower.includes("youtube.com") || safeUrlLower.includes("youtu.be"))
+          ? "YouTube"
+          : rawCategory;
+
       const { data: newTask, error } = await supabaseAdmin
         .from("tasks")
         .insert({
           title: sanitizeString(title, 120),
           description: sanitizeString(description, 1000),
-          category: sanitizeString(category || (rawVerType === "auto_telegram_join" ? "Social" : "Other"), 40),
+          category: inferredCategory,
           reward: cleanReward,
           max_completions: Math.max(1, parseInt(maxCompletions) || 100),
           target_url: safeTargetUrl,
@@ -1001,6 +1009,7 @@ Deno.serve(async (req: Request) => {
         title: newTask.title,
         reward: cleanReward,
         category: newTask.category,
+        targetUrl: newTask.target_url,
       });
 
       return successResponse({ task: { ...newTask, reward_coins: usdToCoins(newTask.reward) }, alertedUsers: broadcastResult.notified }, 200, req);

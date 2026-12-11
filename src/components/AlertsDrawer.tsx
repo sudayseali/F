@@ -23,6 +23,7 @@ import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins, formatUsd, formatLocaleDate } from "../lib/utils";
 import { PayvoraLoadingState } from "./PayvoraSpinner";
+import { TaskPlatformBadge, detectTaskPlatform } from "./TaskPlatformIcon";
 import { useI18n, type AppTranslations } from "../i18n";
 
 function formatAlertDate(iso: string, t: AppTranslations, lang: string): string {
@@ -252,6 +253,17 @@ export function AlertsDrawer() {
                   notifications.map((item) => {
                     const meta = getCategoryStyle(item.category, t);
                     const Icon = meta.icon;
+                    const taskMetaCat = typeof item.metadata?.category === "string" ? item.metadata.category : undefined;
+                    const taskMetaUrl = typeof item.metadata?.target_url === "string" ? item.metadata.target_url : undefined;
+                    const taskPlatform =
+                      item.category === "task"
+                        ? detectTaskPlatform({
+                            category: taskMetaCat,
+                            title: item.title,
+                            description: item.message,
+                            targetUrl: taskMetaUrl,
+                          })
+                        : null;
                     return (
                       <button
                         key={item.id}
@@ -263,9 +275,19 @@ export function AlertsDrawer() {
                             : "bg-sky-500/10 border-sky-400/30 hover:border-sky-400/50"
                         }`}
                       >
-                        <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${meta.box}`}>
-                          <Icon className="w-4 h-4" />
-                        </div>
+                        {taskPlatform && taskPlatform !== "other" ? (
+                          <TaskPlatformBadge
+                            category={taskMetaCat}
+                            title={item.title}
+                            description={item.message}
+                            targetUrl={taskMetaUrl}
+                            size="sm"
+                          />
+                        ) : (
+                          <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${meta.box}`}>
+                            <Icon className="w-4 h-4" />
+                          </div>
+                        )}
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-white truncate">

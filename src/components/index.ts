@@ -6,4 +6,5 @@ export { Logo } from "./Logo";
 export { PayvoraSpinner, PayvoraLoadingState } from "./PayvoraSpinner";
 export { ChannelJoinGate } from "./ChannelJoinGate";
 export { AlertsDrawer } from "./AlertsDrawer";
+export { TaskPlatformBadge, YouTubeLogoIcon, detectTaskPlatform } from "./TaskPlatformIcon";
 

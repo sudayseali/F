@@ -55,6 +55,44 @@ import { generateQrPngBytes } from "./qr.ts";
 
 const TASK_CATEGORIES = ["Social", "Telegram", "YouTube", "App", "Sign Up", "Website", "Other"];
 
+const CATEGORY_BUTTON_LABELS: Record<string, string> = {
+  Social: "📣 Social",
+  Telegram: "✈️ Telegram",
+  YouTube: "▶️ YouTube",
+  App: "📱 App",
+  "Sign Up": "✍️ Sign Up",
+  Website: "🌐 Website",
+  Other: "📌 Other",
+};
+
+function getCategoryButtonLabel(category: string): string {
+  return CATEGORY_BUTTON_LABELS[category] || category;
+}
+
+function resolveTaskCategoryForTarget(
+  currentCategory: string | undefined,
+  targetUrl?: string | null,
+  title?: string | null
+): string {
+  const cleanCat = currentCategory && TASK_CATEGORIES.includes(currentCategory) ? currentCategory : "Other";
+  if (cleanCat !== "Social" && cleanCat !== "Other") {
+    return cleanCat;
+  }
+  const urlLower = String(targetUrl || "").trim().toLowerCase();
+  const titleLower = String(title || "").trim().toLowerCase();
+  if (
+    urlLower.includes("youtube.com") ||
+    urlLower.includes("youtu.be") ||
+    /\byoutube\b/i.test(titleLower)
+  ) {
+    return "YouTube";
+  }
+  if (urlLower.includes("t.me/") || urlLower.includes("telegram.me/") || /\btelegram\b/i.test(titleLower)) {
+    return "Telegram";
+  }
+  return cleanCat;
+}
+
 export interface AdvertiserBotContext {
   supabaseAdmin: any;
   advertiser: AdvertiserRecord;
@@ -1574,10 +1612,10 @@ export async function handleAdvertiserMessage(
     const catButtons: InlineButton[][] = [];
     for (let i = 0; i < TASK_CATEGORIES.length; i += 2) {
       const row: InlineButton[] = [
-        { text: TASK_CATEGORIES[i], callback_data: `tsk:cat:${TASK_CATEGORIES[i]}` },
+        { text: getCategoryButtonLabel(TASK_CATEGORIES[i]), callback_data: `tsk:cat:${TASK_CATEGORIES[i]}` },
       ];
       if (TASK_CATEGORIES[i + 1]) {
-        row.push({ text: TASK_CATEGORIES[i + 1], callback_data: `tsk:cat:${TASK_CATEGORIES[i + 1]}` });
+        row.push({ text: getCategoryButtonLabel(TASK_CATEGORIES[i + 1]), callback_data: `tsk:cat:${TASK_CATEGORIES[i + 1]}` });
       }
       catButtons.push(row);
     }
@@ -1604,8 +1642,10 @@ export async function handleAdvertiserMessage(
       });
       return;
     }
+    const resolvedCategory = resolveTaskCategoryForTarget(draft.category, urlRes.url, draft.title);
     await saveBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id, "task_enter_reward", {
       ...draft,
+      category: resolvedCategory,
       targetUrl: urlRes.url,
     });
     await sendRewardStepPrompt(ctx);
@@ -1858,11 +1898,13 @@ export async function handleAdvertiserCallback(
         ? d.confirmIdempotencyKey
         : `camp_${advertiser.id.slice(0, 8)}_${callbackQuery.id || Date.now()}`;
 
+    const finalCategory = resolveTaskCategoryForTarget(d.category, d.targetUrl, d.title);
+
     const { data: rpcRes, error } = await supabaseAdmin.rpc("create_advertiser_campaign_and_task_atomic", {
       p_advertiser_id: advertiser.id,
       p_title: d.title,
       p_description: d.description,
-      p_category: d.category || "Other",
+      p_category: finalCategory,
       p_target_url: d.targetUrl || "",
       p_reward_per_worker: Number(d.rewardUsd),
       p_total_slots: Number(d.slots),

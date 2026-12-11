@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
-import { PayvoraSpinner, PayvoraLoadingState } from "../components";
+import { PayvoraSpinner, PayvoraLoadingState, TaskPlatformBadge, YouTubeLogoIcon, detectTaskPlatform } from "../components";
 import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
 import { formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
@@ -440,6 +440,14 @@ export function TaskDetails() {
       : null;
   const safeTargetUrl = isSafeHttpUrl(task.target_url || derivedChatUrl);
 
+  const taskPlatform = detectTaskPlatform({
+    category: task.category,
+    title: task.title,
+    description: task.description,
+    targetUrl: safeTargetUrl || task.target_url,
+    verificationType: task.verification_type,
+  });
+
   return (
     <div className="space-y-4 pb-6">
       <button
@@ -456,21 +464,32 @@ export function TaskDetails() {
       {/* Task Info Card */}
       <div className="card-glass-dark p-4 sm:p-5 space-y-3">
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap text-[11px]">
-              <span className="font-bold text-[#38bdf8]">
-                {t.tasks.tabs[(task.category || "Other") as keyof typeof t.tasks.tabs] || task.category || t.tasks.tabs.Other}
-              </span>
-              {isAutoTelegramJoin && (
-                <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-md flex items-center gap-1">
-                  <Zap className="w-3 h-3" />
-                  <span>{t.taskDetails.instantVerify}</span>
+          <div className="flex items-start gap-3 min-w-0">
+            <TaskPlatformBadge
+              category={task.category}
+              title={task.title}
+              description={task.description}
+              targetUrl={safeTargetUrl || task.target_url}
+              verificationType={task.verification_type}
+              size="lg"
+              className="mt-0.5"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                <span className={`font-bold ${taskPlatform === "youtube" ? "text-red-400" : "text-[#38bdf8]"}`}>
+                  {t.tasks.tabs[(task.category || "Other") as keyof typeof t.tasks.tabs] || task.category || t.tasks.tabs.Other}
                 </span>
-              )}
+                {isAutoTelegramJoin && (
+                  <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-md flex items-center gap-1">
+                    <Zap className="w-3 h-3" />
+                    <span>{t.taskDetails.instantVerify}</span>
+                  </span>
+                )}
+              </div>
+              <h2 className="text-base font-bold text-white mt-1.5 leading-snug">
+                {task.title}
+              </h2>
             </div>
-            <h2 className="text-base font-bold text-white mt-1.5 leading-snug">
-              {task.title}
-            </h2>
           </div>
           <div className="text-right rtl:text-left shrink-0">
             <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-lg tabular-nums inline-block">
@@ -553,8 +572,13 @@ export function TaskDetails() {
               tgHaptics.impact("light");
               openTgLink(safeTargetUrl);
             }}
-            className="w-full py-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-[#38bdf8] font-bold text-xs text-center border border-sky-500/30 transition active:scale-98 shadow-sm flex items-center justify-center gap-1.5"
+            className={`w-full py-2.5 rounded-xl font-bold text-xs text-center border transition active:scale-98 shadow-sm flex items-center justify-center gap-1.5 ${
+              taskPlatform === "youtube"
+                ? "bg-[#FF0000]/15 hover:bg-[#FF0000]/25 text-red-200 border-[#FF0000]/35"
+                : "bg-sky-500/15 hover:bg-sky-500/25 text-[#38bdf8] border-sky-500/30"
+            }`}
           >
+            {taskPlatform === "youtube" && <YouTubeLogoIcon className="w-4 h-4 shrink-0" />}
             <span>{isAutoTelegramJoin ? t.taskDetails.openChannelGroup : t.taskDetails.openTaskLink}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>

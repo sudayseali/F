@@ -2043,6 +2043,62 @@ async function runAllSecurityTests() {
       "All Edge Functions/env keys deployed by CI and instant Coin referral accounting verified",
       `CI=${ciDeploymentComplete} (funcs=${edgeFnDirs.length}, missingToml=${missingFromToml.length}, missingEnv=${missingEnvMappings.length}), CoinRef=${coinReferralPrecisionOk}`
     );
+
+    const { detectTaskPlatform } = await import("../src/components/TaskPlatformIcon.tsx");
+    const taskPlatformSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/TaskPlatformIcon.tsx"),
+      "utf8"
+    );
+    const tasksPageSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/Tasks.tsx"),
+      "utf8"
+    );
+    const taskDetailsPageSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/TaskDetails.tsx"),
+      "utf8"
+    );
+    const alertsDrawerSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/AlertsDrawer.tsx"),
+      "utf8"
+    );
+    const advBotHandlersSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/advertiser/bot-handlers.ts"),
+      "utf8"
+    );
+    const subUrlMigSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260613000000_task_target_url_in_submissions_rpc.sql"),
+      "utf8"
+    );
+
+    const ytDetectAccuracy =
+      detectTaskPlatform({ category: "YouTube", title: "Watch & Like", targetUrl: "https://example.com" }) === "youtube" &&
+      detectTaskPlatform({ category: "Social", title: "Watch Video", targetUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }) === "youtube" &&
+      detectTaskPlatform({ category: "Other", title: "Subscribe", targetUrl: "https://youtu.be/abc123" }) === "youtube" &&
+      detectTaskPlatform({ category: "Social", title: "Subscribe to our YouTube channel", targetUrl: "" }) === "youtube" &&
+      detectTaskPlatform({ category: "Telegram", title: "Join Group", verificationType: "auto_telegram_join" }) === "telegram" &&
+      detectTaskPlatform({ category: "Website", title: "Visit site", targetUrl: "https://example.com" }) === "website";
+
+    const badgeMatchesCount = (tasksPageSrc.match(/<TaskPlatformBadge/g) || []).length;
+    const ytUiEverywhere =
+      taskPlatformSrc.includes("#FF0000") &&
+      taskPlatformSrc.includes("YouTubeLogoIcon") &&
+      badgeMatchesCount >= 4 &&
+      taskDetailsPageSrc.includes("<TaskPlatformBadge") &&
+      taskDetailsPageSrc.includes("<YouTubeLogoIcon") &&
+      alertsDrawerSrc.includes("<TaskPlatformBadge") &&
+      advBotHandlersSrc.includes("▶️ YouTube") &&
+      advBotHandlersSrc.includes("resolveTaskCategoryForTarget") &&
+      subUrlMigSrc.includes("task_target_url TEXT") &&
+      subUrlMigSrc.includes("GRANT EXECUTE ON FUNCTION public.get_my_task_submissions() TO authenticated, service_role");
+
+    recordTest(
+      "REMED-40",
+      "YouTube & platform task icons display accurately across Available, Pending, Completed, Declined, Details, and Alerts views",
+      "UI Consistency & Bot Sync",
+      ytDetectAccuracy && ytUiEverywhere,
+      "YouTube detected by category/URL/title and rendered everywhere with authentic icon",
+      `Detect=${ytDetectAccuracy}, BadgesInTasks=${badgeMatchesCount}, UI=${ytUiEverywhere}`
+    );
   }
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

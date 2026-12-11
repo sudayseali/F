@@ -127,6 +127,8 @@ export async function notifyWorkerOfAdvertiserDecision(
     submissionId: string;
     taskId: string;
     taskTitle: string;
+    taskCategory?: string | null;
+    taskTargetUrl?: string | null;
     decision: "approved" | "rejected";
     rewardUsd: number;
     reason?: string | null;
@@ -134,6 +136,24 @@ export async function notifyWorkerOfAdvertiserDecision(
   }
 ): Promise<void> {
   try {
+    let category = params.taskCategory || null;
+    let targetUrl = params.taskTargetUrl || null;
+    if ((!category || !targetUrl) && params.taskId) {
+      try {
+        const { data: taskRow } = await supabaseAdmin
+          .from("tasks")
+          .select("category, target_url")
+          .eq("id", params.taskId)
+          .maybeSingle();
+        if (taskRow) {
+          category = category || taskRow.category || null;
+          targetUrl = targetUrl || taskRow.target_url || null;
+        }
+      } catch {
+        // Non-blocking lookup
+      }
+    }
+
     if (params.decision === "approved") {
       await sendUserAlert(supabaseAdmin, {
         userId: params.workerUserId,
@@ -147,6 +167,8 @@ export async function notifyWorkerOfAdvertiserDecision(
         metadata: {
           submission_id: params.submissionId,
           task_id: params.taskId,
+          category,
+          target_url: targetUrl,
           reviewed_by: "advertiser",
         },
       });
@@ -172,6 +194,8 @@ export async function notifyWorkerOfAdvertiserDecision(
         metadata: {
           submission_id: params.submissionId,
           task_id: params.taskId,
+          category,
+          target_url: targetUrl,
           reviewed_by: "advertiser",
         },
       });
