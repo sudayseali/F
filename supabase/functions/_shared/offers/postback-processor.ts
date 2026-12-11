@@ -571,6 +571,10 @@ export async function processProviderPostback(
     {
       commissionBaseAmount: split.payvoraCommission,
       isPayvoraProfitBasis: true,
+      creditedCommissionOverride:
+        typeof atomicRes?.referral_commission === "number"
+          ? atomicRes.referral_commission
+          : undefined,
     }
   );
 

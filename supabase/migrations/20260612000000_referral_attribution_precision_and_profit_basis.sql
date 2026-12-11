@@ -80,6 +80,7 @@ END $$;
 -- 3. UPGRADE atomic_wallet_credit WITH FRACTIONAL PRECISION & PROFIT BASIS
 -- ----------------------------------------------------------------------------
 DROP FUNCTION IF EXISTS public.atomic_wallet_credit(UUID, NUMERIC, TEXT, TEXT, TEXT, TEXT, BOOLEAN);
+DROP FUNCTION IF EXISTS public.atomic_wallet_credit(UUID, NUMERIC, TEXT, TEXT, TEXT, TEXT, BOOLEAN, NUMERIC);
 
 CREATE OR REPLACE FUNCTION public.atomic_wallet_credit(
     p_user_id UUID,
@@ -228,8 +229,8 @@ BEGIN
                                 p_idempotency_key,
                                 CASE
                                     WHEN p_referral_base_amount IS NOT NULL AND v_ref_basis = 'payvora_profit'
-                                        THEN format('%s%% referral share from Payvora profit', trim(to_char(v_ref_pct, 'FM990.##')))
-                                    ELSE format('%s%% referral bonus from invitee activity', trim(to_char(v_ref_pct, 'FM990.##')))
+                                        THEN format('%s%% referral share from Payvora profit (+%s Coins)', trim(to_char(v_ref_pct, 'FM990.##')), trim(to_char(ROUND(v_commission * 1000, 2), 'FM999,999,990.##')))
+                                    ELSE format('%s%% referral bonus (+%s Coins)', trim(to_char(v_ref_pct, 'FM990.##')), trim(to_char(ROUND(v_commission * 1000, 2), 'FM999,999,990.##')))
                                 END
                             )
                             ON CONFLICT (idempotency_key) DO NOTHING;
@@ -248,7 +249,8 @@ BEGIN
         'success', true,
         'already_processed', false,
         'credited_amount', p_amount,
-        'wallet_balance', v_new_balance
+        'wallet_balance', v_new_balance,
+        'referral_commission', v_commission
     );
 END;
 $$;
@@ -403,6 +405,7 @@ BEGIN
         'already_processed', false,
         'completion_id', v_comp_id,
         'credited_amount', v_clean_user_reward,
+        'referral_commission', COALESCE((v_credit_res->>'referral_commission')::numeric, 0),
         'wallet_balance', COALESCE((v_credit_res->>'wallet_balance')::numeric, v_user.wallet_balance + v_clean_user_reward)
     );
 END;

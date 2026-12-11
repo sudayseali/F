@@ -261,6 +261,7 @@ export async function sendUserAlert(
 export interface NotifyReferrerOptions {
   commissionBaseAmount?: number;
   isPayvoraProfitBasis?: boolean;
+  creditedCommissionOverride?: number;
 }
 
 /**
@@ -305,7 +306,12 @@ export async function notifyReferrerOfCommission(
       ? Math.max(0, options!.commissionBaseAmount!)
       : Math.max(0, baseRewardAmount);
 
-    const commission = Math.floor(effectiveBase * (pct / 100) * 10000) / 10000;
+    const hasOverride =
+      typeof options?.creditedCommissionOverride === "number" &&
+      Number.isFinite(options.creditedCommissionOverride);
+    const commission = hasOverride
+      ? Math.floor(Math.max(0, options!.creditedCommissionOverride!) * 10000) / 10000
+      : Math.floor(effectiveBase * (pct / 100) * 10000) / 10000;
     // Sub-$0.0001 fractions accrue silently in users.fractional_referral_remainder until $0.0001+
     if (commission < 0.0001) return;
 

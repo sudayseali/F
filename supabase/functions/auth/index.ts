@@ -337,7 +337,7 @@ Deno.serve(async (req: Request) => {
                   category: "referral",
                   eventKey: "referral_joined",
                   title: "New Referral Joined!",
-                  message: `${inviteeLabel} joined Payvora using your link. You earn ${refPct}% commission on their activity.`,
+                  message: `${inviteeLabel} joined Payvora using your link. You earn ${refPct}% of Payvora's profit in Coins as soon as they complete tasks or offers.`,
                   actionUrl: "/referrals",
                   ctaLabel: "🤝 View Referrals",
                   metadata: { referred_user_id: userRow.id, referred_telegram_id: tgUser.id },

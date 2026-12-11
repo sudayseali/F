@@ -173,7 +173,10 @@ Deno.serve(async (req) => {
       metadata: { provider: network, tx_id: safeTxId },
     });
 
-    await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedPayout, `a ${network.toUpperCase()} offer`);
+    await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedPayout, `a ${network.toUpperCase()} offer`, {
+      creditedCommissionOverride:
+        typeof creditData?.referral_commission === "number" ? creditData.referral_commission : undefined,
+    });
 
     return new Response("Postback Success", { status: 200 });
   } catch (error: any) {

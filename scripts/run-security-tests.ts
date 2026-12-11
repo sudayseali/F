@@ -1989,6 +1989,60 @@ async function runAllSecurityTests() {
       "Fast submission + referral durability/precision guards intact",
       `FastSubmit=${fastSubmitSecurityIntact}, RefDurability=${refDurabilityAndPrecisionOk}`
     );
+
+    const deployWorkflowSrc = fs.readFileSync(
+      path.join(process.cwd(), ".github/workflows/deploy-supabase.yml"),
+      "utf8"
+    );
+    const alertsSharedSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/alerts.ts"),
+      "utf8"
+    );
+
+    const fnRoot = path.join(process.cwd(), "supabase/functions");
+    const edgeFnDirs = fs
+      .readdirSync(fnRoot)
+      .filter((d) => d !== "_shared" && fs.statSync(path.join(fnRoot, d)).isDirectory());
+    const missingFromToml = edgeFnDirs.filter((d) => !configTomlSrc.includes(`[functions.${d}]`));
+
+    const collectedEnvKeys = new Set<string>();
+    const scanEnvKeys = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) scanEnvKeys(full);
+        else if (entry.name.endsWith(".ts")) {
+          const src = fs.readFileSync(full, "utf8");
+          for (const match of src.matchAll(/Deno\.env\.get\(["']([A-Z0-9_]+)["']\)/g)) {
+            collectedEnvKeys.add(match[1]);
+          }
+        }
+      }
+    };
+    scanEnvKeys(fnRoot);
+    const missingEnvMappings = [...collectedEnvKeys].filter((k) => !deployWorkflowSrc.includes(k));
+
+    const ciDeploymentComplete =
+      edgeFnDirs.length >= 22 &&
+      missingFromToml.length === 0 &&
+      missingEnvMappings.length === 0 &&
+      deployWorkflowSrc.includes("supabase db push --remote --password \"$SUPABASE_DB_PASSWORD\" --include-all --yes") &&
+      deployWorkflowSrc.includes("for dir in supabase/functions/*/; do");
+
+    const coinReferralPrecisionOk =
+      refMigSrc.includes("DROP FUNCTION IF EXISTS public.atomic_wallet_credit(UUID, NUMERIC, TEXT, TEXT, TEXT, TEXT, BOOLEAN, NUMERIC)") &&
+      refMigSrc.includes("(+%s Coins)") &&
+      refMigSrc.includes("'referral_commission', v_commission") &&
+      refMigSrc.includes("'referral_commission', COALESCE((v_credit_res->>'referral_commission')::numeric, 0)") &&
+      alertsSharedSrc.includes("creditedCommissionOverride");
+
+    recordTest(
+      "REMED-39",
+      "GitHub Actions deploys all migrations, Edge Functions & secrets, and instant referral payouts settle cleanly in Coins",
+      "CI/CD & Referral Accuracy",
+      ciDeploymentComplete && coinReferralPrecisionOk,
+      "All Edge Functions/env keys deployed by CI and instant Coin referral accounting verified",
+      `CI=${ciDeploymentComplete} (funcs=${edgeFnDirs.length}, missingToml=${missingFromToml.length}, missingEnv=${missingEnvMappings.length}), CoinRef=${coinReferralPrecisionOk}`
+    );
   }
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

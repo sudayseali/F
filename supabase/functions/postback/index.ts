@@ -126,7 +126,10 @@ Deno.serve(async (req) => {
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",
         });
-        await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedReward, "a partner offer");
+        await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedReward, "a partner offer", {
+          creditedCommissionOverride:
+            typeof creditData?.referral_commission === "number" ? creditData.referral_commission : undefined,
+        });
       }
 
       return new Response("1", { status: 200 });
