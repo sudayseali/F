@@ -947,12 +947,19 @@ async function renderCampaignsOrTasksList(
   const { advertiser, chatId, supabaseAdmin } = ctx;
   const t = getAdvBotTexts(resolveCtxLang(ctx));
 
-  const { data: rows } = await supabaseAdmin
+  // Query advertiser_campaigns without PostgREST `task:tasks(...)` embedding because
+  // both `advertiser_campaigns.task_id -> tasks.id` and `tasks.campaign_id -> advertiser_campaigns.id`
+  // exist in PostgreSQL, which causes PostgREST PGRST201 (ambiguous embedding -> empty list).
+  const { data: rows, error } = await supabaseAdmin
     .from("advertiser_campaigns")
-    .select("*, task:tasks(id, current_completions, max_completions, status)")
+    .select("*")
     .eq("advertiser_id", advertiser.id)
     .order("created_at", { ascending: false })
     .limit(10);
+
+  if (error) {
+    console.error("[ADV_CAMPAIGNS_LIST_ERR]", error.message || error);
+  }
 
   const list = rows || [];
   if (list.length === 0) {
@@ -968,6 +975,23 @@ async function renderCampaignsOrTasksList(
     return;
   }
 
+  const taskIds = Array.from(
+    new Set(list.map((c: any) => c.task_id).filter((id: any) => typeof id === "string" && id.length > 0))
+  );
+  const taskMap = new Map<string, any>();
+  if (taskIds.length > 0) {
+    const { data: taskRows, error: taskErr } = await supabaseAdmin
+      .from("tasks")
+      .select("id, current_completions, max_completions, status")
+      .in("id", taskIds);
+    if (taskErr) {
+      console.warn("[ADV_CAMPAIGNS_TASKS_LOOKUP_WARN]", taskErr.message || taskErr);
+    }
+    for (const tk of taskRows || []) {
+      taskMap.set(tk.id, tk);
+    }
+  }
+
   const lines = [
     mode === "campaigns" ? t.listCampaignsTitle : t.listTasksTitle,
     "",
@@ -975,7 +999,7 @@ async function renderCampaignsOrTasksList(
   const buttons: InlineButton[][] = [];
 
   for (const c of list) {
-    const tObj = Array.isArray(c.task) ? c.task[0] : c.task;
+    const tObj = c.task_id ? taskMap.get(c.task_id) : null;
     const done = Number(tObj?.current_completions || 0);
     const total = Number(tObj?.max_completions || c.total_slots || 0);
     const icon =
@@ -1016,12 +1040,16 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
   const { advertiser, chatId, supabaseAdmin } = ctx;
   const t = getAdvBotTexts(resolveCtxLang(ctx));
 
-  const { data: camp } = await supabaseAdmin
+  const { data: camp, error } = await supabaseAdmin
     .from("advertiser_campaigns")
-    .select("*, task:tasks(id, current_completions, max_completions, status, target_url)")
+    .select("*")
     .eq("id", campaignId)
     .eq("advertiser_id", advertiser.id)
     .maybeSingle();
+
+  if (error) {
+    console.error("[ADV_CAMPAIGN_DETAIL_ERR]", error.message || error);
+  }
 
   if (!camp) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
@@ -1033,12 +1061,20 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
     return;
   }
 
-  const tObj = Array.isArray(camp.task) ? camp.task[0] : camp.task;
-  const { count: pendingCnt } = await supabaseAdmin
-    .from("submissions")
-    .select("id", { count: "exact", head: true })
-    .eq("task_id", camp.task_id)
-    .eq("status", "pending");
+  const [{ data: tObj }, { count: pendingCnt }] = await Promise.all([
+    camp.task_id
+      ? supabaseAdmin
+          .from("tasks")
+          .select("id, current_completions, max_completions, status, target_url")
+          .eq("id", camp.task_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+    supabaseAdmin
+      .from("submissions")
+      .select("id", { count: "exact", head: true })
+      .eq("task_id", camp.task_id)
+      .eq("status", "pending"),
+  ]);
 
   const text = [
     t.campaignDetailsTitle,
@@ -1089,7 +1125,11 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
     .eq("advertiser_id", advertiser.id)
     .eq("source_type", "advertiser");
 
-  const taskIds = (advTasks || []).map((tk: any) => tk.id);
+  const taskMap = new Map<string, any>();
+  for (const tk of advTasks || []) {
+    taskMap.set(tk.id, tk);
+  }
+  const taskIds = Array.from(taskMap.keys());
   if (taskIds.length === 0) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
@@ -1100,13 +1140,17 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
     return;
   }
 
-  const { data: subs } = await supabaseAdmin
+  const { data: subs, error: subsErr } = await supabaseAdmin
     .from("submissions")
-    .select("id, task_id, user_id, submitted_username, submitted_at, attempt_count, task:tasks(title, reward), user:users(username, first_name)")
+    .select("id, task_id, user_id, submitted_username, submitted_at, attempt_count")
     .in("task_id", taskIds)
     .eq("status", "pending")
     .order("submitted_at", { ascending: true })
     .limit(8);
+
+  if (subsErr) {
+    console.error("[ADV_SUBMISSIONS_LIST_ERR]", subsErr.message || subsErr);
+  }
 
   const list = subs || [];
   if (list.length === 0) {
@@ -1119,12 +1163,26 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
     return;
   }
 
+  const userIds = Array.from(
+    new Set(list.map((s: any) => s.user_id).filter((id: any) => typeof id === "string" && id.length > 0))
+  );
+  const userMap = new Map<string, any>();
+  if (userIds.length > 0) {
+    const { data: userRows } = await supabaseAdmin
+      .from("users")
+      .select("id, username, first_name")
+      .in("id", userIds);
+    for (const u of userRows || []) {
+      userMap.set(u.id, u);
+    }
+  }
+
   const lines = [t.submissionsTitle, t.submissionsQueueHint, ""];
   const buttons: InlineButton[][] = [];
 
   for (const s of list) {
-    const tObj = Array.isArray(s.task) ? s.task[0] : s.task;
-    const uObj = Array.isArray(s.user) ? s.user[0] : s.user;
+    const tObj = taskMap.get(s.task_id);
+    const uObj = userMap.get(s.user_id);
     const worker = s.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName);
 
     lines.push(
@@ -1151,13 +1209,33 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
   const { advertiser, chatId, supabaseAdmin } = ctx;
   const t = getAdvBotTexts(resolveCtxLang(ctx));
 
-  const { data: sub } = await supabaseAdmin
+  const { data: sub, error: subErr } = await supabaseAdmin
     .from("submissions")
-    .select("id, task_id, status, proof_text, submitted_username, submitted_at, attempt_count, task:tasks(id, title, reward, advertiser_id, source_type), user:users(username, first_name)")
+    .select("id, task_id, user_id, status, proof_text, submitted_username, submitted_at, attempt_count")
     .eq("id", submissionId)
     .maybeSingle();
 
-  const tObj = sub && (Array.isArray(sub.task) ? sub.task[0] : sub.task);
+  if (subErr) {
+    console.error("[ADV_SUBMISSION_DETAIL_ERR]", subErr.message || subErr);
+  }
+
+  const [{ data: tObj }, { data: uObj }] = sub
+    ? await Promise.all([
+        supabaseAdmin
+          .from("tasks")
+          .select("id, title, reward, advertiser_id, source_type")
+          .eq("id", sub.task_id)
+          .maybeSingle(),
+        sub.user_id
+          ? supabaseAdmin
+              .from("users")
+              .select("id, username, first_name")
+              .eq("id", sub.user_id)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+      ])
+    : [{ data: null }, { data: null }];
+
   if (!sub || !tObj || tObj.source_type !== "advertiser" || tObj.advertiser_id !== advertiser.id) {
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
@@ -1167,7 +1245,6 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
     return;
   }
 
-  const uObj = Array.isArray(sub.user) ? sub.user[0] : sub.user;
   const worker = sub.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName);
 
   const caption = [

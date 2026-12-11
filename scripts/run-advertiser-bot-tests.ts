@@ -246,8 +246,18 @@ class MockPayvoraSupabase {
     let headOnly = false;
     let wantCount = false;
 
+    let selectStr = "*";
+    let selectError: any = null;
+
     const builder: any = {
-      select: (_cols?: string, opts?: any) => {
+      select: (cols?: string, opts?: any) => {
+        selectStr = cols || "*";
+        if (table === "advertiser_campaigns" && /\btasks\s*\(/.test(selectStr) && !selectStr.includes("!")) {
+          selectError = {
+            code: "PGRST201",
+            message: "Could not embed because more than one relationship was found for 'advertiser_campaigns' and 'tasks'",
+          };
+        }
         if (opts?.count === "exact") wantCount = true;
         if (opts?.head) headOnly = true;
         return builder;
@@ -271,11 +281,11 @@ class MockPayvoraSupabase {
       },
       maybeSingle: async () => {
         const res = await builder;
-        return { data: res.data?.[0] || null, error: null };
+        return { data: res.error ? null : res.data?.[0] || null, error: res.error || null };
       },
       single: async () => {
         const res = await builder;
-        return { data: res.data?.[0] || null, error: res.data?.[0] ? null : { message: "Not found" } };
+        return { data: res.error ? null : res.data?.[0] || null, error: res.error || (res.data?.[0] ? null : { message: "Not found" }) };
       },
       insert: (payload: any) => {
         const rows = Array.isArray(payload) ? payload : [payload];
@@ -358,6 +368,14 @@ class MockPayvoraSupabase {
           }
           return copy;
         });
+        if (selectError) {
+          resolve({
+            data: null,
+            count: undefined,
+            error: selectError,
+          });
+          return;
+        }
         resolve({
           data: headOnly ? null : enriched,
           count: wantCount ? total : undefined,
@@ -2952,6 +2970,69 @@ async function runTests() {
     `launchUrls=${botLaunchUrlsCarryLang}, switchUrl=${botSwitchUpdatesWebAppLang}, app10=${app10Complete}, twoWaySync=${twoWaySyncWired}`
   );
 
+
+  // ------------------------------------------------------------------
+  // TEST 37: "📢 My Campaigns" & "Manage Campaign" avoid PostgREST PGRST201
+  // ------------------------------------------------------------------
+  const test37Camp =
+    db.advertiser_campaigns.find(
+      (c) => c.advertiser_id === reg1.advertiser.id && (c.status === "active" || c.status === "paused")
+    ) || db.advertiser_campaigns.find((c) => c.advertiser_id === reg1.advertiser.id);
+
+  sentTelegramCalls.length = 0;
+  await handleAdvertiserMessage(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: db.advertiser_wallets.find((w) => w.advertiser_id === reg1.advertiser.id),
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: "en",
+    },
+    "📢 My Campaigns"
+  );
+  const myCampMsg = sentTelegramCalls.find((c) => c.bot === "advertiser" && c.method === "sendMessage");
+  const myCampText = String(myCampMsg?.body?.text || "");
+  const myCampMarkup = JSON.stringify(myCampMsg?.body?.reply_markup || {});
+  const myCampShowsCampaign =
+    Boolean(test37Camp) &&
+    !myCampText.includes("You have not launched any campaigns yet") &&
+    myCampText.includes("My Advertiser Campaigns") &&
+    myCampMarkup.includes(`cmp:view:${test37Camp.id}`);
+
+  sentTelegramCalls.length = 0;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db,
+      advertiser: reg1.advertiser,
+      wallet: db.advertiser_wallets.find((w) => w.advertiser_id === reg1.advertiser.id),
+      config: db.app_settings[0].value,
+      chatId: reg1.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: "en",
+    },
+    {
+      id: "cb_cmp_view_repro",
+      from: { id: reg1.advertiser.telegram_id, first_name: reg1.advertiser.first_name },
+      message: { chat: { id: reg1.advertiser.telegram_id, type: "private" }, message_id: 901 },
+      data: `cmp:view:${test37Camp.id}`,
+    }
+  );
+  const cmpDetailMsg = sentTelegramCalls.find(
+    (c) => c.bot === "advertiser" && (c.method === "editMessageText" || c.method === "sendMessage")
+  );
+  const cmpDetailText = String(cmpDetailMsg?.body?.text || "");
+  const cmpDetailLoads =
+    cmpDetailText.includes("Campaign Details") && !cmpDetailText.includes("Campaign not found");
+
+  recordTest(
+    "ADV-TEST-37",
+    "My Campaigns & Manage Campaign query advertiser_campaigns without PostgREST PGRST201 ambiguous FK error",
+    myCampShowsCampaign && cmpDetailLoads,
+    "myCampShowsCampaign=true, cmpDetailLoads=true",
+    `myCampShowsCampaign=${myCampShowsCampaign}, cmpDetailLoads=${cmpDetailLoads}`
+  );
 
   // Summary
   const passedCount = results.filter((r) => r.passed).length;
