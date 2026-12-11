@@ -15,6 +15,7 @@ import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_sha
 import { verifyAndHashUploadedProof, isValidSha256Hex, isValidUserProofPath } from "../_shared/proof-hash.ts";
 import { notifyAdvertiserOfSubmission } from "../_shared/advertiser/notifications.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { runInBackground } from "../_shared/background.ts";
 
 async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, path: string) {
   if (!isValidUserProofPath(userId, path)) return;
@@ -104,40 +105,67 @@ Deno.serve(async (req: Request) => {
 
     const supabaseAdmin = getSupabaseAdmin();
 
-    // Distributed Rate Limiting: CGNAT-safe 120 task submissions per minute per IP (per-user 6/min remains strict below)
-    const ipRate = await checkDistributedRateLimit(supabaseAdmin, `task_sub_ip_${clientIp}`, 120, 60);
-    if (!ipRate.allowed) {
+    // 1. Run independent pre-flight checks in parallel: IP rate limit, JWT verification & body parse
+    const [ipRateRes, authRes, bodyRes] = await Promise.allSettled([
+      checkDistributedRateLimit(supabaseAdmin, `task_sub_ip_${clientIp}`, 120, 60),
+      verifyUserRequest(req),
+      req.json().catch(() => ({})),
+    ]);
+
+    if (ipRateRes.status === "rejected") throw ipRateRes.reason;
+    if (!ipRateRes.value.allowed) {
       throw new AppError("Too many task submissions. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
     }
 
-    // 1. Verify User Authentication exclusively via JWT
-    const verifiedUser = await verifyUserRequest(req);
+    if (authRes.status === "rejected") throw authRes.reason;
+    const verifiedUser = authRes.value;
     const userId = verifiedUser.id;
 
-    const userRate = await checkDistributedRateLimit(supabaseAdmin, `task_sub_usr_${userId}`, 6, 60);
-    if (!userRate.allowed) {
-      throw new AppError("Please wait a moment before submitting another task.", 429, "RATE_LIMIT_EXCEEDED");
-    }
-
-    const vpnResult = await enforceVpnPolicy(supabaseAdmin, req, clientIp, "submit_task", userId);
-
-    const body = await req.json().catch(() => ({}));
-    const { task_id, proof_text, proof_data, proof, proof_url, proof_hash, telegram_username } = body;
+    const body = bodyRes.status === "fulfilled" && bodyRes.value && typeof bodyRes.value === "object" ? bodyRes.value : {};
+    const { task_id, proof_text, proof_data, proof, proof_url, proof_hash, telegram_username } = body as Record<string, unknown>;
     const candidateProofPath = String(proof_text || proof_data || proof || proof_url || "").trim();
 
-    // 2. Validate Task ID
+    // 2. Validate Task ID early before hitting per-user RPCs
     if (!task_id || !isValidUuid(task_id)) {
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_invalid_task_id");
+      }
       throw new AppError("A valid task ID is required.", 400, "INVALID_TASK_ID");
     }
 
-    // 3. Look up Task & Verification Mode (with safe fallback if migration is pending)
-    let taskMeta: any = null;
-    const taskQuery = await supabaseAdmin
-      .from("tasks")
-      .select("id, title, reward, status, verification_type, verification_chat_id, target_url, allowed_countries, source_type, advertiser_id")
-      .eq("id", task_id)
-      .maybeSingle();
+    // 3. Run per-user rate limit, VPN policy enforcement, and task metadata lookup concurrently
+    const [userRateRes, vpnRes, taskQueryRes] = await Promise.allSettled([
+      checkDistributedRateLimit(supabaseAdmin, `task_sub_usr_${userId}`, 6, 60),
+      enforceVpnPolicy(supabaseAdmin, req, clientIp, "submit_task", userId),
+      supabaseAdmin
+        .from("tasks")
+        .select("id, title, reward, status, verification_type, verification_chat_id, target_url, allowed_countries, source_type, advertiser_id")
+        .eq("id", task_id)
+        .maybeSingle(),
+    ]);
 
+    if (userRateRes.status === "rejected" || !userRateRes.value.allowed) {
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_rate_limited");
+      }
+      if (userRateRes.status === "rejected") throw userRateRes.reason;
+      throw new AppError("Please wait a moment before submitting another task.", 429, "RATE_LIMIT_EXCEEDED");
+    }
+
+    if (vpnRes.status === "rejected") {
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_vpn_blocked");
+      }
+      throw vpnRes.reason;
+    }
+    const vpnResult = vpnRes.value;
+
+    if (taskQueryRes.status === "rejected") {
+      throw taskQueryRes.reason;
+    }
+    const taskQuery = taskQueryRes.value;
+
+    let taskMeta: any = null;
     if (taskQuery.error) {
       const msg = String(taskQuery.error.message || "").toLowerCase();
       if (
@@ -161,12 +189,16 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!taskMeta) {
-      await bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath);
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_task_not_found");
+      }
       throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
     }
 
     if (taskMeta.status !== "active") {
-      await bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath);
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_task_inactive");
+      }
       throw new AppError("This task is currently paused or completed.", 400, "TASK_NOT_ACTIVE");
     }
 
@@ -174,7 +206,9 @@ Deno.serve(async (req: Request) => {
     const effectiveUserCountry = /^[A-Z]{2}$/.test(headerCountry) ? headerCountry : vpnResult.countryCode;
 
     if (!isCountryEligibleForTask(taskMeta.allowed_countries, effectiveUserCountry)) {
-      await bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath);
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_country_blocked");
+      }
       throw new AppError("This task is not available in your country.", 403, "COUNTRY_NOT_ELIGIBLE");
     }
 
@@ -269,24 +303,27 @@ Deno.serve(async (req: Request) => {
       const rewardNum = Number(autoRes.reward ?? taskMeta.reward ?? 0);
       const taskTitle = autoRes.task_title || taskMeta.title || "Telegram Task";
 
-      await sendUserAlert(supabaseAdmin, {
-        userId,
-        category: "task",
-        eventKey: "task_approved",
-        title: "Task Completed Instantly!",
-        message: `Membership verified for "${taskTitle}" and +${formatCoinsAmount(rewardNum)} was credited to your wallet.`,
-        amount: rewardNum,
-        actionUrl: "/wallet",
-        ctaLabel: "💰 View Wallet",
-        metadata: { submission_id: autoRes.submission_id, task_id, auto_verified: true },
-      });
-
-      await notifyReferrerOfCommission(
-        supabaseAdmin,
-        userId,
-        rewardNum,
-        `instant task "${taskTitle}"`
-      );
+      runInBackground(async () => {
+        await Promise.all([
+          sendUserAlert(supabaseAdmin, {
+            userId,
+            category: "task",
+            eventKey: "task_approved",
+            title: "Task Completed Instantly!",
+            message: `Membership verified for "${taskTitle}" and +${formatCoinsAmount(rewardNum)} was credited to your wallet.`,
+            amount: rewardNum,
+            actionUrl: "/wallet",
+            ctaLabel: "💰 View Wallet",
+            metadata: { submission_id: autoRes.submission_id, task_id, auto_verified: true },
+          }),
+          notifyReferrerOfCommission(
+            supabaseAdmin,
+            userId,
+            rewardNum,
+            `instant task "${taskTitle}"`
+          ),
+        ]);
+      }, "auto_telegram_post_commit");
 
       return successResponse(
         {
@@ -323,7 +360,7 @@ Deno.serve(async (req: Request) => {
     try {
       verifiedProof = await verifyAndHashUploadedProof(supabaseAdmin, userId, cleanProof);
     } catch (proofErr) {
-      await bestEffortRemoveProofFile(supabaseAdmin, userId, cleanProof);
+      runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, cleanProof), "cleanup_invalid_proof");
       throw proofErr;
     }
 
@@ -376,7 +413,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!rpcRes?.success) {
-      await bestEffortRemoveProofFile(supabaseAdmin, userId, verifiedProof.proofPath);
+      runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, verifiedProof.proofPath), "cleanup_rejected_submission");
       const errCode = rpcRes?.code || "SUBMISSION_FAILED";
       const statusCode =
         errCode === "TASK_NOT_FOUND"
@@ -389,54 +426,65 @@ Deno.serve(async (req: Request) => {
       throw new AppError(rpcRes?.error || "Failed to submit task proof.", statusCode, errCode);
     }
 
-    if (rpcRes.replaced_proof_text && rpcRes.replaced_proof_text !== verifiedProof.proofPath) {
-      await bestEffortRemoveProofFile(supabaseAdmin, userId, String(rpcRes.replaced_proof_text));
-    }
-
     const submissionId = rpcRes.submission_id;
     const taskTitle = rpcRes.task_title || "Task";
     const attemptCount = Number(rpcRes.attempt_count || 1);
+    const replacedProofPath =
+      rpcRes.replaced_proof_text && rpcRes.replaced_proof_text !== verifiedProof.proofPath
+        ? String(rpcRes.replaced_proof_text)
+        : null;
 
-    // 6. Audit Log & In-App Task Alert
-    await logAuditEvent({
-      actorId: userId,
-      actorType: "user",
-      action: attemptCount > 1 ? "task_resubmitted" : "task_submitted",
-      targetType: "task",
-      targetId: task_id,
-      details: {
-        submissionId,
-        taskTitle,
-        attemptCount,
-        telegramUsername: cleanTgUsername || undefined,
-        proofHashPrefix: verifiedProof.sha256Hex.slice(0, 16),
-        crossTaskFlagged: Boolean(rpcRes.cross_task_flagged),
-        clientHashMismatch: hashTamperDetected || undefined,
-      },
-      ipAddress: clientIp,
-    });
+    // 6. Offload post-commit audit log, replaced-file cleanup, user inbox/bot alert, and advertiser push
+    runInBackground(async () => {
+      const tasks: Promise<unknown>[] = [
+        logAuditEvent({
+          actorId: userId,
+          actorType: "user",
+          action: attemptCount > 1 ? "task_resubmitted" : "task_submitted",
+          targetType: "task",
+          targetId: String(task_id),
+          details: {
+            submissionId,
+            taskTitle,
+            attemptCount,
+            telegramUsername: cleanTgUsername || undefined,
+            proofHashPrefix: verifiedProof.sha256Hex.slice(0, 16),
+            crossTaskFlagged: Boolean(rpcRes.cross_task_flagged),
+            clientHashMismatch: hashTamperDetected || undefined,
+          },
+          ipAddress: clientIp,
+        }),
+        sendUserAlert(supabaseAdmin, {
+          userId,
+          category: "task",
+          eventKey: "task_submitted",
+          title: attemptCount > 1 ? "Updated Proof Under Review" : "Task Proof Under Review",
+          message: `Your proof for "${taskTitle}" was submitted and is awaiting verification.`,
+          actionUrl: `/tasks/${task_id}`,
+          ctaLabel: "📋 View Task",
+          metadata: { task_id, submission_id: submissionId, attempt_count: attemptCount },
+        }),
+      ];
 
-    await sendUserAlert(supabaseAdmin, {
-      userId,
-      category: "task",
-      eventKey: "task_submitted",
-      title: attemptCount > 1 ? "Updated Proof Under Review" : "Task Proof Under Review",
-      message: `Your proof for "${taskTitle}" was submitted and is awaiting verification.`,
-      actionUrl: `/tasks/${task_id}`,
-      ctaLabel: "📋 View Task",
-      metadata: { task_id, submission_id: submissionId, attempt_count: attemptCount },
-    });
+      if (replacedProofPath) {
+        tasks.push(bestEffortRemoveProofFile(supabaseAdmin, userId, replacedProofPath));
+      }
 
-    if (taskMeta.source_type === "advertiser") {
-      await notifyAdvertiserOfSubmission(supabaseAdmin, {
-        taskId: task_id,
-        submissionId,
-        workerUserId: userId,
-        proofPath: verifiedProof.proofPath,
-        submittedUsername: cleanTgUsername || null,
-        attemptCount,
-      });
-    }
+      if (taskMeta.source_type === "advertiser") {
+        tasks.push(
+          notifyAdvertiserOfSubmission(supabaseAdmin, {
+            taskId: String(task_id),
+            submissionId,
+            workerUserId: userId,
+            proofPath: verifiedProof.proofPath,
+            submittedUsername: cleanTgUsername || null,
+            attemptCount,
+          })
+        );
+      }
+
+      await Promise.all(tasks);
+    }, "manual_submit_post_commit");
 
     return successResponse(
       {

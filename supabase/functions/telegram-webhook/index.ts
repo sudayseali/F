@@ -146,6 +146,64 @@ function sanitizeStartParam(raw: string | undefined | null): string | null {
   return /^[A-Za-z0-9_-]{1,40}$/.test(s) ? s : null;
 }
 
+function parseReferrerTelegramId(startParam: string | null | undefined): number | null {
+  if (!startParam) return null;
+  const match = String(startParam).trim().match(/^ref_(\d{1,20})$/i);
+  if (!match) return null;
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+async function savePendingBotReferral(telegramId: number, startParam: string | null): Promise<void> {
+  const referrerTgId = parseReferrerTelegramId(startParam);
+  if (!referrerTgId || referrerTgId === telegramId || !startParam) return;
+  const creds = getSupabaseRestCreds();
+  if (!creds) return;
+  try {
+    await fetch(`${creds.url}/rest/v1/pending_bot_referrals`, {
+      method: "POST",
+      headers: {
+        apikey: creds.key,
+        Authorization: `Bearer ${creds.key}`,
+        "Content-Type": "application/json",
+        Prefer: "resolution=ignore-duplicates,return=minimal",
+      },
+      body: JSON.stringify({
+        telegram_id: Math.floor(telegramId),
+        referrer_telegram_id: referrerTgId,
+        start_param: startParam,
+      }),
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch {
+    // Non-fatal: DB table might not be migrated yet or tests may mock fetch
+  }
+}
+
+async function fetchPendingBotReferral(telegramId?: number): Promise<string | null> {
+  if (!telegramId) return null;
+  const creds = getSupabaseRestCreds();
+  if (!creds) return null;
+  try {
+    const res = await fetch(
+      `${creds.url}/rest/v1/pending_bot_referrals?telegram_id=eq.${Math.floor(telegramId)}&select=start_param&limit=1`,
+      {
+        headers: {
+          apikey: creds.key,
+          Authorization: `Bearer ${creds.key}`,
+        },
+        signal: AbortSignal.timeout(2000),
+      }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json().catch(() => null);
+    const saved = Array.isArray(rows) ? rows[0]?.start_param : null;
+    return sanitizeStartParam(saved);
+  } catch {
+    return null;
+  }
+}
+
 export function buildWelcomeMessage(
   appUrl: string,
   startParam: string | null = null,
@@ -328,7 +386,12 @@ Deno.serve(async (req) => {
       const lang = await resolveWorkerLang(fromUser);
 
       if (cmd === "/start") {
-        const startParam = extractStartParam(text);
+        const rawStartParam = extractStartParam(text);
+        if (fromUserId && rawStartParam) {
+          await savePendingBotReferral(fromUserId, rawStartParam);
+        }
+        const startParam = rawStartParam || (fromUserId ? await fetchPendingBotReferral(fromUserId) : null);
+
         if (!BOT_TOKEN) {
           console.error("TELEGRAM_BOT_TOKEN is not set in environment variables");
         } else if (fromUserId) {
@@ -352,6 +415,7 @@ Deno.serve(async (req) => {
         }
       } else if (cmd === "/language" || cmd === "/lang") {
         const requested = parts[1];
+        const pendingStartParam = fromUserId ? await fetchPendingBotReferral(fromUserId) : null;
         if (requested && isSupportedBotLang(requested) && fromUserId) {
           const newLang = resolveBotLanguage(requested);
           await saveWorkerPreferredLanguage(fromUserId, newLang);
@@ -363,12 +427,13 @@ Deno.serve(async (req) => {
           });
           await callTelegramApi("sendMessage", {
             chat_id: chatId,
-            ...buildWelcomeMessage(appUrl, null, newLang),
+            ...buildWelcomeMessage(appUrl, pendingStartParam, newLang),
           });
         } else {
+          const langCtx = pendingStartParam ? `w_${pendingStartParam}` : "w";
           await callTelegramApi("sendMessage", {
             chat_id: chatId,
-            ...buildWorkerLanguageMenuPayload(lang, "w"),
+            ...buildWorkerLanguageMenuPayload(lang, langCtx),
           });
         }
       } else if (cmd === "/help") {
@@ -391,7 +456,7 @@ Deno.serve(async (req) => {
         const rawParam = cbData.startsWith("verify_channel_join:")
           ? cbData.slice("verify_channel_join:".length).trim()
           : "";
-        const startParam = sanitizeStartParam(rawParam);
+        const startParam = sanitizeStartParam(rawParam) || (await fetchPendingBotReferral(fromUserId));
         const membership = await checkTelegramChannelMembership(BOT_TOKEN, fromUserId);
 
         if (membership.ok && membership.isMember) {
@@ -473,11 +538,11 @@ Deno.serve(async (req) => {
         if (ctxSuffix === "h") {
           payload = buildHelpMessagePayload(appUrl, newLang);
         } else if (ctxSuffix.startsWith("g")) {
-          const sp = sanitizeStartParam(ctxSuffix.slice(2));
+          const sp = sanitizeStartParam(ctxSuffix.slice(2)) || (await fetchPendingBotReferral(fromUserId));
           const chCfg = getRequiredChannelConfig();
           payload = buildJoinGateMessage(chCfg.channelUsername, chCfg.channelUrl, sp, newLang);
         } else {
-          const sp = sanitizeStartParam(ctxSuffix.slice(2));
+          const sp = sanitizeStartParam(ctxSuffix.slice(2)) || (await fetchPendingBotReferral(fromUserId));
           payload = buildWelcomeMessage(appUrl, sp, newLang);
         }
 

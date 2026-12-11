@@ -567,7 +567,11 @@ export async function processProviderPostback(
     supabaseAdmin,
     attr.userId,
     split.userReward,
-    `${adapter.displayName} offer`
+    `${adapter.displayName} offer`,
+    {
+      commissionBaseAmount: split.payvoraCommission,
+      isPayvoraProfitBasis: true,
+    }
   );
 
   return { status: 200, body: "1" };

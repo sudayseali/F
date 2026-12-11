@@ -247,69 +247,112 @@ Deno.serve(async (req: Request) => {
       userRow = upsertRes.data;
     }
 
-    // 4. Handle Referrals for New Users (also resilient if user retries shortly after channel-gate step)
+    // 4. Handle Referrals for New Users (durable across channel-join gate delays, /language switches, or Menu Button launches)
     const createdAtMs = userRow.created_at ? new Date(userRow.created_at).getTime() : NaN;
     const isRecentlyCreatedUnattributedWindow =
-      Number.isFinite(createdAtMs) && Date.now() - createdAtMs < 15 * 60 * 1000;
-    if ((isNewUser || isRecentlyCreatedUnattributedWindow) && start_param) {
+      Number.isFinite(createdAtMs) && Date.now() - createdAtMs < 24 * 60 * 60 * 1000;
+    const isUnverifiedChannelUser = hasChannelJoinedCol ? !Boolean(userRow.channel_joined) : isNewUser;
+    const shouldCheckReferral = isNewUser || isUnverifiedChannelUser || isRecentlyCreatedUnattributedWindow;
+    if (shouldCheckReferral) {
       try {
-        const referrerTgId = parseInt(String(start_param).replace(/^ref_/, ""), 10);
-        if (!isNaN(referrerTgId) && referrerTgId !== tgUser.id) {
-          const { data: referrer } = await supabaseAdmin
-            .from("users")
+        let referrerTgId = start_param ? parseInt(String(start_param).replace(/^ref_/, ""), 10) : NaN;
+        let usedPendingBotFallback = false;
+
+        if (isNaN(referrerTgId) || referrerTgId <= 0) {
+          try {
+            const { data: pendingRef, error: pendingRefErr } = await supabaseAdmin
+              .from("pending_bot_referrals")
+              .select("referrer_telegram_id")
+              .eq("telegram_id", tgUser.id)
+              .maybeSingle();
+            if (!pendingRefErr && pendingRef?.referrer_telegram_id) {
+              const parsedPending = Number(pendingRef.referrer_telegram_id);
+              if (Number.isSafeInteger(parsedPending) && parsedPending > 0) {
+                referrerTgId = parsedPending;
+                usedPendingBotFallback = true;
+              }
+            }
+          } catch {
+            // Non-blocking: pending_bot_referrals migration might not exist yet
+          }
+        }
+
+        if (!isNaN(referrerTgId) && referrerTgId > 0 && referrerTgId !== tgUser.id) {
+          const { data: existingRef } = await supabaseAdmin
+            .from("referrals")
             .select("id")
-            .eq("telegram_id", referrerTgId)
+            .eq("referred_user_id", userRow.id)
             .maybeSingle();
 
-          if (referrer) {
-            const { error: refInsertErr } = await supabaseAdmin.from("referrals").insert({
-              referrer_id: referrer.id,
-              referred_user_id: userRow.id,
-            });
-            if (refInsertErr) {
-              if ((refInsertErr as any).code !== "23505") {
-                console.warn("[REFERRAL_INSERT_WARN]", {
-                  code: (refInsertErr as any).code ?? null,
-                  message: refInsertErr.message,
+          if (!existingRef) {
+            const { data: referrer } = await supabaseAdmin
+              .from("users")
+              .select("id")
+              .eq("telegram_id", referrerTgId)
+              .maybeSingle();
+
+            if (referrer) {
+              const { error: refInsertErr } = await supabaseAdmin.from("referrals").insert({
+                referrer_id: referrer.id,
+                referred_user_id: userRow.id,
+              });
+              if (refInsertErr) {
+                if ((refInsertErr as any).code !== "23505") {
+                  console.warn("[REFERRAL_INSERT_WARN]", {
+                    code: (refInsertErr as any).code ?? null,
+                    message: refInsertErr.message,
+                  });
+                }
+              } else {
+                await logAuditEvent({
+                  actorId: userRow.id,
+                  actorType: "user",
+                  action: "referral_registered",
+                  targetType: "user",
+                  targetId: referrer.id,
+                  details: {
+                    referrerTelegramId: referrerTgId,
+                    recoveredFromPendingBotRef: usedPendingBotFallback || undefined,
+                  },
+                  ipAddress: clientIp,
+                });
+
+                const inviteeLabel = tgUser.username
+                  ? `@${tgUser.username}`
+                  : tgUser.first_name || "A new friend";
+
+                let refPct = 10;
+                try {
+                  const refCfg = await getCachedSetting(supabaseAdmin, "referral_config");
+                  const pctNum = Number((refCfg as any)?.commission_percent);
+                  if (Number.isFinite(pctNum) && pctNum >= 0 && pctNum <= 50) {
+                    refPct = pctNum;
+                  }
+                } catch {
+                  // fallback 10%
+                }
+
+                await sendUserAlert(supabaseAdmin, {
+                  userId: referrer.id,
+                  category: "referral",
+                  eventKey: "referral_joined",
+                  title: "New Referral Joined!",
+                  message: `${inviteeLabel} joined Payvora using your link. You earn ${refPct}% commission on their activity.`,
+                  actionUrl: "/referrals",
+                  ctaLabel: "🤝 View Referrals",
+                  metadata: { referred_user_id: userRow.id, referred_telegram_id: tgUser.id },
                 });
               }
-            } else {
-              await logAuditEvent({
-                actorId: userRow.id,
-                actorType: "user",
-                action: "referral_registered",
-                targetType: "user",
-                targetId: referrer.id,
-                details: { referrerTelegramId: referrerTgId },
-                ipAddress: clientIp,
-              });
-
-              const inviteeLabel = tgUser.username
-                ? `@${tgUser.username}`
-                : tgUser.first_name || "A new friend";
-
-              let refPct = 10;
-              try {
-                const refCfg = await getCachedSetting(supabaseAdmin, "referral_config");
-                const pctNum = Number((refCfg as any)?.commission_percent);
-                if (Number.isFinite(pctNum) && pctNum >= 0 && pctNum <= 50) {
-                  refPct = pctNum;
-                }
-              } catch {
-                // fallback 10%
-              }
-
-              await sendUserAlert(supabaseAdmin, {
-                userId: referrer.id,
-                category: "referral",
-                eventKey: "referral_joined",
-                title: "New Referral Joined!",
-                message: `${inviteeLabel} joined Payvora using your link. You earn ${refPct}% lifetime commission on their tasks & offers.`,
-                actionUrl: "/referrals",
-                ctaLabel: "🤝 View Referrals",
-                metadata: { referred_user_id: userRow.id, referred_telegram_id: tgUser.id },
-              });
             }
+          }
+
+          try {
+            await supabaseAdmin
+              .from("pending_bot_referrals")
+              .delete()
+              .eq("telegram_id", tgUser.id);
+          } catch {
+            // ignore cleanup errors if table not present
           }
         }
       } catch (refErr) {

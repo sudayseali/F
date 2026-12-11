@@ -1950,6 +1950,45 @@ async function runAllSecurityTests() {
       "All zero-security-tradeoff scalability controls active",
       `SqlLocked=${scaleSqlLocked}, SingletonAndCache=${sharedSingletonAndCacheOk}, PerUserLimits=${perUserLimitsIntact}`
     );
+
+    const refMigSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260612000000_referral_attribution_precision_and_profit_basis.sql"),
+      "utf8"
+    );
+    const botWebhookSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/telegram-webhook/index.ts"),
+      "utf8"
+    );
+    const imgCompSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/imageCompression.ts"),
+      "utf8"
+    );
+
+    const fastSubmitSecurityIntact =
+      submitSrc.includes("runInBackground") &&
+      submitSrc.includes("Promise.allSettled") &&
+      submitSrc.includes("verifyAndHashUploadedProof") &&
+      submitSrc.includes("submit_task_atomic") &&
+      submitSrc.includes("enforceVpnPolicy") &&
+      imgCompSrc.includes("compressProofImage");
+
+    const refDurabilityAndPrecisionOk =
+      refMigSrc.includes("ALTER TABLE public.pending_bot_referrals FORCE ROW LEVEL SECURITY") &&
+      refMigSrc.includes("REVOKE ALL ON TABLE public.pending_bot_referrals FROM PUBLIC, anon, authenticated") &&
+      refMigSrc.includes("fractional_referral_remainder") &&
+      refMigSrc.includes("p_referral_base_amount") &&
+      refMigSrc.includes("REVOKE EXECUTE ON FUNCTION public.atomic_wallet_credit(UUID, NUMERIC, TEXT, TEXT, TEXT, TEXT, BOOLEAN, NUMERIC) FROM PUBLIC, anon, authenticated") &&
+      botWebhookSrc.includes("savePendingBotReferral") &&
+      authFnSrc.includes("pending_bot_referrals");
+
+    recordTest(
+      "REMED-38",
+      "Fast proof submission pipeline & durable Payvora-profit referral precision preserve all RLS/HMAC/atomic guards",
+      "Defense In Depth",
+      fastSubmitSecurityIntact && refDurabilityAndPrecisionOk,
+      "Fast submission + referral durability/precision guards intact",
+      `FastSubmit=${fastSubmitSecurityIntact}, RefDurability=${refDurabilityAndPrecisionOk}`
+    );
   }
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

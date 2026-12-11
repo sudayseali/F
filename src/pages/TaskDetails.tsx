@@ -8,6 +8,12 @@ import { PayvoraSpinner, PayvoraLoadingState } from "../components";
 import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
 import { formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
+import {
+  compressProofImage,
+  computeFileSha256Hex,
+  formatBytesCompact,
+  type CompressedProofResult,
+} from "../lib/imageCompression";
 
 interface TaskRecord {
   id: string;
@@ -60,11 +66,18 @@ export function TaskDetails() {
   const [existingSubmission, setExistingSubmission] = useState<ExistingSubmission | null>(null);
   const [loadingTask, setLoadingTask] = useState(true);
   const [status, setStatus] = useState<"idle" | "submitting" | "success">("idle");
+  const [submitStage, setSubmitStage] = useState<"optimizing" | "uploading" | "verifying" | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [compressedResult, setCompressedResult] = useState<CompressedProofResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [username, setUsername] = useState(user?.username ? `@${user.username}` : "");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const compressionJobRef = useRef<{
+    id: number;
+    promise: Promise<{ compressed: CompressedProofResult; sha256?: string }>;
+  } | null>(null);
+  const filePickCounterRef = useRef(0);
 
   useEffect(() => {
     tgBackButton.show(() => navigate("/tasks"));
@@ -172,11 +185,27 @@ export function TaskDetails() {
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setFile(selectedFile);
+    setCompressedResult(null);
     setPreviewUrl(URL.createObjectURL(selectedFile));
+
+    // Pre-compress & pre-hash in background while worker confirms username/taps Submit
+    const pickId = ++filePickCounterRef.current;
+    const jobPromise = (async () => {
+      const compressed = await compressProofImage(selectedFile);
+      const sha256 = await computeFileSha256Hex(compressed.file);
+      if (filePickCounterRef.current === pickId) {
+        setCompressedResult(compressed);
+      }
+      return { compressed, sha256 };
+    })();
+    compressionJobRef.current = { id: pickId, promise: jobPromise };
   };
 
   const removeImage = () => {
+    filePickCounterRef.current += 1;
+    compressionJobRef.current = null;
     setFile(null);
+    setCompressedResult(null);
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
@@ -218,34 +247,43 @@ export function TaskDetails() {
 
     setError(null);
     setStatus("submitting");
+    setSubmitStage("optimizing");
 
     let uploadedObjectPath: string | null = null;
     try {
+      let uploadFile = file;
       let proofHash: string | undefined;
-      try {
-        if (typeof window !== "undefined" && window.crypto?.subtle) {
-          const buf = await file.arrayBuffer();
-          const digest = await window.crypto.subtle.digest("SHA-256", buf);
-          proofHash = Array.from(new Uint8Array(digest))
-            .map((b) => b.toString(16).padStart(2, "0"))
-            .join("");
-        }
-      } catch {
-        proofHash = undefined;
+
+      if (compressionJobRef.current) {
+        const ready = await compressionJobRef.current.promise;
+        uploadFile = ready.compressed.file;
+        proofHash = ready.sha256;
+      } else {
+        const compressed = await compressProofImage(file);
+        uploadFile = compressed.file;
+        proofHash = await computeFileSha256Hex(uploadFile);
       }
 
-      const rawExt = (file.name.split(".").pop() || "png").toLowerCase();
-      const fileExt = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : "png";
+      if (!proofHash) {
+        proofHash = await computeFileSha256Hex(uploadFile);
+      }
+
+      setSubmitStage("uploading");
+      const rawExt = (uploadFile.name.split(".").pop() || "webp").toLowerCase();
+      const fileExt = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : "webp";
       // Store inside user's authenticated UUID folder in private bucket (admin views via signed URLs)
       const objectPath = `${user.uuid}/${Date.now()}_${Math.random().toString(36).slice(2, 9)}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage
         .from("proofs")
-        .upload(objectPath, file);
+        .upload(objectPath, uploadFile, {
+          contentType: uploadFile.type || undefined,
+        });
 
       if (uploadError) throw uploadError;
       uploadedObjectPath = objectPath;
 
+      setSubmitStage("verifying");
       const submitRes = await invokeEdgeFunction<{
         submission_id?: string;
         attempt_count?: number;
@@ -280,6 +318,7 @@ export function TaskDetails() {
 
       removeImage();
       tgHaptics.notification("success");
+      setSubmitStage(null);
       setStatus("success");
     } catch (err: any) {
       if (uploadedObjectPath) {
@@ -292,6 +331,7 @@ export function TaskDetails() {
       console.error(err);
       tgHaptics.notification("error");
       setError(err.message || t.taskDetails.errSubmitFailed);
+      setSubmitStage(null);
       setStatus("idle");
     }
   };
@@ -718,11 +758,21 @@ export function TaskDetails() {
                     {previewUrl ? (
                       <div className="relative border border-white/10 rounded-2xl overflow-hidden bg-[#0c162e] aspect-video flex items-center justify-center">
                         <img src={previewUrl} alt="Preview" className="max-h-full max-w-full object-contain" />
+                        <div className="absolute top-2 left-2 rtl:left-auto rtl:right-2 px-2 py-1 rounded-lg bg-black/75 border border-white/10 text-[10px] font-bold text-emerald-300 tabular-nums">
+                          {compressedResult
+                            ? compressedResult.wasCompressed
+                              ? `${formatBytesCompact(compressedResult.originalBytes)} → ${formatBytesCompact(compressedResult.finalBytes)}`
+                              : formatBytesCompact(compressedResult.finalBytes)
+                            : file
+                            ? formatBytesCompact(file.size)
+                            : ""}
+                        </div>
                         <button
                           type="button"
                           onClick={removeImage}
+                          disabled={status === "submitting"}
                           aria-label={t.common.cancel}
-                          className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[40px] min-h-[40px] flex items-center justify-center bg-black/70 text-white rounded-full active:scale-95"
+                          className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[40px] min-h-[40px] flex items-center justify-center bg-black/70 text-white rounded-full active:scale-95 disabled:opacity-40"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -739,6 +789,22 @@ export function TaskDetails() {
                     )}
                   </div>
 
+                  {status === "submitting" && (
+                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300 rounded-full"
+                        style={{
+                          width:
+                            submitStage === "optimizing"
+                              ? "32%"
+                              : submitStage === "uploading"
+                              ? "70%"
+                              : "94%",
+                        }}
+                      />
+                    </div>
+                  )}
+
                   <button
                     type="submit"
                     disabled={status === "submitting"}
@@ -747,7 +813,15 @@ export function TaskDetails() {
                     {status === "submitting" ? (
                       <>
                         <PayvoraSpinner size="sm" />
-                        <span>{t.taskDetails.submitting}</span>
+                        <span>
+                          {submitStage === "optimizing"
+                            ? t.taskDetails.optimizingProof
+                            : submitStage === "uploading"
+                            ? t.taskDetails.uploadingProof
+                            : submitStage === "verifying"
+                            ? t.taskDetails.verifyingProof
+                            : t.taskDetails.submitting}
+                        </span>
                       </>
                     ) : (
                       <span>

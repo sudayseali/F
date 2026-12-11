@@ -1499,10 +1499,13 @@ Deno.serve(async (req: Request) => {
         if (!Number.isFinite(pct) || pct < 0 || pct > 50) {
           throw new AppError("referral_config.commission_percent must be between 0 and 50.", 400, "INVALID_SETTING_VALUE");
         }
+        const rawBasis = String(rv.commission_basis || "").trim().toLowerCase();
+        const basis = rawBasis === "user_reward" ? "user_reward" : "payvora_profit";
         nextValue = {
           ...rv,
           active: rv.active !== false,
           commission_percent: Math.round(pct * 100) / 100,
+          commission_basis: basis,
         };
       } else if (cleanKey === "payout_config") {
         const pv = value as Record<string, unknown>;
@@ -2304,6 +2307,15 @@ Deno.serve(async (req: Request) => {
           actionUrl: credited > 0 ? "/wallet" : "/offerwall",
           ctaLabel: credited > 0 ? "💰 View Wallet" : "🎁 View Offers",
         });
+
+        if (status === "resolved" && credited > 0) {
+          await notifyReferrerOfCommission(
+            supabaseAdmin,
+            disputeRow.user_id,
+            credited,
+            `resolved offer "${offerTitle}"`
+          );
+        }
       }
 
       return successResponse({ dispute: updated, credited }, 200, req);

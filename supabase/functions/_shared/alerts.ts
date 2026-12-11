@@ -258,19 +258,27 @@ export async function sendUserAlert(
   }
 }
 
+export interface NotifyReferrerOptions {
+  commissionBaseAmount?: number;
+  isPayvoraProfitBasis?: boolean;
+}
+
 /**
  * Helper triggered after a user earns a reward from a task, survey, or offerwall.
- * Looks up their referrer (who already received 10% in atomic_wallet_credit) and dispatches a Referral Commission Alert.
+ * Looks up their referrer (who already received their share or fractional accrual in atomic_wallet_credit)
+ * and dispatches a Referral Commission Alert.
  */
 export async function notifyReferrerOfCommission(
   supabaseAdmin: any,
   referredUserId: string,
   baseRewardAmount: number,
-  sourceLabel: string
+  sourceLabel: string,
+  options?: NotifyReferrerOptions
 ): Promise<void> {
   try {
     let pct = 10;
     let active = true;
+    let commissionBasis: "payvora_profit" | "user_reward" = "payvora_profit";
     try {
       const cfgVal = await getCachedSetting(supabaseAdmin, "referral_config");
       if (cfgVal && typeof cfgVal === "object") {
@@ -279,15 +287,27 @@ export async function notifyReferrerOfCommission(
         if (Number.isFinite(parsedPct) && parsedPct >= 0 && parsedPct <= 50) {
           pct = parsedPct;
         }
+        if ((cfgVal as any).commission_basis === "user_reward") {
+          commissionBasis = "user_reward";
+        }
       }
     } catch {
-      // fallback to 10%
+      // fallback to 10%, payvora_profit
     }
 
     if (!active || pct <= 0) return;
 
-    const commission = Math.round(baseRewardAmount * (pct / 100) * 10000) / 10000;
-    if (commission <= 0) return;
+    const usedProfitBasis =
+      typeof options?.commissionBaseAmount === "number" &&
+      Number.isFinite(options.commissionBaseAmount) &&
+      commissionBasis === "payvora_profit";
+    const effectiveBase = usedProfitBasis
+      ? Math.max(0, options!.commissionBaseAmount!)
+      : Math.max(0, baseRewardAmount);
+
+    const commission = Math.floor(effectiveBase * (pct / 100) * 10000) / 10000;
+    // Sub-$0.0001 fractions accrue silently in users.fractional_referral_remainder until $0.0001+
+    if (commission < 0.0001) return;
 
     const { data: refRow } = await supabaseAdmin
       .from("referrals")
@@ -307,12 +327,16 @@ export async function notifyReferrerOfCommission(
       ? `@${invitee.username}`
       : invitee?.first_name || "Your referral";
 
+    const message = usedProfitBasis
+      ? `${inviteeName} completed ${sourceLabel}. Your ${pct}% share of Payvora's profit (+${formatCoinsAmount(commission)}) has been credited.`
+      : `${inviteeName} completed ${sourceLabel} (${formatCoinsAmount(baseRewardAmount)}). Your ${pct}% lifetime bonus (+${formatCoinsAmount(commission)}) has been credited.`;
+
     await sendUserAlert(supabaseAdmin, {
       userId: refRow.referrer_id,
       category: "referral",
       eventKey: "referral_commission",
       title: "Referral Commission Earned!",
-      message: `${inviteeName} completed ${sourceLabel} (${formatCoinsAmount(baseRewardAmount)}). Your ${pct}% lifetime bonus (+${formatCoinsAmount(commission)}) has been credited.`,
+      message,
       amount: commission,
       actionUrl: "/referrals",
       ctaLabel: "🤝 View Referrals",
@@ -320,6 +344,8 @@ export async function notifyReferrerOfCommission(
         referred_user_id: referredUserId,
         source: sourceLabel,
         base_reward: baseRewardAmount,
+        commission_base: effectiveBase,
+        commission_basis: usedProfitBasis ? "payvora_profit" : "user_reward",
         commission_percent: pct,
       },
     });
