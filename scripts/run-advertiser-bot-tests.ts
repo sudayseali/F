@@ -2233,8 +2233,16 @@ async function runTests() {
   // TEST 27: Deposit QR Code PNG generation & Telegram sendPhoto + fallback
   // ------------------------------------------------------------------
   const { saveBotSession } = await import("../supabase/functions/_shared/advertiser/auth-and-state.ts");
-  const isValidPng = (bytes: Uint8Array | null | undefined) =>
-    Boolean(bytes && bytes.length > 100 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71);
+  const isValidPng = (bytes: Uint8Array | null | undefined) => {
+    if (!bytes || bytes.length < 1000 || bytes.length > 100_000) return false;
+    if (bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71) return false;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const width = view.getUint32(16, false);
+    const height = view.getUint32(20, false);
+    const bitDepth = bytes[24];
+    const colorType = bytes[25];
+    return width === 840 && height === 560 && bitDepth === 8 && colorType === 2;
+  };
 
   // 27a. NOWPayments QR deposit invoice
   await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_enter_amount", {

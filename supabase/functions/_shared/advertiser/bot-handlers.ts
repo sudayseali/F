@@ -765,7 +765,10 @@ async function createAndShowDepositInvoice(
       t.nowAutoConfirmNote,
     ].join("\n");
 
-    const nowQrPng = await generateQrPngBytes(created.payAddress);
+    const nowQrPng = await generateQrPngBytes(created.payAddress, {
+      title: `PAYVORA • ${asset} (${network})`,
+      subtitle: `$${amountUsd.toFixed(2)} USD • SCAN ADDRESS`,
+    });
 
     await sendLoggedAdvertiserQrPhoto(supabaseAdmin, {
       telegramId: chatId,
@@ -844,7 +847,10 @@ async function createAndShowDepositInvoice(
     t.fpQrHint,
   ].join("\n");
 
-  const fpQrPng = await generateQrPngBytes(fpCheckout.checkoutUrl);
+  const fpQrPng = await generateQrPngBytes(fpCheckout.checkoutUrl, {
+    title: `PAYVORA • FAUCETPAY (${asset})`,
+    subtitle: `$${amountUsd.toFixed(2)} USD • SCAN TO PAY`,
+  });
 
   await sendLoggedAdvertiserQrPhoto(supabaseAdmin, {
     telegramId: chatId,

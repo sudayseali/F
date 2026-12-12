@@ -457,7 +457,7 @@ function createQrMatrix(text: string): { size: number; modules: Uint8Array } | n
   return { size, modules: bestGrid };
 }
 
-// ---------- Lossless PNG Encoder (Grayscale 8-bit) ----------
+// ---------- Responsive Telegram Payment QR Card PNG Encoder (RGB 8-bit) ----------
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -546,11 +546,137 @@ function makePngChunk(type: string, data: Uint8Array): Uint8Array {
   return chunk;
 }
 
+// Crisp 5x7 uppercase bitmap glyphs for Payvora QR card labels
+const BITMAP_FONT_5X7: Record<string, readonly number[]> = {
+  " ": [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00],
+  A: [0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+  B: [0x1e, 0x11, 0x11, 0x1e, 0x11, 0x11, 0x1e],
+  C: [0x0e, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0e],
+  D: [0x1c, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1c],
+  E: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x1f],
+  F: [0x1f, 0x10, 0x10, 0x1e, 0x10, 0x10, 0x10],
+  G: [0x0e, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0f],
+  H: [0x11, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11],
+  I: [0x0e, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0e],
+  J: [0x07, 0x02, 0x02, 0x02, 0x02, 0x12, 0x0c],
+  K: [0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11],
+  L: [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1f],
+  M: [0x11, 0x1b, 0x15, 0x15, 0x11, 0x11, 0x11],
+  N: [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
+  O: [0x0e, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+  P: [0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10],
+  Q: [0x0e, 0x11, 0x11, 0x11, 0x15, 0x12, 0x0d],
+  R: [0x1e, 0x11, 0x11, 0x1e, 0x14, 0x12, 0x11],
+  S: [0x0f, 0x10, 0x10, 0x0e, 0x01, 0x01, 0x1e],
+  T: [0x1f, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+  U: [0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0e],
+  V: [0x11, 0x11, 0x11, 0x11, 0x11, 0x0a, 0x04],
+  W: [0x11, 0x11, 0x11, 0x15, 0x15, 0x1b, 0x11],
+  X: [0x11, 0x11, 0x0a, 0x04, 0x0a, 0x11, 0x11],
+  Y: [0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04],
+  Z: [0x1f, 0x01, 0x02, 0x04, 0x08, 0x10, 0x1f],
+  "0": [0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e],
+  "1": [0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e],
+  "2": [0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f],
+  "3": [0x1e, 0x01, 0x01, 0x0e, 0x01, 0x01, 0x1e],
+  "4": [0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02],
+  "5": [0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e],
+  "6": [0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e],
+  "7": [0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08],
+  "8": [0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e],
+  "9": [0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c],
+  ".": [0x00, 0x00, 0x00, 0x00, 0x00, 0x0c, 0x0c],
+  ",": [0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x08],
+  ":": [0x00, 0x0c, 0x0c, 0x00, 0x0c, 0x0c, 0x00],
+  "-": [0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00],
+  "+": [0x00, 0x04, 0x04, 0x1f, 0x04, 0x04, 0x00],
+  "/": [0x01, 0x02, 0x02, 0x04, 0x08, 0x08, 0x10],
+  "$": [0x04, 0x0f, 0x14, 0x0e, 0x05, 0x1e, 0x04],
+  "(": [0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02],
+  ")": [0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08],
+  "|": [0x04, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+  "•": [0x00, 0x00, 0x0c, 0x0c, 0x00, 0x00, 0x00],
+};
+
+function drawCenteredText(
+  raw: Uint8Array,
+  stride: number,
+  width: number,
+  height: number,
+  text: string,
+  centerY: number,
+  scale: number,
+  rgb: readonly [number, number, number]
+) {
+  const clean = text.toUpperCase().replace(/[^A-Z0-9.,:+/$()|• -]/g, " ");
+  if (!clean) return;
+  const charW = 5 * scale;
+  const gap = Math.max(2, scale);
+  const totalW = clean.length * charW + Math.max(0, clean.length - 1) * gap;
+  const startX = Math.floor((width - totalW) / 2);
+  const startY = Math.floor(centerY - (7 * scale) / 2);
+
+  for (let idx = 0; idx < clean.length; idx++) {
+    const ch = clean[idx];
+    const glyph = BITMAP_FONT_5X7[ch] || BITMAP_FONT_5X7[" "];
+    const gx = startX + idx * (charW + gap);
+    for (let row = 0; row < 7; row++) {
+      const bits = glyph[row];
+      for (let col = 0; col < 5; col++) {
+        if (((bits >>> (4 - col)) & 1) === 0) continue;
+        for (let sy = 0; sy < scale; sy++) {
+          const py = startY + row * scale + sy;
+          if (py < 0 || py >= height) continue;
+          const rowBase = py * stride + 1;
+          for (let sx = 0; sx < scale; sx++) {
+            const px = gx + col * scale + sx;
+            if (px < 0 || px >= width) continue;
+            const p = rowBase + px * 3;
+            raw[p] = rgb[0];
+            raw[p + 1] = rgb[1];
+            raw[p + 2] = rgb[2];
+          }
+        }
+      }
+    }
+  }
+}
+
+function isInsideRoundedRect(
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  radius: number
+): boolean {
+  if (x < rx || x >= rx + rw || y < ry || y >= ry + rh) return false;
+  const cx =
+    x < rx + radius ? rx + radius : x >= rx + rw - radius ? rx + rw - 1 - radius : x;
+  const cy =
+    y < ry + radius ? ry + radius : y >= ry + rh - radius ? ry + rh - 1 - radius : y;
+  if (cx === x || cy === y) return true;
+  const dx = x - cx;
+  const dy = y - cy;
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+export interface QrCardOptions {
+  title?: string;
+  subtitle?: string;
+}
+
 /**
- * Renders an ISO/IEC 18004 QR Code into a crisp grayscale PNG byte array.
- * Returns null cleanly if text is empty or exceeds QR Version 20 capacity.
+ * Renders an ISO/IEC 18004 QR Code into a Telegram-responsive 840x560 RGB PNG
+ * payment card (centered high-contrast QR on a rounded white plate framed in
+ * Payvora dark cobalt so mobile & desktop Telegram display it cleanly without
+ * blowing the QR code up edge-to-edge).
  */
-export async function generateQrPngBytes(text: string): Promise<Uint8Array | null> {
+export async function generateQrPngBytes(
+  text: string,
+  options?: QrCardOptions
+): Promise<Uint8Array | null> {
   try {
     const cleanText = String(text || "").trim();
     if (!cleanText) return null;
@@ -558,36 +684,133 @@ export async function generateQrPngBytes(text: string): Promise<Uint8Array | nul
     const qr = createQrMatrix(cleanText);
     if (!qr) return null;
 
+    // Landscape 3:2 card proportions look balanced & compact in Telegram bubbles
+    const cardW = 840;
+    const cardH = 560;
+    const stride = 1 + cardW * 3;
+    const raw = new Uint8Array(stride * cardH);
+
+    // Centered white QR plate dimensions & integer module scaling
+    const plateSize = 392;
+    const plateX = Math.floor((cardW - plateSize) / 2); // 224
+    const plateY = Math.floor((cardH - plateSize) / 2); // 84
+    const plateRadius = 24;
+
     const quietZone = 4;
     const totalModules = qr.size + quietZone * 2;
-    const scale = Math.max(4, Math.min(12, Math.floor(380 / totalModules)));
-    const imgSize = totalModules * scale;
+    const modScale = Math.max(3, Math.min(11, Math.floor((plateSize - 24) / totalModules)));
+    const qrPixelSize = totalModules * modScale;
+    const qrStartX = plateX + Math.floor((plateSize - qrPixelSize) / 2);
+    const qrStartY = plateY + Math.floor((plateSize - qrPixelSize) / 2);
 
-    // Grayscale 8-bit raw scanlines (1 filter byte + imgSize pixels per row)
-    const stride = 1 + imgSize;
-    const raw = new Uint8Array(stride * imgSize);
-    raw.fill(0xff);
+    const frameX = 18;
+    const frameY = 18;
+    const frameW = cardW - 36;
+    const frameH = cardH - 36;
+    const frameRadius = 28;
 
-    for (let y = 0; y < imgSize; y++) {
+    const centerX = cardW / 2;
+    const centerY = cardH / 2;
+
+    for (let y = 0; y < cardH; y++) {
       const rowStart = y * stride;
-      raw[rowStart] = 0x00; // Filter type 0 (None)
-      const modY = Math.floor(y / scale) - quietZone;
-      if (modY < 0 || modY >= qr.size) continue;
+      raw[rowStart] = 0x00; // PNG filter type 0 (None)
+      const vy = y / cardH;
 
-      for (let modX = 0; modX < qr.size; modX++) {
-        if (qr.modules[modY * qr.size + modX] === 1) {
-          const pxStart = rowStart + 1 + (modX + quietZone) * scale;
-          raw.fill(0x00, pxStart, pxStart + scale);
+      for (let x = 0; x < cardW; x++) {
+        const p = rowStart + 1 + x * 3;
+
+        // 1. White rounded QR plate & crisp integer-scaled QR matrix
+        if (isInsideRoundedRect(x, y, plateX, plateY, plateSize, plateSize, plateRadius)) {
+          let isDarkModule = false;
+          if (
+            x >= qrStartX &&
+            x < qrStartX + qrPixelSize &&
+            y >= qrStartY &&
+            y < qrStartY + qrPixelSize
+          ) {
+            const modX = Math.floor((x - qrStartX) / modScale) - quietZone;
+            const modY = Math.floor((y - qrStartY) / modScale) - quietZone;
+            if (modX >= 0 && modX < qr.size && modY >= 0 && modY < qr.size) {
+              isDarkModule = qr.modules[modY * qr.size + modX] === 1;
+            }
+          }
+
+          if (isDarkModule) {
+            // High-contrast deep ink (#091224) for 100% scanner accuracy
+            raw[p] = 9;
+            raw[p + 1] = 18;
+            raw[p + 2] = 36;
+          } else {
+            raw[p] = 255;
+            raw[p + 1] = 255;
+            raw[p + 2] = 255;
+          }
+          continue;
         }
+
+        // 2. Soft sky-blue outer border around the white plate (2px halo)
+        const inPlateHalo = isInsideRoundedRect(
+          x,
+          y,
+          plateX - 2,
+          plateY - 2,
+          plateSize + 4,
+          plateSize + 4,
+          plateRadius + 2
+        );
+        if (inPlateHalo) {
+          raw[p] = 56;
+          raw[p + 1] = 189;
+          raw[p + 2] = 248;
+          continue;
+        }
+
+        // 3. Outer Payvora dark cobalt gradient backdrop + subtle card border
+        const dx = (x - centerX) / 360;
+        const dy = (y - centerY) / 260;
+        const glow = Math.max(0, 1 - (dx * dx + dy * dy));
+
+        let r = Math.round(4 + vy * 5 + glow * 16);
+        let g = Math.round(10 + vy * 12 + glow * 34);
+        let b = Math.round(28 + vy * 24 + glow * 72);
+
+        const inOuterFrame = isInsideRoundedRect(x, y, frameX, frameY, frameW, frameH, frameRadius);
+        const inInnerFrame = isInsideRoundedRect(
+          x,
+          y,
+          frameX + 2,
+          frameY + 2,
+          frameW - 4,
+          frameH - 4,
+          frameRadius - 2
+        );
+
+        if (inOuterFrame && !inInnerFrame) {
+          r = 30;
+          g = 78;
+          b = 148;
+        }
+
+        raw[p] = Math.min(255, r);
+        raw[p + 1] = Math.min(255, g);
+        raw[p + 2] = Math.min(255, b);
       }
     }
 
+    // Top Payvora & Asset header label + Bottom amount / scan instruction label
+    const headerLabel = (options?.title || "PAYVORA DEPOSIT").slice(0, 34);
+    const footerLabel = (options?.subtitle || "SCAN QR TO PAY").slice(0, 38);
+
+    drawCenteredText(raw, stride, cardW, cardH, headerLabel, 50, 3, [224, 242, 254]);
+    drawCenteredText(raw, stride, cardW, cardH, footerLabel, 512, 2, [125, 211, 252]);
+
     const ihdr = new Uint8Array(13);
     const ihdrView = new DataView(ihdr.buffer);
-    ihdrView.setUint32(0, imgSize, false);
-    ihdrView.setUint32(4, imgSize, false);
+    ihdrView.setUint32(0, cardW, false);
+    ihdrView.setUint32(4, cardH, false);
     ihdr[8] = 8; // 8-bit depth
-    ihdr[9] = 0; // Color type 0: Grayscale
+    ihdr[9] = 2; // Color type 2: Truecolor RGB
     ihdr[10] = 0; // Compression
     ihdr[11] = 0; // Filter
     ihdr[12] = 0; // Interlace
