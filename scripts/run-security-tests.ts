@@ -2265,6 +2265,71 @@ async function runAllSecurityTests() {
     );
   }
 
+  // REMED-43: Edge IP/Geo Spoofing Hardening, In-Memory JWT, Safe Link Schemes, & Date Validation
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    if (!(globalThis as any).Deno) {
+      (globalThis as any).Deno = { env: { get: (k: string) => process.env[k] } };
+    }
+    const { getClientIp } = await import("../supabase/functions/_shared/rate-limit.ts");
+
+    const spoofedHeadersReq = new Request("https://example.com", {
+      headers: {
+        "true-client-ip": "127.0.0.1",
+        "fly-client-ip": "10.0.0.2",
+        "x-real-ip": "198.51.100.77",
+        "x-forwarded-for": "203.0.113.55",
+      },
+    });
+    const privateCfReq = new Request("https://example.com", {
+      headers: {
+        "cf-connecting-ip": "127.0.0.1",
+        "x-forwarded-for": "198.51.100.88",
+      },
+    });
+    const ipHeaderHardened =
+      getClientIp(spoofedHeadersReq) === "203.0.113.55" &&
+      getClientIp(privateCfReq) === "198.51.100.88";
+
+    const authSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/auth/index.ts"), "utf8");
+    const submitSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/submit_task/index.ts"), "utf8");
+    const offersSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offers_api/index.ts"), "utf8");
+    const clickSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offer_click/index.ts"), "utf8");
+    const noVercelGeoHeader = [authSrc, submitSrc, offersSrc, clickSrc].every(
+      (s) => !s.includes("x-vercel-ip-country")
+    );
+
+    const supabaseClientSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/supabase.ts"), "utf8");
+    const memoryOnlyJwtOk =
+      !supabaseClientSrc.includes("localStorage.setItem") &&
+      !supabaseClientSrc.includes("localStorage.getItem") &&
+      supabaseClientSrc.includes("let customAccessToken: string | null = null");
+
+    const tgHelperSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/telegram.ts"), "utf8");
+    const registrySrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/providers/registry.ts"),
+      "utf8"
+    );
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+
+    const urlAndDateGuardsOk =
+      tgHelperSrc.includes("parsed.protocol !== 'https:' && parsed.protocol !== 'http:'") &&
+      registrySrc.includes('Tapjoy Hosted Wall URL must use https') &&
+      adminApiSrc.includes("INVALID_DATE_RANGE");
+
+    const passed = ipHeaderHardened && noVercelGeoHeader && memoryOnlyJwtOk && urlAndDateGuardsOk;
+
+    recordTest(
+      "REMED-43",
+      "Edge IP/Geo spoofing prevention, in-memory JWT storage, URL scheme guards, and report date validation",
+      "Defense In Depth",
+      passed,
+      "All 4 defensive hardening invariants verified",
+      `Ip=${ipHeaderHardened}, NoVercelGeo=${noVercelGeoHeader}, MemJwt=${memoryOnlyJwtOk}, Guards=${urlAndDateGuardsOk}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

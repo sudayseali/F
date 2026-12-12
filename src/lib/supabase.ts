@@ -9,52 +9,32 @@ if (!supabaseUrl || !supabaseAnonKey) {
   );
 }
 
-const STORAGE_KEY = 'payvora_auth_token';
+const LEGACY_STORAGE_KEY = 'payvora_auth_token';
 
-let customAccessToken: string | null = (() => {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      return localStorage.getItem(STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage access errors
+// Keep authenticated session JWTs strictly in JS memory rather than persistent browser storage
+let customAccessToken: string | null = null;
+
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
   }
-  return null;
-})();
+} catch {
+  // Ignore storage access errors
+}
 
 export const setSupabaseToken = (token: string) => {
-  customAccessToken = token;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      if (token) {
-        localStorage.setItem(STORAGE_KEY, token);
-      } else {
-        localStorage.removeItem(STORAGE_KEY);
-      }
-    }
-  } catch {
-    // Ignore storage write errors
-  }
+  customAccessToken = token || null;
 };
 
 export const getSupabaseToken = (): string | null => {
-  if (customAccessToken) return customAccessToken;
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      customAccessToken = localStorage.getItem(STORAGE_KEY);
-      return customAccessToken;
-    }
-  } catch {
-    // Ignore storage read errors
-  }
-  return null;
+  return customAccessToken;
 };
 
 export const clearSupabaseToken = () => {
   customAccessToken = null;
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
     }
   } catch {
     // Ignore storage removal errors

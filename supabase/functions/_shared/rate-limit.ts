@@ -39,9 +39,9 @@ function isPrivateOrLoopbackIp(ip: string): boolean {
  * and scanning X-Forwarded-For from rightmost hop to defeat client spoofing.
  */
 export function getClientIp(req: Request): string {
-  for (const headerName of ['cf-connecting-ip', 'true-client-ip', 'fly-client-ip', 'x-real-ip']) {
-    const val = req.headers.get(headerName)?.trim();
-    if (val && isValidIpLiteral(val)) return val;
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp && isValidIpLiteral(cfIp) && !isPrivateOrLoopbackIp(cfIp)) {
+    return cfIp;
   }
 
   const xff = req.headers.get('x-forwarded-for');

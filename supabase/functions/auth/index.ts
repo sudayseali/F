@@ -564,12 +564,12 @@ Deno.serve(async (req: Request) => {
 
     // 6. Optional Auth-Level VPN Gate & Risk Signal
     const vpnCheck = await enforceVpnPolicy(supabaseAdmin, req, clientIp, "auth", userRow.id);
-    const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
+    const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
     const rawIpCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
-    const resolvedCountryCode = /^[A-Z]{2}$/.test(headerCountry)
-      ? headerCountry
-      : /^[A-Z]{2}$/.test(rawIpCountry)
+    const resolvedCountryCode = /^[A-Z]{2}$/.test(rawIpCountry)
       ? rawIpCountry
+      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      ? cfCountry
       : null;
 
     if (vpnCheck.ipHash || resolvedCountryCode) {

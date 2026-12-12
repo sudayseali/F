@@ -56,12 +56,12 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const offerId = body.offerId ? String(body.offerId).trim() : null;
     const providerKey = body.providerKey ? String(body.providerKey).toLowerCase().trim() : null;
-    const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
     const ipIntelCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
-    const country = /^[A-Z]{2}$/.test(headerCountry)
-      ? headerCountry
-      : /^[A-Z]{2}$/.test(ipIntelCountry)
+    const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
+    const country = /^[A-Z]{2}$/.test(ipIntelCountry)
       ? ipIntelCountry
+      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      ? cfCountry
       : undefined;
     const device = detectDevice(req, typeof body.device === "string" ? body.device : undefined);
 

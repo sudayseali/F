@@ -81,15 +81,30 @@ export const tgBackButton = {
   }
 };
 
-// Open external or telegram link
+// Open external or telegram link safely (strictly https:/http: schemes only)
 export const openTgLink = (url: string) => {
+  if (!url || typeof url !== 'string') return;
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return;
+  }
+  const safeUrl = parsed.toString();
+  const isTelegramUrl =
+    parsed.protocol === 'https:' &&
+    (parsed.hostname === 't.me' || parsed.hostname === 'telegram.me');
+
   tgHaptics.impact('light');
   const tg = getTelegramWebApp();
-  if (tg?.openTelegramLink && url.startsWith('https://t.me/')) {
-    tg.openTelegramLink(url);
+  if (tg?.openTelegramLink && isTelegramUrl) {
+    tg.openTelegramLink(safeUrl);
   } else if (tg?.openLink) {
-    tg.openLink(url);
+    tg.openLink(safeUrl);
   } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
   }
 };

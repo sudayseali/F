@@ -202,8 +202,13 @@ Deno.serve(async (req: Request) => {
       throw new AppError("This task is currently paused or completed.", 400, "TASK_NOT_ACTIVE");
     }
 
-    const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
-    const effectiveUserCountry = /^[A-Z]{2}$/.test(headerCountry) ? headerCountry : vpnResult.countryCode;
+    const ipIntelCountry = (vpnResult.countryCode || "").trim().toUpperCase();
+    const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
+    const effectiveUserCountry = /^[A-Z]{2}$/.test(ipIntelCountry)
+      ? ipIntelCountry
+      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      ? cfCountry
+      : null;
 
     if (!isCountryEligibleForTask(taskMeta.allowed_countries, effectiveUserCountry)) {
       if (candidateProofPath) {

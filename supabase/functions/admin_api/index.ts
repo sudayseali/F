@@ -4584,8 +4584,21 @@ Deno.serve(async (req: Request) => {
       const rawLimit = parseInt(String(body.limit || url.searchParams.get("limit") || "250"), 10);
       const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, rawLimit)) : 250;
       const statusFilter = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
-      const dateFrom = typeof (body.dateFrom || url.searchParams.get("dateFrom")) === "string" ? String(body.dateFrom || url.searchParams.get("dateFrom")) : "";
-      const dateTo = typeof (body.dateTo || url.searchParams.get("dateTo")) === "string" ? String(body.dateTo || url.searchParams.get("dateTo")) : "";
+      const rawDateFrom = typeof (body.dateFrom || url.searchParams.get("dateFrom")) === "string"
+        ? String(body.dateFrom || url.searchParams.get("dateFrom")).trim()
+        : "";
+      const rawDateTo = typeof (body.dateTo || url.searchParams.get("dateTo")) === "string"
+        ? String(body.dateTo || url.searchParams.get("dateTo")).trim()
+        : "";
+      const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+      if (rawDateFrom && (!ISO_DATE_RE.test(rawDateFrom) || Number.isNaN(Date.parse(rawDateFrom)))) {
+        throw new AppError("Invalid dateFrom filter format.", 400, "INVALID_DATE_RANGE");
+      }
+      if (rawDateTo && (!ISO_DATE_RE.test(rawDateTo) || Number.isNaN(Date.parse(rawDateTo)))) {
+        throw new AppError("Invalid dateTo filter format.", 400, "INVALID_DATE_RANGE");
+      }
+      const dateFrom = rawDateFrom;
+      const dateTo = rawDateTo;
 
       let rows: any[] = [];
       let intelligence: any = null;

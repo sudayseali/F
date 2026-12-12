@@ -149,12 +149,12 @@ Deno.serve(async (req: Request) => {
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
     const action = String(body.action || url.searchParams.get("action") || "list_marketplace").trim();
 
-    const headerCountry = (req.headers.get("cf-ipcountry") || req.headers.get("x-vercel-ip-country") || "").trim().toUpperCase();
     const ipIntelCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
-    const userCountry = /^[A-Z]{2}$/.test(headerCountry)
-      ? headerCountry
-      : /^[A-Z]{2}$/.test(ipIntelCountry)
+    const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
+    const userCountry = /^[A-Z]{2}$/.test(ipIntelCountry)
       ? ipIntelCountry
+      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      ? cfCountry
       : null;
 
     const requestedDevice = String(body.device || url.searchParams.get("device") || "").toLowerCase();

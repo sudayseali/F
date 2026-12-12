@@ -156,10 +156,18 @@ export function buildHostedWallLaunchUrl(
     if (!hostedUrl) {
       return { url: null, reason: "Tapjoy Hosted Wall URL awaits TAPJOY_WALL_URL configuration." };
     }
-    if (hostedUrl.includes("{user_id}")) {
-      return { url: hostedUrl.replace(/\{user_id\}/g, safeUser) };
+    try {
+      const normalized = hostedUrl.includes("{user_id}")
+        ? hostedUrl.replace(/\{user_id\}/g, safeUser)
+        : hostedUrl;
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== "https:") {
+        return { url: null, reason: "Tapjoy Hosted Wall URL must use https." };
+      }
+      return { url: parsed.toString() };
+    } catch {
+      return { url: null, reason: "Invalid Tapjoy Hosted Wall URL format." };
     }
-    return { url: hostedUrl };
   }
 
   if (key === "mylead") {
