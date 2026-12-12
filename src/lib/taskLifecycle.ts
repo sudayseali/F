@@ -13,9 +13,12 @@ const SOCIAL_CATEGORY_KEYWORDS = [
   "subscribe",
   "community",
   "twitter",
+  "x (twitter)",
   "youtube",
   "instagram",
   "tiktok",
+  "reddit",
+  "linkedin",
   "discord",
   "facebook",
 ];

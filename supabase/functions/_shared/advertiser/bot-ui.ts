@@ -300,3 +300,93 @@ export function buildMainMenuReplyKeyboard(lang: BotLang = "en"): ReplyKeyboardM
     is_persistent: true,
   };
 }
+
+export const TASK_CATEGORIES = [
+  "Social",
+  "Telegram",
+  "YouTube",
+  "Instagram",
+  "TikTok",
+  "Facebook",
+  "X (Twitter)",
+  "Reddit",
+  "LinkedIn",
+  "App",
+  "Sign Up",
+  "Website",
+  "Other",
+] as const;
+
+export const CATEGORY_EMOJI_MAP: Record<string, string> = {
+  Social: "📣",
+  Telegram: "✈️",
+  YouTube: "▶️",
+  Instagram: "📸",
+  TikTok: "🎵",
+  Facebook: "📘",
+  "X (Twitter)": "𝕏",
+  Reddit: "👽",
+  LinkedIn: "💼",
+  App: "📱",
+  "Sign Up": "✍️",
+  Website: "🌐",
+  Other: "📌",
+};
+
+export function getCategoryEmoji(category?: string | null, targetUrl?: string | null, title?: string | null): string {
+  const resolved = resolveTaskCategoryForTarget(category || undefined, targetUrl, title);
+  return CATEGORY_EMOJI_MAP[resolved] || CATEGORY_EMOJI_MAP[String(category || "")] || "📌";
+}
+
+export function getCategoryButtonLabel(category?: string | null, targetUrl?: string | null, title?: string | null): string {
+  const resolved = resolveTaskCategoryForTarget(category || undefined, targetUrl, title);
+  const emoji = CATEGORY_EMOJI_MAP[resolved] || "📌";
+  return `${emoji} ${resolved}`;
+}
+
+export function resolveTaskCategoryForTarget(
+  currentCategory?: string,
+  targetUrl?: string | null,
+  title?: string | null
+): string {
+  const rawCat = String(currentCategory || "").trim();
+  const normalizedKnown = (TASK_CATEGORIES as readonly string[]).includes(rawCat)
+    ? rawCat
+    : rawCat.toLowerCase() === "twitter" || rawCat.toLowerCase() === "x"
+    ? "X (Twitter)"
+    : "Other";
+
+  if (normalizedKnown !== "Social" && normalizedKnown !== "Other") {
+    return normalizedKnown;
+  }
+
+  const urlLower = String(targetUrl || "").trim().toLowerCase();
+  const titleLower = String(title || "").trim().toLowerCase();
+
+  if (urlLower.includes("youtube.com") || urlLower.includes("youtu.be") || /\byoutube\b/i.test(titleLower)) {
+    return "YouTube";
+  }
+  if (urlLower.includes("t.me/") || urlLower.includes("telegram.me/") || /\btelegram\b/i.test(titleLower)) {
+    return "Telegram";
+  }
+  if (urlLower.includes("reddit.com") || urlLower.includes("redd.it") || /\breddit\b/i.test(titleLower)) {
+    return "Reddit";
+  }
+  if (urlLower.includes("instagram.com") || urlLower.includes("instagr.am") || /\binstagram\b/i.test(titleLower)) {
+    return "Instagram";
+  }
+  if (urlLower.includes("tiktok.com") || /\btiktok\b/i.test(titleLower)) {
+    return "TikTok";
+  }
+  if (urlLower.includes("facebook.com") || urlLower.includes("fb.com") || urlLower.includes("fb.watch") || /\bfacebook\b/i.test(titleLower)) {
+    return "Facebook";
+  }
+  if (urlLower.includes("linkedin.com") || urlLower.includes("lnkd.in") || /\blinkedin\b/i.test(titleLower)) {
+    return "LinkedIn";
+  }
+  if (urlLower.includes("x.com/") || urlLower.includes("twitter.com") || /\btwitter\b|\bx\.com\b|\bx\s*\(twitter\)/i.test(titleLower)) {
+    return "X (Twitter)";
+  }
+  return normalizedKnown;
+}
+

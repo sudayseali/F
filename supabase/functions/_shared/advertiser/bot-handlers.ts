@@ -33,10 +33,14 @@ import {
   callAdvertiserTelegramApi,
   escapeHtml,
   formatMoneyWithCoins,
+  getCategoryButtonLabel,
+  getCategoryEmoji,
   InlineButton,
+  resolveTaskCategoryForTarget,
   sendLoggedAdvertiserMessage,
   sendLoggedAdvertiserPhoto,
   sendLoggedAdvertiserQrPhoto,
+  TASK_CATEGORIES,
 } from "./bot-ui.ts";
 import { AdvBotTexts, getAdvBotTexts, matchReplyMenuAction, MenuAction } from "./i18n.ts";
 import {
@@ -52,46 +56,6 @@ import {
 } from "./payments.ts";
 import { notifyWorkerOfAdvertiserDecision } from "./notifications.ts";
 import { generateQrPngBytes } from "./qr.ts";
-
-const TASK_CATEGORIES = ["Social", "Telegram", "YouTube", "App", "Sign Up", "Website", "Other"];
-
-const CATEGORY_BUTTON_LABELS: Record<string, string> = {
-  Social: "📣 Social",
-  Telegram: "✈️ Telegram",
-  YouTube: "▶️ YouTube",
-  App: "📱 App",
-  "Sign Up": "✍️ Sign Up",
-  Website: "🌐 Website",
-  Other: "📌 Other",
-};
-
-function getCategoryButtonLabel(category: string): string {
-  return CATEGORY_BUTTON_LABELS[category] || category;
-}
-
-function resolveTaskCategoryForTarget(
-  currentCategory: string | undefined,
-  targetUrl?: string | null,
-  title?: string | null
-): string {
-  const cleanCat = currentCategory && TASK_CATEGORIES.includes(currentCategory) ? currentCategory : "Other";
-  if (cleanCat !== "Social" && cleanCat !== "Other") {
-    return cleanCat;
-  }
-  const urlLower = String(targetUrl || "").trim().toLowerCase();
-  const titleLower = String(title || "").trim().toLowerCase();
-  if (
-    urlLower.includes("youtube.com") ||
-    urlLower.includes("youtu.be") ||
-    /\byoutube\b/i.test(titleLower)
-  ) {
-    return "YouTube";
-  }
-  if (urlLower.includes("t.me/") || urlLower.includes("telegram.me/") || /\btelegram\b/i.test(titleLower)) {
-    return "Telegram";
-  }
-  return cleanCat;
-}
 
 export interface AdvertiserBotContext {
   supabaseAdmin: any;
@@ -941,11 +905,12 @@ async function renderTaskConfirmationSummary(
     confirmIdempotencyKey,
   });
 
+  const displayCategory = getCategoryButtonLabel(draft.category, draft.targetUrl, draft.title);
   const text = [
     t.reviewTitle,
     "",
     `${t.lblTaskTitle} ${escapeHtml(draft.title)}`,
-    `${t.lblCategory} ${escapeHtml(draft.category)}`,
+    `${t.lblCategory} ${escapeHtml(displayCategory)}`,
     `${t.lblTargetUrl} ${draft.targetUrl ? escapeHtml(draft.targetUrl) : t.noneLabel}`,
     `${t.lblProofReq} ${escapeHtml(draft.proofInstructions)}`,
     "",
@@ -1020,7 +985,7 @@ async function renderCampaignsOrTasksList(
   if (taskIds.length > 0) {
     const { data: taskRows, error: taskErr } = await supabaseAdmin
       .from("tasks")
-      .select("id, current_completions, max_completions, status")
+      .select("id, current_completions, max_completions, status, target_url, category")
       .in("id", taskIds);
     if (taskErr) {
       console.warn("[ADV_CAMPAIGNS_TASKS_LOOKUP_WARN]", taskErr.message || taskErr);
@@ -1040,6 +1005,8 @@ async function renderCampaignsOrTasksList(
     const tObj = c.task_id ? taskMap.get(c.task_id) : null;
     const done = Number(tObj?.current_completions || 0);
     const total = Number(tObj?.max_completions || c.total_slots || 0);
+    const catEmoji = getCategoryEmoji(c.category || tObj?.category, tObj?.target_url, c.title);
+    const catLabel = getCategoryButtonLabel(c.category || tObj?.category, tObj?.target_url, c.title);
     const icon =
       c.status === "active"
         ? "🟢"
@@ -1050,14 +1017,14 @@ async function renderCampaignsOrTasksList(
         : "🛑";
 
     lines.push(
-      `${icon} <b>${escapeHtml(c.title)}</b>`,
+      `${icon} ${catEmoji} <b>${escapeHtml(c.title)}</b> · <i>${escapeHtml(catLabel)}</i>`,
       t.campaignProgressLine(escapeHtml(c.status.toUpperCase()), done, total),
       t.campaignBudgetLine(escapeHtml(formatCoinsAmount(c.reward_per_worker)), formatUsdAmount(c.reserved_remaining, 4)),
       ""
     );
 
     if (c.status === "active" || c.status === "paused") {
-      buttons.push([{ text: t.btnManageCampaign(c.title.slice(0, 28)), callback_data: `cmp:view:${c.id}` }]);
+      buttons.push([{ text: t.btnManageCampaign(`${catEmoji} ${c.title.slice(0, 24)}`), callback_data: `cmp:view:${c.id}` }]);
     }
   }
 
@@ -1103,7 +1070,7 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
     camp.task_id
       ? supabaseAdmin
           .from("tasks")
-          .select("id, current_completions, max_completions, status, target_url")
+          .select("id, current_completions, max_completions, status, target_url, category")
           .eq("id", camp.task_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
@@ -1114,10 +1081,13 @@ async function renderCampaignDetail(ctx: AdvertiserBotContext, campaignId: strin
       .eq("status", "pending"),
   ]);
 
+  const campCategoryDisplay = getCategoryButtonLabel(camp.category || tObj?.category, tObj?.target_url, camp.title);
+
   const text = [
     t.campaignDetailsTitle,
     "",
     `${t.lblTaskTitle} ${escapeHtml(camp.title)}`,
+    `${t.lblCategory} ${escapeHtml(campCategoryDisplay)}`,
     `${t.lblStatus} ${escapeHtml(camp.status.toUpperCase())}`,
     `${t.lblCompletedCount} ${Number(tObj?.current_completions || 0)} / ${Number(camp.total_slots)}`,
     `${t.lblPendingReviewCount} ${Number(pendingCnt || 0)}`,
@@ -1159,7 +1129,7 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
 
   const { data: advTasks } = await supabaseAdmin
     .from("tasks")
-    .select("id, title, reward")
+    .select("id, title, reward, category, target_url")
     .eq("advertiser_id", advertiser.id)
     .eq("source_type", "advertiser");
 
@@ -1222,9 +1192,10 @@ async function renderPendingSubmissionsList(ctx: AdvertiserBotContext, editMessa
     const tObj = taskMap.get(s.task_id);
     const uObj = userMap.get(s.user_id);
     const worker = s.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName);
+    const catEmoji = getCategoryEmoji(tObj?.category, tObj?.target_url, tObj?.title);
 
     lines.push(
-      `• <b>${escapeHtml(tObj?.title || "Task")}</b> — ${escapeHtml(worker)} (${escapeHtml(formatCoinsAmount(tObj?.reward || 0))})`
+      `${catEmoji} <b>${escapeHtml(tObj?.title || "Task")}</b> — ${escapeHtml(worker)} (${escapeHtml(formatCoinsAmount(tObj?.reward || 0))})`
     );
     buttons.push([
       { text: t.btnInspect(s.id.slice(0, 6)), callback_data: `sub:view:${s.id}` },
@@ -1820,7 +1791,7 @@ export async function handleAdvertiserCallback(
     const session = await getBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id);
     await saveBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id, "task_enter_url", {
       ...session.draft_data,
-      category: TASK_CATEGORIES.includes(category) ? category : "Other",
+      category: (TASK_CATEGORIES as readonly string[]).includes(category) ? category : "Other",
     });
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
@@ -1941,6 +1912,7 @@ export async function handleAdvertiserCallback(
         t.taskPublishedTitle,
         "",
         `${t.lblTask} ${escapeHtml(d.title)}`,
+        `${t.lblCategory} ${escapeHtml(getCategoryButtonLabel(finalCategory, d.targetUrl, d.title))}`,
         `${t.lblRewardPerWorker} ${escapeHtml(formatMoneyWithCoins(d.rewardUsd))}`,
         `${t.lblSlots} ${d.slots}`,
         `${t.lblWorkerEscrowReserved} ${escapeHtml(formatMoneyWithCoins(workerEscrowAmt))}`,

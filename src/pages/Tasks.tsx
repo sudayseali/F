@@ -6,7 +6,12 @@ import { supabase } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
-import { PayvoraLoadingState, TaskPlatformBadge } from "../components";
+import {
+  PayvoraLoadingState,
+  TaskPlatformBadge,
+  detectTaskPlatform,
+  getTaskPlatformAccentClass,
+} from "../components";
 import {
   canResubmitDeclinedTask,
   filterAvailableTasks,
@@ -558,6 +563,13 @@ export function Tasks() {
           ) : (
             filteredJobs.map((job) => {
               const categoryLabel = t.tasks.tabs[job.category as keyof typeof t.tasks.tabs] || job.category;
+              const platform = detectTaskPlatform({
+                category: job.category,
+                title: job.title,
+                description: job.description,
+                targetUrl: job.targetUrl,
+                verificationType: job.verificationType,
+              });
               return (
                 <motion.div
                   key={job.id}
@@ -579,7 +591,7 @@ export function Tasks() {
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1 flex-wrap text-[11px]">
-                        <span className="text-[#38bdf8] font-bold">
+                        <span className={`font-bold ${getTaskPlatformAccentClass(platform)}`}>
                           {categoryLabel}
                         </span>
                         <span className="text-slate-600" aria-hidden="true">·</span>
@@ -647,6 +659,12 @@ export function Tasks() {
             ) : (
               pendingSubmissions.map((sub) => {
                 const job = jobsById.get(sub.task_id);
+                const platform = detectTaskPlatform({
+                  category: sub.task_category,
+                  title: sub.task_title,
+                  targetUrl: sub.task_target_url || job?.targetUrl,
+                  verificationType: job?.verificationType,
+                });
                 return (
                 <motion.div
                   key={sub.submission_id}
@@ -667,7 +685,7 @@ export function Tasks() {
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1 text-[11px]">
-                        <span className="text-[#38bdf8] font-bold">
+                        <span className={`font-bold ${getTaskPlatformAccentClass(platform)}`}>
                           {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                         </span>
                         <span className="font-bold px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/25">
@@ -716,6 +734,12 @@ export function Tasks() {
               completedSubmissions.map((sub) => {
                 const earnedAmt = Number(sub.earned_amount || sub.task_reward || 0);
                 const job = jobsById.get(sub.task_id);
+                const platform = detectTaskPlatform({
+                  category: sub.task_category,
+                  title: sub.task_title,
+                  targetUrl: sub.task_target_url || job?.targetUrl,
+                  verificationType: job?.verificationType,
+                });
                 return (
                   <motion.div
                     key={sub.submission_id}
@@ -736,7 +760,7 @@ export function Tasks() {
                       />
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1 text-[11px]">
-                          <span className="text-[#38bdf8] font-bold">
+                          <span className={`font-bold ${getTaskPlatformAccentClass(platform)}`}>
                             {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                           </span>
                           <span className="font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
@@ -771,6 +795,12 @@ export function Tasks() {
               attemptCount
             );
             const maxReached = attemptCount >= MAX_TASK_RESUBMISSION_ATTEMPTS;
+            const platform = detectTaskPlatform({
+              category: sub.task_category,
+              title: sub.task_title,
+              targetUrl: sub.task_target_url || job?.targetUrl,
+              verificationType: job?.verificationType,
+            });
 
             return (
               <motion.div
@@ -792,7 +822,7 @@ export function Tasks() {
                   />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1 text-[11px]">
-                      <span className="text-[#38bdf8] font-bold">
+                      <span className={`font-bold ${getTaskPlatformAccentClass(platform)}`}>
                         {t.tasks.tabs[sub.task_category as keyof typeof t.tasks.tabs] || sub.task_category}
                       </span>
                       <span className="font-bold px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-300 border border-rose-500/25">

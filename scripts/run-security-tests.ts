@@ -2061,6 +2061,10 @@ async function runAllSecurityTests() {
       path.join(process.cwd(), "src/components/AlertsDrawer.tsx"),
       "utf8"
     );
+    const advBotUiSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/advertiser/bot-ui.ts"),
+      "utf8"
+    );
     const advBotHandlersSrc = fs.readFileSync(
       path.join(process.cwd(), "supabase/functions/_shared/advertiser/bot-handlers.ts"),
       "utf8"
@@ -2084,10 +2088,10 @@ async function runAllSecurityTests() {
       taskPlatformSrc.includes("YouTubeLogoIcon") &&
       badgeMatchesCount >= 4 &&
       taskDetailsPageSrc.includes("<TaskPlatformBadge") &&
-      taskDetailsPageSrc.includes("<YouTubeLogoIcon") &&
+      taskDetailsPageSrc.includes("<PlatformInlineIcon") &&
       alertsDrawerSrc.includes("<TaskPlatformBadge") &&
-      advBotHandlersSrc.includes("▶️ YouTube") &&
-      advBotHandlersSrc.includes("resolveTaskCategoryForTarget") &&
+      advBotUiSrc.includes("▶️") &&
+      advBotUiSrc.includes("resolveTaskCategoryForTarget") &&
       subUrlMigSrc.includes("task_target_url TEXT") &&
       subUrlMigSrc.includes("GRANT EXECUTE ON FUNCTION public.get_my_task_submissions() TO authenticated, service_role");
 
@@ -2098,6 +2102,66 @@ async function runAllSecurityTests() {
       ytDetectAccuracy && ytUiEverywhere,
       "YouTube detected by category/URL/title and rendered everywhere with authentic icon",
       `Detect=${ytDetectAccuracy}, BadgesInTasks=${badgeMatchesCount}, UI=${ytUiEverywhere}`
+    );
+
+    const { matchesTaskCategoryTab } = await import("../src/lib/taskLifecycle.ts");
+    const { TASK_CATEGORIES, getCategoryButtonLabel, resolveTaskCategoryForTarget } = await import(
+      "../supabase/functions/_shared/advertiser/bot-ui.ts"
+    );
+
+    const socialPlatformsDetected =
+      detectTaskPlatform({ category: "Reddit", title: "Upvote post" }) === "reddit" &&
+      detectTaskPlatform({ category: "Social", targetUrl: "https://www.reddit.com/r/crypto" }) === "reddit" &&
+      detectTaskPlatform({ category: "Instagram", title: "Follow IG" }) === "instagram" &&
+      detectTaskPlatform({ category: "Other", targetUrl: "https://instagram.com/payvora" }) === "instagram" &&
+      detectTaskPlatform({ category: "TikTok", title: "Like TikTok" }) === "tiktok" &&
+      detectTaskPlatform({ category: "Social", targetUrl: "https://vm.tiktok.com/ZM123" }) === "tiktok" &&
+      detectTaskPlatform({ category: "Facebook", title: "Share FB page" }) === "facebook" &&
+      detectTaskPlatform({ category: "Other", targetUrl: "https://fb.com/payvora" }) === "facebook" &&
+      detectTaskPlatform({ category: "LinkedIn", title: "Connect on LinkedIn" }) === "linkedin" &&
+      detectTaskPlatform({ category: "Social", targetUrl: "https://www.linkedin.com/company/payvora" }) === "linkedin" &&
+      detectTaskPlatform({ category: "X (Twitter)", title: "Repost on X" }) === "twitter" &&
+      detectTaskPlatform({ category: "Social", targetUrl: "https://x.com/payvora" }) === "twitter" &&
+      detectTaskPlatform({ category: "Social", targetUrl: "https://twitter.com/payvora" }) === "twitter";
+
+    const socialTabMatchesAll =
+      matchesTaskCategoryTab("Reddit", "Social") &&
+      matchesTaskCategoryTab("Instagram", "Social") &&
+      matchesTaskCategoryTab("TikTok", "Social") &&
+      matchesTaskCategoryTab("Facebook", "Social") &&
+      matchesTaskCategoryTab("LinkedIn", "Social") &&
+      matchesTaskCategoryTab("X (Twitter)", "Social");
+
+    const botSupportsAll6Platforms =
+      (["Reddit", "Instagram", "TikTok", "Facebook", "LinkedIn", "X (Twitter)"] as const).every((cat) =>
+        (TASK_CATEGORIES as readonly string[]).includes(cat) &&
+        getCategoryButtonLabel(cat).includes(cat) &&
+        getCategoryButtonLabel(cat).length > cat.length
+      ) &&
+      resolveTaskCategoryForTarget("Other", "https://reddit.com/r/test") === "Reddit" &&
+      resolveTaskCategoryForTarget("Social", "https://instagram.com/test") === "Instagram" &&
+      resolveTaskCategoryForTarget("Other", "https://tiktok.com/@test") === "TikTok" &&
+      resolveTaskCategoryForTarget("Social", "https://facebook.com/test") === "Facebook" &&
+      resolveTaskCategoryForTarget("Other", "https://linkedin.com/in/test") === "LinkedIn" &&
+      resolveTaskCategoryForTarget("Social", "https://x.com/test") === "X (Twitter)" &&
+      advBotHandlersSrc.includes("getCategoryEmoji") &&
+      advBotHandlersSrc.includes("getCategoryButtonLabel");
+
+    const miniAppHasAll6BrandSvgs =
+      taskPlatformSrc.includes("RedditLogoIcon") &&
+      taskPlatformSrc.includes("InstagramLogoIcon") &&
+      taskPlatformSrc.includes("TikTokLogoIcon") &&
+      taskPlatformSrc.includes("FacebookLogoIcon") &&
+      taskPlatformSrc.includes("LinkedInLogoIcon") &&
+      taskPlatformSrc.includes("XTwitterLogoIcon");
+
+    recordTest(
+      "REMED-41",
+      "Reddit, Instagram, TikTok, Facebook, LinkedIn & X (Twitter) tasks supported with authentic icons across Advertiser Bot & Mini App",
+      "Social Platforms & UI Icons",
+      socialPlatformsDetected && socialTabMatchesAll && botSupportsAll6Platforms && miniAppHasAll6BrandSvgs,
+      "All 6 platforms selectable & visible with icons in Advertiser Bot and Mini App",
+      `Detect=${socialPlatformsDetected}, Tab=${socialTabMatchesAll}, Bot=${botSupportsAll6Platforms}, Svgs=${miniAppHasAll6BrandSvgs}`
     );
   }
 

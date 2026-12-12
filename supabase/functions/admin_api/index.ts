@@ -967,11 +967,17 @@ Deno.serve(async (req: Request) => {
 
       const rawCategory = sanitizeString(category || (rawVerType === "auto_telegram_join" ? "Social" : "Other"), 40);
       const safeUrlLower = (safeTargetUrl || "").toLowerCase();
-      const inferredCategory =
-        (rawCategory === "Other" || rawCategory === "Social") &&
-        (safeUrlLower.includes("youtube.com") || safeUrlLower.includes("youtu.be"))
-          ? "YouTube"
-          : rawCategory;
+      let inferredCategory = rawCategory;
+      if (rawCategory === "Other" || rawCategory === "Social") {
+        if (safeUrlLower.includes("youtube.com") || safeUrlLower.includes("youtu.be")) inferredCategory = "YouTube";
+        else if (safeUrlLower.includes("reddit.com") || safeUrlLower.includes("redd.it")) inferredCategory = "Reddit";
+        else if (safeUrlLower.includes("instagram.com") || safeUrlLower.includes("instagr.am")) inferredCategory = "Instagram";
+        else if (safeUrlLower.includes("tiktok.com")) inferredCategory = "TikTok";
+        else if (safeUrlLower.includes("facebook.com") || safeUrlLower.includes("fb.com") || safeUrlLower.includes("fb.watch")) inferredCategory = "Facebook";
+        else if (safeUrlLower.includes("linkedin.com") || safeUrlLower.includes("lnkd.in")) inferredCategory = "LinkedIn";
+        else if (safeUrlLower.includes("x.com/") || safeUrlLower.includes("twitter.com")) inferredCategory = "X (Twitter)";
+        else if (safeUrlLower.includes("t.me/") || safeUrlLower.includes("telegram.me/")) inferredCategory = "Telegram";
+      }
 
       const { data: newTask, error } = await supabaseAdmin
         .from("tasks")

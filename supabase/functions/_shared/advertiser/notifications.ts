@@ -5,7 +5,7 @@
 import { formatCoinsAmount } from "../validation.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../alerts.ts";
 import { resolveAdvertiserLang } from "./auth-and-state.ts";
-import { escapeHtml, sendLoggedAdvertiserMessage, sendLoggedAdvertiserPhoto } from "./bot-ui.ts";
+import { escapeHtml, getCategoryButtonLabel, getCategoryEmoji, sendLoggedAdvertiserMessage, sendLoggedAdvertiserPhoto } from "./bot-ui.ts";
 import { getAdvBotTexts } from "./i18n.ts";
 
 /**
@@ -27,7 +27,7 @@ export async function notifyAdvertiserOfSubmission(
   try {
     const { data: taskRow } = await supabaseAdmin
       .from("tasks")
-      .select("id, title, reward, source_type, advertiser_id")
+      .select("id, title, reward, category, target_url, source_type, advertiser_id")
       .eq("id", params.taskId)
       .maybeSingle();
 
@@ -62,10 +62,12 @@ export async function notifyAdvertiserOfSubmission(
       : workerRow?.first_name || t.defaultWorkerName;
 
     const attemptNote = (params.attemptCount || 1) > 1 ? ` (Resubmission #${params.attemptCount})` : "";
+    const catEmoji = getCategoryEmoji(taskRow.category, taskRow.target_url, taskRow.title);
+    const catLabel = getCategoryButtonLabel(taskRow.category, taskRow.target_url, taskRow.title);
     const caption = [
       `📥 <b>New Task Submission${escapeHtml(attemptNote)}</b>`,
       "",
-      `📋 ${escapeHtml(taskRow.title)}`,
+      `${catEmoji} ${escapeHtml(taskRow.title)} (${escapeHtml(catLabel)})`,
       `👤 <b>${escapeHtml(workerLabel)}</b>`,
       `🪙 <b>${escapeHtml(formatCoinsAmount(taskRow.reward))}</b> ($${Number(taskRow.reward || 0).toFixed(3)})`,
       `🆔 <code>${escapeHtml(params.submissionId.slice(0, 8))}</code>`,

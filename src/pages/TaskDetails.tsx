@@ -4,7 +4,14 @@ import React, { useState, useRef, useEffect } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
-import { PayvoraSpinner, PayvoraLoadingState, TaskPlatformBadge, YouTubeLogoIcon, detectTaskPlatform } from "../components";
+import {
+  PayvoraSpinner,
+  PayvoraLoadingState,
+  TaskPlatformBadge,
+  PlatformInlineIcon,
+  getTaskPlatformAccentClass,
+  detectTaskPlatform,
+} from "../components";
 import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
 import { formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
@@ -476,7 +483,7 @@ export function TaskDetails() {
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                <span className={`font-bold ${taskPlatform === "youtube" ? "text-red-400" : "text-[#38bdf8]"}`}>
+                <span className={`font-bold ${getTaskPlatformAccentClass(taskPlatform)}`}>
                   {t.tasks.tabs[(task.category || "Other") as keyof typeof t.tasks.tabs] || task.category || t.tasks.tabs.Other}
                 </span>
                 {isAutoTelegramJoin && (
@@ -575,10 +582,16 @@ export function TaskDetails() {
             className={`w-full py-2.5 rounded-xl font-bold text-xs text-center border transition active:scale-98 shadow-sm flex items-center justify-center gap-1.5 ${
               taskPlatform === "youtube"
                 ? "bg-[#FF0000]/15 hover:bg-[#FF0000]/25 text-red-200 border-[#FF0000]/35"
+                : taskPlatform === "reddit"
+                ? "bg-[#FF4500]/15 hover:bg-[#FF4500]/25 text-orange-200 border-[#FF4500]/35"
+                : taskPlatform === "instagram"
+                ? "bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 border-pink-500/35"
+                : taskPlatform === "facebook" || taskPlatform === "linkedin"
+                ? "bg-[#1877F2]/15 hover:bg-[#1877F2]/25 text-blue-200 border-[#1877F2]/35"
                 : "bg-sky-500/15 hover:bg-sky-500/25 text-[#38bdf8] border-sky-500/30"
             }`}
           >
-            {taskPlatform === "youtube" && <YouTubeLogoIcon className="w-4 h-4 shrink-0" />}
+            <PlatformInlineIcon platform={taskPlatform} className="w-4 h-4 shrink-0" />
             <span>{isAutoTelegramJoin ? t.taskDetails.openChannelGroup : t.taskDetails.openTaskLink}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
