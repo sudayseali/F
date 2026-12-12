@@ -37,54 +37,38 @@ BEGIN
 END $$;
 
 -- 3. Update users.status CHECK constraint to allow 'under_review' alongside 'active', 'suspended', 'pending'
+-- NOTE: PostgreSQL POSIX regex word boundary is \y (not \b, which means backspace in Postgres).
 DO $$
 DECLARE
     c RECORD;
 BEGIN
+    ALTER TABLE public.users DROP CONSTRAINT IF EXISTS users_status_check;
+
     FOR c IN
         SELECT conname
         FROM pg_constraint
         WHERE conrelid = 'public.users'::regclass
           AND contype = 'c'
-          AND pg_get_constraintdef(oid) ~* '\bstatus\b'
+          AND conname <> 'users_suspension_type_check'
+          AND pg_get_constraintdef(oid) ~* '\ystatus\y'
     LOOP
         EXECUTE format('ALTER TABLE public.users DROP CONSTRAINT IF EXISTS %I', c.conname);
     END LOOP;
+
+    UPDATE public.users
+    SET status = 'active'
+    WHERE status IS NULL OR trim(status) = '';
 
     ALTER TABLE public.users
         ADD CONSTRAINT users_status_check
         CHECK (status IN ('active', 'suspended', 'under_review', 'pending'));
 END $$;
 
--- 4. Unique index on non-null Case IDs for instant lookup
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_suspension_case_id
-    ON public.users (suspension_case_id)
-    WHERE suspension_case_id IS NOT NULL;
-
 CREATE INDEX IF NOT EXISTS idx_users_suspended_until
     ON public.users (suspended_until)
     WHERE suspended_until IS NOT NULL;
 
--- 5. Backfill existing suspended/under_review accounts cleanly
-UPDATE public.users
-SET
-    suspension_type = COALESCE(
-        suspension_type,
-        CASE
-            WHEN status = 'under_review' THEN 'under_review'
-            WHEN suspended_until IS NOT NULL THEN 'temporary'
-            ELSE 'permanent'
-        END
-    ),
-    suspension_case_id = COALESCE(
-        NULLIF(trim(suspension_case_id), ''),
-        'PV-' || UPPER(SUBSTRING(REPLACE(id::text, '-', ''), 1, 5))
-    ),
-    suspended_at = COALESCE(suspended_at, NOW()),
-    suspension_reason = COALESCE(NULLIF(trim(suspension_reason), ''), 'Policy Violation')
-WHERE status IN ('suspended', 'under_review');
-
--- 6. Deterministic / collision-safe Case ID helper
+-- 4. Deterministic / collision-safe Case ID helper
 CREATE OR REPLACE FUNCTION public.generate_payvora_case_id(p_user_id UUID DEFAULT NULL)
 RETURNS TEXT
 LANGUAGE plpgsql
@@ -97,7 +81,11 @@ DECLARE
 BEGIN
     IF p_user_id IS NOT NULL THEN
         v_candidate := 'PV-' || UPPER(SUBSTRING(REPLACE(p_user_id::text, '-', ''), 1, 5));
-        SELECT EXISTS(SELECT 1 FROM public.users WHERE suspension_case_id = v_candidate) INTO v_exists;
+        SELECT EXISTS(
+            SELECT 1 FROM public.users
+            WHERE suspension_case_id = v_candidate
+              AND id IS DISTINCT FROM p_user_id
+        ) INTO v_exists;
         IF NOT v_exists THEN
             RETURN v_candidate;
         END IF;
@@ -106,7 +94,10 @@ BEGIN
     LOOP
         v_attempt := v_attempt + 1;
         v_candidate := 'PV-' || LPAD((FLOOR(RANDOM() * 90000)::INTEGER + 10000)::TEXT, 5, '0');
-        SELECT EXISTS(SELECT 1 FROM public.users WHERE suspension_case_id = v_candidate) INTO v_exists;
+        SELECT EXISTS(
+            SELECT 1 FROM public.users
+            WHERE suspension_case_id = v_candidate
+        ) INTO v_exists;
         EXIT WHEN NOT v_exists OR v_attempt >= 12;
     END LOOP;
 
@@ -118,7 +109,43 @@ BEGIN
 END;
 $$;
 
--- 7. Trigger: revoke JWTs, set suspended_at & guarantee Case ID on restriction
+-- 5. Backfill existing suspended/under_review accounts cleanly & collision-free
+DO $$
+DECLARE
+    r RECORD;
+BEGIN
+    FOR r IN
+        SELECT id, status, suspension_type, suspension_case_id, suspended_at, suspended_until, suspension_reason
+        FROM public.users
+        WHERE status IN ('suspended', 'under_review')
+        ORDER BY created_at ASC NULLS LAST, id ASC
+    LOOP
+        UPDATE public.users
+        SET
+            suspension_type = COALESCE(
+                r.suspension_type,
+                CASE
+                    WHEN r.status = 'under_review' THEN 'under_review'
+                    WHEN r.suspended_until IS NOT NULL THEN 'temporary'
+                    ELSE 'permanent'
+                END
+            ),
+            suspension_case_id = COALESCE(
+                NULLIF(trim(r.suspension_case_id), ''),
+                public.generate_payvora_case_id(r.id)
+            ),
+            suspended_at = COALESCE(r.suspended_at, NOW()),
+            suspension_reason = COALESCE(NULLIF(trim(r.suspension_reason), ''), 'Policy Violation')
+        WHERE id = r.id;
+    END LOOP;
+END $$;
+
+-- 6. Unique index on non-null Case IDs for instant lookup (created after collision-safe backfill)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_suspension_case_id
+    ON public.users (suspension_case_id)
+    WHERE suspension_case_id IS NOT NULL;
+
+-- 7. Trigger: revoke JWTs, set suspended_at & guarantee unique Case ID on restriction
 CREATE OR REPLACE FUNCTION public.bump_user_token_version_on_suspend()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -134,7 +161,7 @@ BEGIN
         IF NEW.suspension_case_id IS NULL OR trim(NEW.suspension_case_id) = '' THEN
             NEW.suspension_case_id := COALESCE(
                 NULLIF(trim(OLD.suspension_case_id), ''),
-                'PV-' || UPPER(SUBSTRING(REPLACE(NEW.id::text, '-', ''), 1, 5))
+                public.generate_payvora_case_id(NEW.id)
             );
         END IF;
 

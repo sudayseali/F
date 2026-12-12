@@ -2208,6 +2208,8 @@ async function runAllSecurityTests() {
       suspMigSrc.includes("suspension_appeal_allowed") &&
       suspMigSrc.includes("generate_payvora_case_id") &&
       suspMigSrc.includes("trg_users_bump_token_version_on_suspend") &&
+      suspMigSrc.includes("DROP CONSTRAINT IF EXISTS users_status_check") &&
+      !suspMigSrc.includes("\\bstatus\\b") &&
       suspMigSrc.includes("case_id TEXT");
 
     const backendScopedSecurityOk =
