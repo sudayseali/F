@@ -156,7 +156,10 @@ let mockFailTelegramSendPhoto = false;
     });
   }
   if (url.startsWith("https://api.nowpayments.io/v1/min-amount")) {
-    return new Response(JSON.stringify({ min_amount: 1, fiat_equivalent: 1 }), {
+    const parsedUrl = new URL(url);
+    const currencyFrom = (parsedUrl.searchParams.get("currency_from") || "").toLowerCase();
+    const minVal = currencyFrom === "usdttrc20" ? 9.19 : 1;
+    return new Response(JSON.stringify({ min_amount: minVal, fiat_equivalent: minVal }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
@@ -3032,6 +3035,88 @@ async function runTests() {
     myCampShowsCampaign && cmpDetailLoads,
     "myCampShowsCampaign=true, cmpDetailLoads=true",
     `myCampShowsCampaign=${myCampShowsCampaign}, cmpDetailLoads=${cmpDetailLoads}`
+  );
+
+  // ------------------------------------------------------------------
+  // TEST 38: Live NOWPayments Network Minimum Sync & Smart Quick Buttons
+  // ------------------------------------------------------------------
+  await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_select_asset", {
+    provider: "nowpayments",
+  });
+  const callsBeforeTrc20 = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgAllEnabled,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: "en",
+    },
+    { id: "cb-dep-net-trc20", data: "dep:net:usdttrc20", message: { message_id: 980 } }
+  );
+  const trc20Call = sentTelegramCalls.slice(callsBeforeTrc20).at(-1);
+  const trc20Text = String(trc20Call?.body?.text || "");
+  const trc20Kb = JSON.stringify(trc20Call?.body?.reply_markup?.inline_keyboard || []);
+  const trc20SyncedOk =
+    trc20Text.includes("$9.19") &&
+    !trc20Text.includes("between <b>$5.00</b>") &&
+    !trc20Kb.includes('"dep:amt:5"') &&
+    trc20Kb.includes('"dep:amt:9.19"') &&
+    trc20Kb.includes('"dep:amt:10"') &&
+    trc20Kb.includes('"dep:prov:nowpayments"');
+
+  // Typing $5 for TRC20 rejects locally with $9.19 range guidance instead of failing at NOWPayments
+  const callsBeforeTrc20Low = sentTelegramCalls.length;
+  await handleAdvertiserMessage(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgAllEnabled,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: "en",
+    },
+    "5"
+  );
+  const trc20LowCall = sentTelegramCalls.slice(callsBeforeTrc20Low).at(-1);
+  const trc20LowText = String(trc20LowCall?.body?.text || "");
+  const trc20LowBlocked =
+    trc20LowText.includes("$9.19") && !trc20LowText.includes("Could not create NOWPayments invoice");
+
+  // BEP20 ($1 provider min < $5 platform min) still keeps $5.00 and $5 quick button
+  await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_select_asset", {
+    provider: "nowpayments",
+  });
+  const callsBeforeBep20 = sentTelegramCalls.length;
+  await handleAdvertiserCallback(
+    {
+      supabaseAdmin: db as any,
+      advertiser: reg2.advertiser,
+      wallet: reg2.wallet,
+      config: cfgAllEnabled,
+      chatId: reg2.advertiser.telegram_id,
+      clientIp: "127.0.0.1",
+      lang: "en",
+    },
+    { id: "cb-dep-net-bep20", data: "dep:net:usdtbsc", message: { message_id: 981 } }
+  );
+  const bep20Call = sentTelegramCalls.slice(callsBeforeBep20).at(-1);
+  const bep20Text = String(bep20Call?.body?.text || "");
+  const bep20Kb = JSON.stringify(bep20Call?.body?.reply_markup?.inline_keyboard || []);
+  const bep20KeepsFive =
+    bep20Text.includes("$5.00") &&
+    bep20Kb.includes('"dep:amt:5"') &&
+    !bep20Kb.includes("dep:prov:nowpayments");
+
+  recordTest(
+    "ADV-TEST-38",
+    "NOWPayments deposit prompt syncs live network minimum ($9.19 on TRC20), hides invalid $5 button, & keeps $5 on BEP20",
+    trc20SyncedOk && trc20LowBlocked && bep20KeepsFive,
+    "trc20Synced=true, trc20LowBlocked=true, bep20KeepsFive=true",
+    `trc20Synced=${trc20SyncedOk}, trc20LowBlocked=${trc20LowBlocked}, bep20KeepsFive=${bep20KeepsFive}`
   );
 
   // Summary

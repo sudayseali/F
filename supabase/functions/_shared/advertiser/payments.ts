@@ -281,6 +281,33 @@ export async function fetchSupportedFaucetPayAssets(): Promise<{
   return { ok: true, assets: configured };
 }
 
+/**
+ * Queries NOWPayments /v1/min-amount for a specific currency/network and returns
+ * the USD minimum rounded up to the nearest cent (or null if unavailable).
+ */
+export async function fetchNowPaymentsMinDepositUsd(
+  payCurrencyCode: string
+): Promise<number | null> {
+  const apiKey = cleanSecret("NOWPAYMENTS_API_KEY");
+  const code = String(payCurrencyCode || "").trim().toLowerCase();
+  if (!apiKey || !code) return null;
+
+  const baseUrl = getNowPaymentsBaseUrl();
+  try {
+    const minRes = await fetch(
+      `${baseUrl}/v1/min-amount?currency_from=${encodeURIComponent(code)}&currency_to=usd&fiat_equivalent=usd`,
+      { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(3500) }
+    );
+    if (!minRes.ok) return null;
+    const minJson = await minRes.json().catch(() => null);
+    const rawUsd = Number(minJson?.fiat_equivalent || 0);
+    if (!Number.isFinite(rawUsd) || rawUsd <= 0) return null;
+    return Math.ceil(rawUsd * 100) / 100;
+  } catch {
+    return null;
+  }
+}
+
 export async function createNowPaymentsDeposit(params: {
   amountUsd: number;
   payCurrencyCode: string;
@@ -305,23 +332,12 @@ export async function createNowPaymentsDeposit(params: {
   const baseUrl = getNowPaymentsBaseUrl();
 
   // Check provider minimum amount for selected pay currency
-  try {
-    const minRes = await fetch(
-      `${baseUrl}/v1/min-amount?currency_from=${encodeURIComponent(params.payCurrencyCode)}&currency_to=usd&fiat_equivalent=usd`,
-      { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(7000) }
-    );
-    if (minRes.ok) {
-      const minJson = await minRes.json().catch(() => null);
-      const minUsd = Number(minJson?.fiat_equivalent || 0);
-      if (minUsd > 0 && params.amountUsd < minUsd) {
-        return {
-          ok: false,
-          error: `Minimum amount for ${params.payCurrencyCode.toUpperCase()} is $${minUsd.toFixed(2)}.`,
-        };
-      }
-    }
-  } catch {
-    // Continue to payment creation where NOWPayments validates authoritatively
+  const minUsd = await fetchNowPaymentsMinDepositUsd(params.payCurrencyCode);
+  if (minUsd !== null && params.amountUsd < minUsd) {
+    return {
+      ok: false,
+      error: `Minimum amount for ${params.payCurrencyCode.toUpperCase()} is $${minUsd.toFixed(2)}.`,
+    };
   }
 
   try {

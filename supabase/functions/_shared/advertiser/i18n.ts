@@ -257,10 +257,12 @@ export interface AdvBotTexts {
   enterDepositAmountTitle: string;
   lblSelected: string;
   enterDepositAmountPrompt: (minStr: string, maxStr: string) => string;
+  networkMinNotice: (minStr: string) => string;
   depositRangeErr: (minStr: string, maxStr: string) => string;
   depositPositiveNumErr: string;
   nowCreateInvoiceErr: (errMsg: string) => string;
   btnTryAgain: string;
+  btnChangeNetwork: string;
   nowInvoiceTitle: string;
   lblOrderId: string;
   lblAmount: string;
@@ -494,11 +496,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Selected:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Tap a quick amount or type a USD amount between <b>$${minStr}</b> and <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>This network requires at least <b>$${minStr}</b> due to blockchain fees. Lower minimums ($5) are available on BEP20, Polygon, Solana, or FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ Deposit amount must be between <b>$${minStr}</b> and <b>$${maxStr}</b> USD. Please type another amount:`,
     depositPositiveNumErr: "❌ Please enter a valid positive USD amount (for example: <code>15</code> or <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ Could not create NOWPayments invoice: ${errMsg}`,
     btnTryAgain: "🔄 Try Again",
+    btnChangeNetwork: "🔀 Change Network",
     nowInvoiceTitle: "🧾 <b>NOWPayments Deposit Invoice</b>",
     lblOrderId: "🆔 <b>Order ID:</b>",
     lblAmount: "💵 <b>Amount:</b>",
@@ -748,11 +753,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "La Doortay:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Taabo qaddar diyaar ah ama qor lacag u dhaxaysa <b>$${minStr}</b> iyo <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Shabakaddan waxay khidmadda awgeed u baahan tahay ugu yaraan <b>$${minStr}</b>. Shabakadaha sida BEP20, Polygon, Solana ama FaucetPay waxay oggol yihiin $5.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ Qaddarka lacagtu waa inuu u dhexeeyaa <b>$${minStr}</b> iyo <b>$${maxStr}</b> USD. Fadlan qor qaddar kale:`,
     depositPositiveNumErr: "❌ Fadlan geli tiro sax ah oo togan (tusaale: <code>15</code> ama <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ Lama samayn karin biilka NOWPayments: ${errMsg}`,
     btnTryAgain: "🔄 Isku Day Mar Kale",
+    btnChangeNetwork: "🔀 Beddel Shabakadda",
     nowInvoiceTitle: "🧾 <b>Biilka Lacag Dhigashada NOWPayments</b>",
     lblOrderId: "🆔 <b>Lambarka Dalabka:</b>",
     lblAmount: "💵 <b>Qiimaha:</b>",
@@ -1002,11 +1010,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "المحدّد:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `اختر مبلغًا سريعًا أو اكتب مبلغًا بين <b>$${minStr}</b> و <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>تتطلب هذه الشبكة حدًا أدنى قدره <b>$${minStr}</b> بسبب رسوم الشبكة. تتوفر حدود أقل ($5) عبر BEP20 أو Polygon أو Solana أو FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ يجب أن يكون مبلغ الإيداع بين <b>$${minStr}</b> و <b>$${maxStr}</b> دولار. أعد إدخال المبلغ:`,
     depositPositiveNumErr: "❌ يُرجى إدخال مبلغ صحيح موجب (مثال: <code>15</code> أو <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ تعذّر إنشاء فاتورة NOWPayments: ${errMsg}`,
     btnTryAgain: "🔄 إعادة المحاولة",
+    btnChangeNetwork: "🔀 تغيير الشبكة",
     nowInvoiceTitle: "🧾 <b>فاتورة إيداع NOWPayments</b>",
     lblOrderId: "🆔 <b>رقم الطلب:</b>",
     lblAmount: "💵 <b>المبلغ:</b>",
@@ -1256,11 +1267,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Выбрано:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Выберите сумму или введите значение в USD от <b>$${minStr}</b> до <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Из-за комиссий сети минимум составляет <b>$${minStr}</b>. Пополнение от $5 доступно в сетях BEP20, Polygon, Solana и через FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ Сумма должна быть от <b>$${minStr}</b> до <b>$${maxStr}</b> USD. Введите корректную сумму:`,
     depositPositiveNumErr: "❌ Введите положительное число в USD (например: <code>15</code> или <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ Не удалось создать счёт NOWPayments: ${errMsg}`,
     btnTryAgain: "🔄 Повторить",
+    btnChangeNetwork: "🔀 Сменить сеть",
     nowInvoiceTitle: "🧾 <b>Счёт на оплату NOWPayments</b>",
     lblOrderId: "🆔 <b>ID заказа:</b>",
     lblAmount: "💵 <b>Сумма:</b>",
@@ -1510,11 +1524,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Seleccionado:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Elige un monto rápido o escribe un monto en USD entre <b>$${minStr}</b> y <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Esta red requiere al menos <b>$${minStr}</b> por comisiones. Hay mínimos desde $5 en BEP20, Polygon, Solana o FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ El depósito debe estar entre <b>$${minStr}</b> y <b>$${maxStr}</b> USD. Escribe otro monto:`,
     depositPositiveNumErr: "❌ Ingresa un monto válido positivo en USD (ej.: <code>15</code> o <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ No se pudo crear la factura de NOWPayments: ${errMsg}`,
     btnTryAgain: "🔄 Reintentar",
+    btnChangeNetwork: "🔀 Cambiar Red",
     nowInvoiceTitle: "🧾 <b>Factura de Depósito NOWPayments</b>",
     lblOrderId: "🆔 <b>Orden ID:</b>",
     lblAmount: "💵 <b>Monto:</b>",
@@ -1764,11 +1781,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Selecionado:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Escolha um valor rápido ou digite em USD entre <b>$${minStr}</b> e <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Esta rede exige pelo menos <b>$${minStr}</b> devido às taxas. Depósitos a partir de $5 estão disponíveis via BEP20, Polygon, Solana ou FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ O valor deve estar entre <b>$${minStr}</b> e <b>$${maxStr}</b> USD. Digite outro valor:`,
     depositPositiveNumErr: "❌ Digite um valor válido em USD (ex.: <code>15</code> ou <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ Não foi possível criar fatura NOWPayments: ${errMsg}`,
     btnTryAgain: "🔄 Tentar Novamente",
+    btnChangeNetwork: "🔀 Trocar Rede",
     nowInvoiceTitle: "🧾 <b>Fatura de Depósito NOWPayments</b>",
     lblOrderId: "🆔 <b>Pedido ID:</b>",
     lblAmount: "💵 <b>Valor:</b>",
@@ -2018,11 +2038,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "चयनित:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `त्वरित राशि चुनें या <b>$${minStr}</b> से <b>$${maxStr}</b> के बीच USD राशि टाइप करें:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>नेटवर्क शुल्क के कारण इस नेटवर्क के लिए न्यूनतम <b>$${minStr}</b> आवश्यक है। BEP20, Polygon, Solana या FaucetPay पर $5 से शुरू कर सकते हैं।</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ राशि <b>$${minStr}</b> और <b>$${maxStr}</b> USD के बीच होनी चाहिए। पुनः दर्ज करें:`,
     depositPositiveNumErr: "❌ कृपया सही सकारात्मक USD राशि दर्ज करें (उदाहरण: <code>15</code> या <code>25.50</code>)।",
     nowCreateInvoiceErr: (errMsg) => `❌ NOWPayments इनवॉइस नहीं बन सका: ${errMsg}`,
     btnTryAgain: "🔄 पुनः प्रयास करें",
+    btnChangeNetwork: "🔀 नेटवर्क बदलें",
     nowInvoiceTitle: "🧾 <b>NOWPayments जमा इनवॉइस</b>",
     lblOrderId: "🆔 <b>ऑर्डर आईडी:</b>",
     lblAmount: "💵 <b>राशि:</b>",
@@ -2272,11 +2295,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Dipilih:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Pilih nominal cepat atau ketik jumlah USD antara <b>$${minStr}</b> hingga <b>$${maxStr}</b>:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Jaringan ini mensyaratkan minimal <b>$${minStr}</b> karena biaya jaringan. Minimal $5 tersedia via BEP20, Polygon, Solana, atau FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ Jumlah deposit harus antara <b>$${minStr}</b> dan <b>$${maxStr}</b> USD. Masukkan jumlah lain:`,
     depositPositiveNumErr: "❌ Masukkan nominal USD positif yang valid (contoh: <code>15</code> atau <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ Gagal membuat tagihan NOWPayments: ${errMsg}`,
     btnTryAgain: "🔄 Coba Lagi",
+    btnChangeNetwork: "🔀 Ganti Jaringan",
     nowInvoiceTitle: "🧾 <b>Faktur Deposit NOWPayments</b>",
     lblOrderId: "🆔 <b>ID Pesanan:</b>",
     lblAmount: "💵 <b>Nominal:</b>",
@@ -2526,11 +2552,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Seçilen:",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Hızlı tutar seçin veya <b>$${minStr}</b> ile <b>$${maxStr}</b> arasında USD tutarı yazın:`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Ağ ücretleri nedeniyle bu ağda en az <b>$${minStr}</b> gereklidir. BEP20, Polygon, Solana veya FaucetPay üzerinden $5 ile yatırabilirsiniz.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ Tutar <b>$${minStr}</b> ile <b>$${maxStr}</b> USD arasında olmalıdır. Başka bir tutar girin:`,
     depositPositiveNumErr: "❌ Lütfen geçerli bir pozitif USD tutarı girin (örnek: <code>15</code> veya <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ NOWPayments faturası oluşturulamadı: ${errMsg}`,
     btnTryAgain: "🔄 Tekrar Dene",
+    btnChangeNetwork: "🔀 Ağ Değiştir",
     nowInvoiceTitle: "🧾 <b>NOWPayments Yatırma Faturası</b>",
     lblOrderId: "🆔 <b>Sipariş No:</b>",
     lblAmount: "💵 <b>Tutar:</b>",
@@ -2780,11 +2809,14 @@ export const ADV_BOT_TEXTS: Record<BotLang, AdvBotTexts> = {
     lblSelected: "Sélectionné :",
     enterDepositAmountPrompt: (minStr, maxStr) =>
       `Choisissez un montant rapide ou saisissez un montant USD entre <b>$${minStr}</b> et <b>$${maxStr}</b> :`,
+    networkMinNotice: (minStr) =>
+      `ℹ️ <i>Ce réseau exige au moins <b>$${minStr}</b> en raison des frais. Des dépôts dès $5 sont disponibles via BEP20, Polygon, Solana ou FaucetPay.</i>`,
     depositRangeErr: (minStr, maxStr) =>
       `❌ Le dépôt doit être compris entre <b>$${minStr}</b> et <b>$${maxStr}</b> USD. Saisissez un autre montant :`,
     depositPositiveNumErr: "❌ Veuillez saisir un montant positif valide en USD (ex. : <code>15</code> ou <code>25.50</code>).",
     nowCreateInvoiceErr: (errMsg) => `❌ Impossible de créer la facture NOWPayments : ${errMsg}`,
     btnTryAgain: "🔄 Réessayer",
+    btnChangeNetwork: "🔀 Changer de Réseau",
     nowInvoiceTitle: "🧾 <b>Facture de Dépôt NOWPayments</b>",
     lblOrderId: "🆔 <b>ID Commande :</b>",
     lblAmount: "💵 <b>Montant :</b>",

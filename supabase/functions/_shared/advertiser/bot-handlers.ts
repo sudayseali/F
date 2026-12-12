@@ -47,6 +47,7 @@ import {
   buildFaucetPayCheckoutUrl,
   createFaucetPayCallbackSignature,
   createNowPaymentsDeposit,
+  fetchNowPaymentsMinDepositUsd,
   fetchSupportedFaucetPayAssets,
   fetchSupportedNowPaymentsNetworks,
   isFaucetPayConfigured,
@@ -506,6 +507,70 @@ async function handleDepositProviderSelection(
   });
 }
 
+export function resolveEffectiveDepositMinUsd(
+  configMinUsd: number,
+  providerMinUsd: number | null | undefined,
+  maxUsd: number
+): { effectiveMinUsd: number; providerEnforced: boolean } {
+  const safeConfigMin = Math.max(0.5, Number.isFinite(configMinUsd) ? configMinUsd : 5.0);
+  const safeMax = Math.max(safeConfigMin, Number.isFinite(maxUsd) ? maxUsd : 500.5);
+  const cleanProviderMin = Number(providerMinUsd);
+  if (Number.isFinite(cleanProviderMin) && cleanProviderMin > safeConfigMin) {
+    const ceiled = Math.ceil(cleanProviderMin * 100) / 100;
+    return {
+      effectiveMinUsd: Math.min(safeMax, ceiled),
+      providerEnforced: true,
+    };
+  }
+  return {
+    effectiveMinUsd: Math.min(safeMax, safeConfigMin),
+    providerEnforced: false,
+  };
+}
+
+export function buildDepositQuickAmountRows(
+  effectiveMinUsd: number,
+  maxUsd: number,
+  cancelLabel: string
+): InlineButton[][] {
+  const presets = [5, 10, 25, 50, 100, 250];
+  const candidates: number[] = [];
+
+  if (Number.isFinite(effectiveMinUsd) && effectiveMinUsd > 0 && effectiveMinUsd <= maxUsd) {
+    const roundedMin = Math.round(effectiveMinUsd * 100) / 100;
+    if (!presets.some((p) => Math.abs(p - roundedMin) < 0.01)) {
+      candidates.push(roundedMin);
+    }
+  }
+
+  for (const amt of presets) {
+    if (amt >= effectiveMinUsd && amt <= maxUsd) {
+      candidates.push(amt);
+    }
+  }
+
+  if (candidates.length === 0 && maxUsd > 0) {
+    candidates.push(Math.round(Math.min(effectiveMinUsd, maxUsd) * 100) / 100);
+  }
+
+  const makeBtn = (val: number): InlineButton => {
+    const label = Number.isInteger(val) ? `$${val}` : `$${val.toFixed(2)}`;
+    const cbVal = Number.isInteger(val) ? String(val) : val.toFixed(2);
+    return { text: label, callback_data: `dep:amt:${cbVal}` };
+  };
+
+  const rows: InlineButton[][] = [];
+  const firstRowCount = candidates.length > 4 ? Math.min(4, candidates.length) : candidates.length;
+  if (firstRowCount > 0) {
+    rows.push(candidates.slice(0, firstRowCount).map(makeBtn));
+  }
+  for (let i = firstRowCount; i < candidates.length; i += 4) {
+    rows.push(candidates.slice(i, i + 4).map(makeBtn));
+  }
+  rows.push([{ text: cancelLabel, callback_data: "menu:deposit" }]);
+  return rows;
+}
+
 async function promptDepositAmount(
   ctx: AdvertiserBotContext,
   provider: "nowpayments" | "faucetpay",
@@ -536,37 +601,52 @@ async function promptDepositAmount(
     return;
   }
 
+  const providerMinUsd =
+    provider === "nowpayments"
+      ? await fetchNowPaymentsMinDepositUsd(option.providerCode)
+      : null;
+
+  const { effectiveMinUsd, providerEnforced } = resolveEffectiveDepositMinUsd(
+    config.min_deposit_usd,
+    providerMinUsd,
+    config.max_deposit_usd
+  );
+
   await saveBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id, "deposit_enter_amount", {
     provider,
     asset: option.asset,
     network: option.network,
     providerCode: option.providerCode,
     label: option.label,
+    effectiveMinUsd,
   });
 
-  const minAmt = config.min_deposit_usd;
+  const promptLines = [
+    t.enterDepositAmountTitle,
+    `${t.lblSelected} <b>${escapeHtml(option.label)}</b>`,
+    "",
+    t.enterDepositAmountPrompt(effectiveMinUsd.toFixed(2), config.max_deposit_usd.toFixed(2)),
+  ];
+  if (providerEnforced) {
+    promptLines.push("", t.networkMinNotice(effectiveMinUsd.toFixed(2)));
+  }
+
+  const quickRows = buildDepositQuickAmountRows(
+    effectiveMinUsd,
+    config.max_deposit_usd,
+    t.btnCancel
+  );
+  if (provider === "nowpayments" && providerEnforced) {
+    // Offer direct network switch right above Cancel if this network has a higher fee minimum
+    quickRows.splice(quickRows.length - 1, 0, [
+      { text: t.btnChangeNetwork, callback_data: "dep:prov:nowpayments" },
+    ]);
+  }
 
   await sendLoggedAdvertiserMessage(supabaseAdmin, {
     telegramId: chatId,
-    text: [
-      t.enterDepositAmountTitle,
-      `${t.lblSelected} <b>${escapeHtml(option.label)}</b>`,
-      "",
-      t.enterDepositAmountPrompt(minAmt.toFixed(2), config.max_deposit_usd.toFixed(2)),
-    ].join("\n"),
-    inlineKeyboard: [
-      [
-        { text: "$5", callback_data: "dep:amt:5" },
-        { text: "$10", callback_data: "dep:amt:10" },
-        { text: "$25", callback_data: "dep:amt:25" },
-        { text: "$50", callback_data: "dep:amt:50" },
-      ],
-      [
-        { text: "$100", callback_data: "dep:amt:100" },
-        { text: "$250", callback_data: "dep:amt:250" },
-      ],
-      [{ text: t.btnCancel, callback_data: "menu:deposit" }],
-    ],
+    text: promptLines.join("\n"),
+    inlineKeyboard: quickRows,
     editMessageId,
   });
 }
@@ -592,14 +672,24 @@ async function createAndShowDepositInvoice(
     return;
   }
 
-  const minAmt = config.min_deposit_usd;
+  const sessionMin = Number(sessionDraft.effectiveMinUsd);
+  const minAmt =
+    Number.isFinite(sessionMin) && sessionMin > config.min_deposit_usd
+      ? sessionMin
+      : config.min_deposit_usd;
   const amountUsd = Math.round(rawUsdAmount * 100) / 100;
 
   if (!Number.isFinite(amountUsd) || amountUsd < minAmt || amountUsd > config.max_deposit_usd) {
+    const errButtons: InlineButton[][] = [];
+    if (provider === "nowpayments") {
+      errButtons.push([{ text: t.btnChangeNetwork, callback_data: "dep:prov:nowpayments" }]);
+    }
+    errButtons.push([{ text: t.btnCancel, callback_data: "menu:deposit" }]);
+
     await sendLoggedAdvertiserMessage(supabaseAdmin, {
       telegramId: chatId,
       text: t.depositRangeErr(minAmt.toFixed(2), config.max_deposit_usd.toFixed(2)),
-      inlineKeyboard: [[{ text: t.btnCancel, callback_data: "menu:deposit" }]],
+      inlineKeyboard: errButtons,
     });
     return;
   }
@@ -622,7 +712,8 @@ async function createAndShowDepositInvoice(
         telegramId: chatId,
         text: t.nowCreateInvoiceErr(escapeHtml(created.error || "Unknown error")),
         inlineKeyboard: [
-          [{ text: t.btnTryAgain, callback_data: "dep:prov:nowpayments" }],
+          [{ text: t.btnTryAgain, callback_data: `dep:net:${providerCode}` }],
+          [{ text: t.btnChangeNetwork, callback_data: "dep:prov:nowpayments" }],
           [{ text: t.btnMainMenu, callback_data: "menu:home" }],
         ],
         editMessageId,
