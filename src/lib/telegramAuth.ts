@@ -1,3 +1,31 @@
+export type SuspensionType = 'temporary' | 'permanent' | 'under_review';
+
+export interface SuspensionTicketSummary {
+  id: string;
+  reference: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: 'open' | 'in_progress' | 'resolved' | 'closed' | string;
+  admin_reply: string | null;
+  replied_at: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface AccountSuspensionInfo {
+  status: 'suspended' | 'under_review' | string;
+  suspension_type: SuspensionType;
+  reason: string;
+  notes?: string | null;
+  case_id: string;
+  suspended_at?: string | null;
+  suspended_until?: string | null;
+  appeal_allowed: boolean;
+  preferred_language?: string | null;
+  tickets?: SuspensionTicketSummary[];
+}
+
 export interface AuthAttemptOutcome {
   kind: 'success' | 'channel_gate' | 'vpn_blocked' | 'fatal' | 'transient';
   retryable: boolean;

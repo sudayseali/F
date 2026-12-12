@@ -2165,6 +2165,104 @@ async function runAllSecurityTests() {
     );
   }
 
+  // REMED-42: Account Suspended / Under Review UX, 3-state Case ID tracking, & Scoped Support Appeals
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const { SUPPORTED_LANGUAGES } = await import("../src/i18n/languages.ts");
+    const { APP_TRANSLATIONS } = await import("../src/i18n/translations.ts");
+
+    const suspMigSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260614000000_account_suspension_management.sql"),
+      "utf8"
+    );
+    const sharedAuthSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/auth.ts"),
+      "utf8"
+    );
+    const authFnSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/auth/index.ts"),
+      "utf8"
+    );
+    const supportFnSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/support/index.ts"),
+      "utf8"
+    );
+    const adminApiSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/admin_api/index.ts"),
+      "utf8"
+    );
+    const tgCtxSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/contexts/TelegramContext.tsx"),
+      "utf8"
+    );
+    const suspScreenSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/components/AccountSuspendedScreen.tsx"),
+      "utf8"
+    );
+
+    const migHasSuspensionSchema =
+      suspMigSrc.includes("suspension_type") &&
+      suspMigSrc.includes("suspension_case_id") &&
+      suspMigSrc.includes("suspended_until") &&
+      suspMigSrc.includes("suspension_appeal_allowed") &&
+      suspMigSrc.includes("generate_payvora_case_id") &&
+      suspMigSrc.includes("trg_users_bump_token_version_on_suspend") &&
+      suspMigSrc.includes("case_id TEXT");
+
+    const backendScopedSecurityOk =
+      sharedAuthSrc.includes("verifySuspendedSupportRequest") &&
+      sharedAuthSrc.includes("payvora_suspended_support") &&
+      sharedAuthSrc.includes("suspended_support") &&
+      sharedAuthSrc.includes("user.status === 'suspended'") &&
+      authFnSrc.includes("temporary_suspension_expired") &&
+      authFnSrc.includes("support_token") &&
+      authFnSrc.includes('code: "ACCOUNT_SUSPENDED"') &&
+      supportFnSrc.includes("verifySuspendedSupportRequest") &&
+      supportFnSrc.includes("APPEAL_NOT_ALLOWED") &&
+      supportFnSrc.includes('.eq("user_id", user.id)') &&
+      adminApiSrc.includes("suspension_type") &&
+      adminApiSrc.includes("suspension_appeal_allowed");
+
+    const uxAndThreeStatesOk =
+      tgCtxSrc.includes("AccountSuspendedScreen") &&
+      tgCtxSrc.includes("suspendedAccount") &&
+      tgCtxSrc.includes("ACCOUNT_SUSPENDED") &&
+      suspScreenSrc.includes("ShieldHeroGraphic") &&
+      suspScreenSrc.includes("handleCopyCaseId") &&
+      suspScreenSrc.includes("handleSendAppeal") &&
+      suspScreenSrc.includes("showDetailsModal") &&
+      suspScreenSrc.includes("s.contactSupportBtn") &&
+      suspScreenSrc.includes("s.viewDetailsBtn") &&
+      !suspScreenSrc.includes("Retry Verification") &&
+      !suspScreenSrc.includes("Authentication Failed") &&
+      !suspScreenSrc.includes("Open in @PayvoraBot");
+
+    const allLangsHaveSuspensionCopy = SUPPORTED_LANGUAGES.every((langMeta) => {
+      const dict = APP_TRANSLATIONS[langMeta.code]?.suspension;
+      return Boolean(
+        dict &&
+          dict.titlePrefix &&
+          dict.titleSuspendedHighlight &&
+          dict.typeTemporary &&
+          dict.typePermanent &&
+          dict.typeUnderReview &&
+          dict.contactSupportBtn &&
+          dict.viewDetailsBtn &&
+          dict.caseIdLabel
+      );
+    });
+
+    recordTest(
+      "REMED-42",
+      "Account Suspended / Under Review UI replaces Authentication Failed across 3 restriction states with Case ID & scoped appeals",
+      "Account Moderation & UX",
+      migHasSuspensionSchema && backendScopedSecurityOk && uxAndThreeStatesOk && allLangsHaveSuspensionCopy,
+      "Schema + Scoped Support JWT + 3-State UX + 10-Language Suspension Copy",
+      `Mig=${migHasSuspensionSchema}, Backend=${backendScopedSecurityOk}, UX=${uxAndThreeStatesOk}, i18n=${allLangsHaveSuspensionCopy}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

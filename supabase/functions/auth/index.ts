@@ -2,7 +2,7 @@
 // Secure Telegram WebApp Authentication, Referral Attribution, Channel Gate & Session Edge Function
 
 import * as jose from "https://esm.sh/jose@4.15.9";
-import { handleCors } from "../_shared/cors.ts";
+import { handleCors, getCorsHeaders } from "../_shared/cors.ts";
 import { verifyTelegramInitData } from "../_shared/telegram-verification.ts";
 import { checkTelegramChannelMembership } from "../_shared/channel-check.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
@@ -24,6 +24,11 @@ function isMissingColumnError(err: any, columnName?: string): boolean {
   return columnName
     ? new RegExp(`column .*${columnName}.* does not exist|could not find the '${columnName}' column`, "i").test(msg)
     : /column .* does not exist|could not find the '.*' column/i.test(msg);
+}
+
+function buildFallbackCaseId(userId: string): string {
+  const cleanHex = String(userId || "").replace(/-/g, "").toUpperCase();
+  return `PV-${cleanHex.slice(0, 5) || "10482"}`;
 }
 
 Deno.serve(async (req: Request) => {
@@ -87,15 +92,18 @@ Deno.serve(async (req: Request) => {
       throw new AppError("Too many login attempts for this account. Please wait a minute.", 429, "RATE_LIMIT_EXCEEDED");
     }
 
-    // 2. Lookup existing user by telegram_id (resilient if channel_joined / token_version / preferred_language migrations are pending)
+    // 2. Lookup existing user by telegram_id (resilient if optional migrations are pending)
     let hasChannelJoinedCol = true;
     let hasTokenVersionCol = true;
     let hasPreferredLangCol = true;
+    let hasSuspensionCols = true;
     let existingUser: any = null;
 
     const lookupRes = await supabaseAdmin
       .from("users")
-      .select("id, status, channel_joined, token_version, preferred_language, wallet_balance, total_earned, total_withdrawn")
+      .select(
+        "id, status, channel_joined, token_version, preferred_language, wallet_balance, total_earned, total_withdrawn, suspension_type, suspension_reason, suspension_case_id, suspended_at, suspended_until, suspension_appeal_allowed, suspension_notes"
+      )
       .eq("telegram_id", tgUser.id)
       .maybeSingle();
 
@@ -104,6 +112,8 @@ Deno.serve(async (req: Request) => {
         hasChannelJoinedCol = !isMissingColumnError(lookupRes.error, "channel_joined");
         hasTokenVersionCol = !isMissingColumnError(lookupRes.error, "token_version");
         hasPreferredLangCol = !isMissingColumnError(lookupRes.error, "preferred_language");
+        hasSuspensionCols = !isMissingColumnError(lookupRes.error, "suspension_type") &&
+          !isMissingColumnError(lookupRes.error, "suspension_case_id");
         const fallbackCols = [
           "id",
           "status",
@@ -121,10 +131,9 @@ Deno.serve(async (req: Request) => {
           .maybeSingle();
 
         if (fallbackLookup.error) {
-          // Last-resort minimal schema lookup
           const minimalLookup = await supabaseAdmin
             .from("users")
-            .select("id")
+            .select("id, status")
             .eq("telegram_id", tgUser.id)
             .maybeSingle();
           if (minimalLookup.error) throw minimalLookup.error;
@@ -141,16 +150,155 @@ Deno.serve(async (req: Request) => {
 
     const isNewUser = !existingUser;
 
-    // Check account status if existing
-    if (existingUser && existingUser.status === "suspended") {
+    // Auto-lift expired temporary suspensions before blocking login
+    if (
+      existingUser &&
+      existingUser.status === "suspended" &&
+      existingUser.suspension_type === "temporary" &&
+      existingUser.suspended_until
+    ) {
+      const untilMs = Date.parse(String(existingUser.suspended_until));
+      if (Number.isFinite(untilMs) && untilMs <= Date.now()) {
+        const { error: liftErr } = await supabaseAdmin
+          .from("users")
+          .update({
+            status: "active",
+            suspension_type: null,
+            suspension_reason: null,
+            suspended_until: null,
+            suspension_notes: null,
+            suspension_reviewed_at: new Date().toISOString(),
+          })
+          .eq("id", existingUser.id);
+        if (!liftErr) {
+          existingUser.status = "active";
+          existingUser.suspension_type = null;
+          existingUser.suspension_reason = null;
+          existingUser.suspended_until = null;
+          existingUser.suspension_notes = null;
+          await logAuditEvent({
+            actorId: existingUser.id,
+            actorType: "system",
+            action: "temporary_suspension_expired",
+            targetType: "user",
+            targetId: existingUser.id,
+            details: { telegram_id: tgUser.id, case_id: existingUser.suspension_case_id || null },
+            ipAddress: clientIp,
+          });
+        }
+      }
+    }
+
+    // Check restricted account status (suspended or under_review)
+    if (existingUser && (existingUser.status === "suspended" || existingUser.status === "under_review")) {
+      const resolvedType: "temporary" | "permanent" | "under_review" =
+        existingUser.status === "under_review" || existingUser.suspension_type === "under_review"
+          ? "under_review"
+          : existingUser.suspension_type === "temporary" || Boolean(existingUser.suspended_until)
+          ? "temporary"
+          : "permanent";
+
+      const caseId =
+        typeof existingUser.suspension_case_id === "string" && existingUser.suspension_case_id.trim().length > 0
+          ? existingUser.suspension_case_id.trim()
+          : buildFallbackCaseId(existingUser.id);
+
+      if (hasSuspensionCols && !existingUser.suspension_case_id) {
+        try {
+          await supabaseAdmin
+            .from("users")
+            .update({ suspension_case_id: caseId })
+            .eq("id", existingUser.id);
+        } catch {
+          // Non-blocking fallback
+        }
+      }
+
+      const { data: ticketRows } = await supabaseAdmin
+        .from("support_messages")
+        .select("id, category, subject, message, status, admin_reply, replied_at, created_at, updated_at")
+        .eq("user_id", existingUser.id)
+        .order("created_at", { ascending: false })
+        .limit(10);
+
+      const formattedTickets = (ticketRows || []).map((row: any) => ({
+        id: row.id,
+        reference: `SUP-${String(row.id || "").slice(0, 8).toUpperCase()}`,
+        category: row.category,
+        subject: row.subject,
+        message: row.message,
+        status: row.status,
+        admin_reply: row.admin_reply || null,
+        replied_at: row.replied_at || null,
+        created_at: row.created_at,
+        updated_at: row.updated_at || row.created_at,
+      }));
+
+      const secret = new TextEncoder().encode(JWT_SECRET);
+      const tokenVersion = Number(existingUser.token_version ?? 1);
+      const supportToken = await new jose.SignJWT({
+        aud: "payvora_suspended_support",
+        role: "suspended_support",
+        sub: existingUser.id,
+        tv: Number.isFinite(tokenVersion) && tokenVersion >= 1 ? tokenVersion : 1,
+        tg_id: tgUser.id,
+      })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuedAt()
+        .setExpirationTime("2h")
+        .sign(secret);
+
+      const resolvedRestrictedLang = isSupportedBotLang(existingUser.preferred_language)
+        ? existingUser.preferred_language
+        : isSupportedBotLang(rawPreferredLanguage)
+        ? rawPreferredLanguage.trim().toLowerCase()
+        : resolveBotLanguage(tgUser.language_code);
+
       await logAuditEvent({
         actorId: existingUser.id,
         actorType: "user",
         action: "auth_attempt_suspended_user",
-        details: { telegram_id: tgUser.id },
+        details: {
+          telegram_id: tgUser.id,
+          suspension_type: resolvedType,
+          case_id: caseId,
+        },
         ipAddress: clientIp,
       });
-      throw new AppError("This account has been suspended. Please contact support.", 403, "ACCOUNT_SUSPENDED");
+
+      const headers = getCorsHeaders(req);
+      return new Response(
+        JSON.stringify({
+          success: false,
+          error:
+            resolvedType === "under_review"
+              ? "Your account is currently under security review."
+              : "This account has been suspended. Please contact support.",
+          code: "ACCOUNT_SUSPENDED",
+          account_restricted: true,
+          support_token: supportToken,
+          suspension: {
+            status: existingUser.status,
+            suspension_type: resolvedType,
+            reason: existingUser.suspension_reason || "Policy Violation",
+            notes: existingUser.suspension_notes || null,
+            case_id: caseId,
+            suspended_at: existingUser.suspended_at || null,
+            suspended_until: existingUser.suspended_until || null,
+            appeal_allowed: existingUser.suspension_appeal_allowed !== false,
+            preferred_language: resolvedRestrictedLang,
+            tickets: formattedTickets,
+          },
+          timestamp: new Date().toISOString(),
+        }),
+        {
+          status: 403,
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+          },
+        }
+      );
     }
 
     // 3. Upsert User Profile securely via Server Admin Client (resilient across schema versions)

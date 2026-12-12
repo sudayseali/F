@@ -14,9 +14,11 @@ import {
   classifyAuthResponse,
   runWithTransientRetry,
   type AuthAttemptOutcome,
+  type AccountSuspensionInfo,
 } from '../lib/telegramAuth';
 import { SplashScreen, type StartupStage } from '../components/SplashScreen';
 import { ChannelJoinGate } from '../components/ChannelJoinGate';
+import { AccountSuspendedScreen } from '../components/AccountSuspendedScreen';
 import { APP_CONFIG } from '../config/appConfig';
 import {
   type BotLang,
@@ -194,6 +196,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const [runtimeConfig, setRuntimeConfig] = useState<RuntimeAppConfig>(DEFAULT_RUNTIME_CONFIG);
   const [authError, setAuthError] = useState<string | null>(null);
   const [channelGate, setChannelGate] = useState<ChannelGateState | null>(null);
+  const [suspendedAccount, setSuspendedAccount] = useState<AccountSuspensionInfo | null>(null);
+  const [suspendedSupportToken, setSuspendedSupportToken] = useState<string | null>(null);
   const [isVerifyingChannel, setIsVerifyingChannel] = useState(false);
   const [isRetryingAuth, setIsRetryingAuth] = useState(false);
   const [isVpnBlock, setIsVpnBlock] = useState(false);
@@ -245,7 +249,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         error = fallback.error;
       }
 
-      if (data && !error && data.status !== 'suspended') {
+      if (data && !error && data.status !== 'suspended' && data.status !== 'under_review') {
         const serverLang = applyServerLanguage(data.preferred_language);
         const mapped: TelegramUser = {
           id: data.telegram_id,
@@ -406,6 +410,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             clearSupabaseToken();
             setUser(null);
             setChannelGate(null);
+            setSuspendedAccount(null);
+            setSuspendedSupportToken(null);
             setIsVpnBlock(true);
             return;
           }
@@ -415,6 +421,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             clearSupabaseToken();
             setUser(null);
             setAuthError(null);
+            setSuspendedAccount(null);
+            setSuspendedSupportToken(null);
             setIsVpnBlock(false);
 
             const cleanHandle = (payloadData.channel_username || 'PayvoraCommunity').replace(/^@/, '');
@@ -435,6 +443,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
           if (outcome.kind === 'success') {
             setStartupStage('sync');
             setChannelGate(null);
+            setSuspendedAccount(null);
+            setSuspendedSupportToken(null);
             setIsVpnBlock(false);
             const payloadData = outcome.data;
             const token = payloadData?.access_token;
@@ -496,6 +506,53 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             }
             setAuthError(null);
           } else {
+            const rawPayload = outcome.data;
+            const isSuspendedOutcome =
+              outcome.kind === 'fatal' &&
+              (outcome.code === 'ACCOUNT_SUSPENDED' ||
+                outcome.code === 'ACCOUNT_UNDER_REVIEW' ||
+                rawPayload?.account_restricted === true);
+
+            if (isSuspendedOutcome) {
+              const rawSusp = rawPayload?.suspension;
+              const resolvedType: AccountSuspensionInfo['suspension_type'] =
+                rawSusp?.suspension_type === 'temporary' ||
+                rawSusp?.suspension_type === 'under_review' ||
+                rawSusp?.suspension_type === 'permanent'
+                  ? rawSusp.suspension_type
+                  : outcome.code === 'ACCOUNT_UNDER_REVIEW' || rawSusp?.status === 'under_review'
+                  ? 'under_review'
+                  : rawSusp?.suspended_until
+                  ? 'temporary'
+                  : 'permanent';
+
+              if (rawSusp?.preferred_language) {
+                applyServerLanguage(rawSusp.preferred_language);
+              }
+
+              clearSupabaseToken();
+              setUser(null);
+              setChannelGate(null);
+              setIsVpnBlock(false);
+              setAuthError(null);
+              setSuspendedSupportToken(
+                typeof rawPayload?.support_token === 'string' ? rawPayload.support_token : null
+              );
+              setSuspendedAccount({
+                status: rawSusp?.status || (resolvedType === 'under_review' ? 'under_review' : 'suspended'),
+                suspension_type: resolvedType,
+                reason: rawSusp?.reason || 'Policy Violation',
+                notes: rawSusp?.notes || null,
+                case_id: rawSusp?.case_id || 'PV-10482',
+                suspended_at: rawSusp?.suspended_at || null,
+                suspended_until: rawSusp?.suspended_until || null,
+                appeal_allowed: rawSusp?.appeal_allowed !== false,
+                preferred_language: rawSusp?.preferred_language || null,
+                tickets: Array.isArray(rawSusp?.tickets) ? rawSusp.tickets : [],
+              });
+              return;
+            }
+
             const errorMsg = outcome.error || "Failed to authenticate session with server.";
             console.warn("Telegram authentication failed:", {
               kind: outcome.kind,
@@ -506,6 +563,8 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             clearSupabaseToken();
             setUser(null);
             setChannelGate(null);
+            setSuspendedAccount(null);
+            setSuspendedSupportToken(null);
             setIsVpnBlock(false);
             setAuthError(errorMsg);
           }
@@ -514,10 +573,14 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
           clearSupabaseToken();
           setUser(null);
           setChannelGate(null);
+          setSuspendedAccount(null);
+          setSuspendedSupportToken(null);
           setAuthError(e?.message || "Authentication error");
         }
       } else {
         setIsInsideTelegram(false);
+        setSuspendedAccount(null);
+        setSuspendedSupportToken(null);
         setStartupStage('sync');
         // Outside Telegram WebApp: ONLY restore if a valid non-expired signed JWT exists for the owner.
         const validToken = getSupabaseToken();
@@ -604,6 +667,16 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         verificationError={channelGate.error}
         isVerifying={isVerifyingChannel}
         onVerify={() => initTelegram({ isChannelRetry: true })}
+      />
+    );
+  } else if (suspendedAccount) {
+    mainView = (
+      <AccountSuspendedScreen
+        suspension={suspendedAccount}
+        supportToken={suspendedSupportToken}
+        onRefreshStatus={async () => {
+          await initTelegram();
+        }}
       />
     );
   } else if (!user) {

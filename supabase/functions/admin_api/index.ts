@@ -390,11 +390,18 @@ Deno.serve(async (req: Request) => {
       let query = supabaseAdmin.from("users").select("*", { count: "exact" });
       if (statusFilter === "active" || statusFilter === "suspended") {
         query = query.eq("status", statusFilter);
+      } else if (statusFilter === "under_review") {
+        query = query.or("status.eq.under_review,suspension_type.eq.under_review");
+      } else if (statusFilter === "temporary" || statusFilter === "permanent") {
+        query = query.eq("status", "suspended").eq("suspension_type", statusFilter);
       }
       if (cleanSearch) {
         const filters = [`username.ilike.%${cleanSearch}%`, `first_name.ilike.%${cleanSearch}%`];
         if (/^\d+$/.test(cleanSearch)) {
           filters.push(`telegram_id.eq.${cleanSearch}`);
+        }
+        if (/^pv-[a-z0-9]+$/i.test(cleanSearch)) {
+          filters.push(`suspension_case_id.ilike.${cleanSearch}`);
         }
         query = query.or(filters.join(","));
       }
@@ -601,29 +608,92 @@ Deno.serve(async (req: Request) => {
 
     if (action === "update_user_status") {
       const admin = await verifyAdminRequest(req, "manage_users");
-      const { userId, status, reason } = body;
+      const { userId, status, reason, suspensionType, durationDays, suspendedUntil, appealAllowed, notes } = body;
 
       if (!userId || !isValidUuid(userId)) throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
-      if (!["active", "suspended"].includes(status)) throw new AppError("Invalid status value.", 400, "INVALID_STATUS");
+      if (!["active", "suspended", "under_review"].includes(status)) {
+        throw new AppError("Invalid status value.", 400, "INVALID_STATUS");
+      }
 
-      const updateFields: Record<string, unknown> = { status };
-      if (status === "suspended") {
+      const isRestricting = status === "suspended" || status === "under_review";
+      const resolvedSuspensionType: "temporary" | "permanent" | "under_review" | null = !isRestricting
+        ? null
+        : status === "under_review" || suspensionType === "under_review"
+        ? "under_review"
+        : suspensionType === "temporary"
+        ? "temporary"
+        : "permanent";
+
+      const cleanReason = sanitizeString(
+        reason || (resolvedSuspensionType === "under_review" ? "Security Verification Review" : "Policy Violation"),
+        160
+      ).trim();
+      const cleanNotes = notes ? sanitizeString(notes, 500).trim() : null;
+      const resolvedAppealAllowed = appealAllowed === undefined ? true : Boolean(appealAllowed);
+
+      let resolvedUntilIso: string | null = null;
+      if (resolvedSuspensionType === "temporary") {
+        if (typeof suspendedUntil === "string" && suspendedUntil.trim()) {
+          const parsedUntil = Date.parse(suspendedUntil);
+          if (Number.isFinite(parsedUntil) && parsedUntil > Date.now()) {
+            resolvedUntilIso = new Date(parsedUntil).toISOString();
+          }
+        }
+        if (!resolvedUntilIso) {
+          const rawDays = Number(durationDays);
+          const safeDays = Number.isFinite(rawDays) && rawDays >= 1 ? Math.min(3650, Math.round(rawDays)) : 7;
+          resolvedUntilIso = new Date(Date.now() + safeDays * 86400 * 1000).toISOString();
+        }
+      }
+
+      let resolvedCaseId: string | null = null;
+      const updateFields: Record<string, unknown> = {
+        status: isRestricting ? "suspended" : "active",
+      };
+
+      if (isRestricting) {
         const { data: currUser } = await supabaseAdmin
           .from("users")
-          .select("token_version")
+          .select("token_version, suspension_case_id")
           .eq("id", userId)
           .maybeSingle();
         if (currUser && currUser.token_version !== undefined) {
           updateFields.token_version = Number(currUser.token_version || 1) + 1;
         }
+        resolvedCaseId =
+          (typeof currUser?.suspension_case_id === "string" && currUser.suspension_case_id.trim()) ||
+          `PV-${String(userId).replace(/-/g, "").slice(0, 5).toUpperCase()}`;
+
+        updateFields.suspension_type = resolvedSuspensionType;
+        updateFields.suspension_reason = cleanReason || "Policy Violation";
+        updateFields.suspension_case_id = resolvedCaseId;
+        updateFields.suspended_at = new Date().toISOString();
+        updateFields.suspended_until = resolvedUntilIso;
+        updateFields.suspension_appeal_allowed = resolvedAppealAllowed;
+        updateFields.suspension_notes = cleanNotes;
+      } else {
+        updateFields.suspension_type = null;
+        updateFields.suspension_reason = null;
+        updateFields.suspended_until = null;
+        updateFields.suspension_notes = null;
+        updateFields.suspension_appeal_allowed = true;
+        updateFields.suspension_reviewed_at = new Date().toISOString();
       }
 
-      const { error } = await supabaseAdmin
+      let updRes = await supabaseAdmin
         .from("users")
         .update(updateFields)
         .eq("id", userId);
 
-      if (error) throw error;
+      if (updRes.error && /column .* does not exist|could not find/i.test(String(updRes.error.message || ""))) {
+        const legacyUpdate: Record<string, unknown> = {
+          status: updateFields.status,
+          ...(updateFields.token_version !== undefined ? { token_version: updateFields.token_version } : {}),
+        };
+        updRes = await supabaseAdmin.from("users").update(legacyUpdate).eq("id", userId);
+      }
+
+      if (updRes.error) throw updRes.error;
 
       await logAuditEvent({
         actorId: admin.id,
@@ -631,11 +701,29 @@ Deno.serve(async (req: Request) => {
         action: `user_status_${status}`,
         targetType: "user",
         targetId: userId,
-        details: { status, reason: sanitizeString(reason || "") },
+        details: {
+          status: updateFields.status,
+          suspensionType: resolvedSuspensionType,
+          caseId: resolvedCaseId,
+          suspendedUntil: resolvedUntilIso,
+          appealAllowed: resolvedAppealAllowed,
+          reason: cleanReason,
+        },
         ipAddress: clientIp,
       });
 
-      return successResponse({ message: `User status updated to ${status}.` }, 200, req);
+      return successResponse(
+        {
+          message: `User status updated to ${status}.`,
+          status: updateFields.status,
+          suspensionType: resolvedSuspensionType,
+          caseId: resolvedCaseId,
+          suspendedUntil: resolvedUntilIso,
+          appealAllowed: resolvedAppealAllowed,
+        },
+        200,
+        req
+      );
     }
 
     if (action === "revoke_user_sessions") {
@@ -3436,11 +3524,27 @@ Deno.serve(async (req: Request) => {
       }
 
       const cleanReason = sanitizeString(body.reason || "Multi-account fraud cluster enforcement", 250);
-      const { data: updatedUsers, error } = await supabaseAdmin
+      let clusterUpdate = await supabaseAdmin
         .from("users")
-        .update({ status: "suspended" })
+        .update({
+          status: "suspended",
+          suspension_type: "permanent",
+          suspension_reason: cleanReason,
+          suspended_at: new Date().toISOString(),
+          suspension_appeal_allowed: body.appealAllowed === true,
+        })
         .in("id", validIds)
         .select("id");
+
+      if (clusterUpdate.error && /column .* does not exist|could not find/i.test(String(clusterUpdate.error.message || ""))) {
+        clusterUpdate = await supabaseAdmin
+          .from("users")
+          .update({ status: "suspended" })
+          .in("id", validIds)
+          .select("id");
+      }
+
+      const { data: updatedUsers, error } = clusterUpdate;
 
       if (error) throw error;
 
