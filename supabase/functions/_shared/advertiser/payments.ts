@@ -281,9 +281,56 @@ export async function fetchSupportedFaucetPayAssets(): Promise<{
   return { ok: true, assets: configured };
 }
 
+async function fetchRawMinAmountInfo(
+  url: string,
+  apiKey: string
+): Promise<{ minCrypto: number; fiatUsd: number } | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { "x-api-key": apiKey },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return null;
+    const json = await res.json().catch(() => null);
+    const fiatUsd = Number(json?.fiat_equivalent || 0);
+    const minCrypto = Number(json?.min_amount || 0);
+    if (!Number.isFinite(fiatUsd) || fiatUsd <= 0) return null;
+    return {
+      minCrypto: Number.isFinite(minCrypto) && minCrypto > 0 ? minCrypto : 0,
+      fiatUsd,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchNowPaymentsEstimatedCrypto(
+  amountUsd: number,
+  payCurrencyCode: string
+): Promise<number | null> {
+  const apiKey = cleanSecret("NOWPAYMENTS_API_KEY");
+  const code = String(payCurrencyCode || "").trim().toLowerCase();
+  if (!apiKey || !code || !Number.isFinite(amountUsd) || amountUsd <= 0) return null;
+
+  const baseUrl = getNowPaymentsBaseUrl();
+  try {
+    const estRes = await fetch(
+      `${baseUrl}/v1/estimate?amount=${encodeURIComponent(amountUsd.toFixed(2))}&currency_from=usd&currency_to=${encodeURIComponent(code)}`,
+      { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(3500) }
+    );
+    if (!estRes.ok) return null;
+    const estJson = await estRes.json().catch(() => null);
+    const estAmount = Number(estJson?.estimated_amount || 0);
+    return Number.isFinite(estAmount) && estAmount > 0 ? estAmount : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Queries NOWPayments /v1/min-amount for a specific currency/network and returns
- * the USD minimum rounded up to the nearest cent (or null if unavailable).
+ * Queries NOWPayments /v1/min-amount (both default payout pair and USD pair)
+ * plus /v1/estimate when available, adding conversion-spread headroom so the
+ * resulting USD minimum converts cleanly above NOWPayments' strict crypto minimal.
  */
 export async function fetchNowPaymentsMinDepositUsd(
   payCurrencyCode: string
@@ -293,19 +340,37 @@ export async function fetchNowPaymentsMinDepositUsd(
   if (!apiKey || !code) return null;
 
   const baseUrl = getNowPaymentsBaseUrl();
-  try {
-    const minRes = await fetch(
+  const [usdPair, defaultPair] = await Promise.all([
+    fetchRawMinAmountInfo(
       `${baseUrl}/v1/min-amount?currency_from=${encodeURIComponent(code)}&currency_to=usd&fiat_equivalent=usd`,
-      { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(3500) }
-    );
-    if (!minRes.ok) return null;
-    const minJson = await minRes.json().catch(() => null);
-    const rawUsd = Number(minJson?.fiat_equivalent || 0);
-    if (!Number.isFinite(rawUsd) || rawUsd <= 0) return null;
-    return Math.ceil(rawUsd * 100) / 100;
-  } catch {
-    return null;
+      apiKey
+    ),
+    fetchRawMinAmountInfo(
+      `${baseUrl}/v1/min-amount?currency_from=${encodeURIComponent(code)}&fiat_equivalent=usd`,
+      apiKey
+    ),
+  ]);
+
+  const candidates = [usdPair, defaultPair].filter(
+    (x): x is { minCrypto: number; fiatUsd: number } => Boolean(x)
+  );
+  if (candidates.length === 0) return null;
+
+  const maxFiatUsd = Math.max(...candidates.map((c) => c.fiatUsd));
+  const maxMinCrypto = Math.max(...candidates.map((c) => c.minCrypto));
+  const baseUsd = Math.ceil(maxFiatUsd * 100) / 100;
+
+  // Verify live USD -> crypto conversion covers min_amount plus a 1.5% spread/slippage cushion
+  const estCrypto = await fetchNowPaymentsEstimatedCrypto(baseUsd, code);
+  if (estCrypto !== null && estCrypto > 0) {
+    const targetCrypto = maxMinCrypto > 0 ? maxMinCrypto * 1.015 : estCrypto * 1.015;
+    if (estCrypto < targetCrypto) {
+      const scaledUsd = Math.ceil((baseUsd * (targetCrypto / estCrypto)) * 100) / 100;
+      return Math.max(baseUsd, scaledUsd);
+    }
   }
+
+  return baseUsd;
 }
 
 export async function createNowPaymentsDeposit(params: {
@@ -321,6 +386,7 @@ export async function createNowPaymentsDeposit(params: {
   payAmount?: number;
   checkoutUrl?: string;
   expiresAt?: string;
+  suggestedMinUsd?: number;
   rawPayload?: Record<string, unknown>;
   error?: string;
 }> {
@@ -336,6 +402,7 @@ export async function createNowPaymentsDeposit(params: {
   if (minUsd !== null && params.amountUsd < minUsd) {
     return {
       ok: false,
+      suggestedMinUsd: minUsd,
       error: `Minimum amount for ${params.payCurrencyCode.toUpperCase()} is $${minUsd.toFixed(2)}.`,
     };
   }
@@ -360,9 +427,27 @@ export async function createNowPaymentsDeposit(params: {
 
     const data = await payRes.json().catch(() => ({}));
     if (!payRes.ok || !data?.payment_id || !data?.pay_address) {
+      const rawErrMsg = String(data?.message || `NOWPayments rejected invoice (HTTP ${payRes.status})`);
+      const isMinimalErr =
+        /less than minimal|AMOUNT_MINIMAL_ERROR/i.test(rawErrMsg) ||
+        /AMOUNT_MINIMAL_ERROR/i.test(String(data?.code || ""));
+
+      if (isMinimalErr) {
+        const freshMinUsd = await fetchNowPaymentsMinDepositUsd(params.payCurrencyCode);
+        const steppedMin = Math.ceil(
+          Math.max(freshMinUsd || 0, params.amountUsd * 1.02, params.amountUsd + 0.15) * 100
+        ) / 100;
+        return {
+          ok: false,
+          suggestedMinUsd: steppedMin,
+          error: `Network minimum for ${params.payCurrencyCode.toUpperCase()} increased slightly ($${params.amountUsd.toFixed(2)} converted below minimal). Please select $${steppedMin.toFixed(2)} or higher.`,
+          rawPayload: data,
+        };
+      }
+
       return {
         ok: false,
-        error: data?.message || `NOWPayments rejected invoice (HTTP ${payRes.status})`,
+        error: rawErrMsg,
         rawPayload: data,
       };
     }

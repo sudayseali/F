@@ -708,14 +708,28 @@ async function createAndShowDepositInvoice(
     });
 
     if (!created.ok || !created.paymentId || !created.payAddress) {
+      const keyboard: InlineButton[][] = [];
+      if (created.suggestedMinUsd && created.suggestedMinUsd > 0 && created.suggestedMinUsd <= config.max_deposit_usd) {
+        const safeSuggested = Math.ceil(created.suggestedMinUsd * 100) / 100;
+        await saveBotSession(supabaseAdmin, advertiser.telegram_id, advertiser.id, "deposit_enter_amount", {
+          ...sessionDraft,
+          effectiveMinUsd: safeSuggested,
+        });
+        const suggestedLabel = Number.isInteger(safeSuggested) ? `$${safeSuggested}` : `$${safeSuggested.toFixed(2)}`;
+        const suggestedCbVal = Number.isInteger(safeSuggested) ? String(safeSuggested) : safeSuggested.toFixed(2);
+        keyboard.push([{ text: `${t.btnDepositFunds} (${suggestedLabel})`, callback_data: `dep:amt:${suggestedCbVal}` }]);
+      } else {
+        keyboard.push([{ text: t.btnTryAgain, callback_data: `dep:net:${providerCode}` }]);
+      }
+      keyboard.push(
+        [{ text: t.btnChangeNetwork, callback_data: "dep:prov:nowpayments" }],
+        [{ text: t.btnMainMenu, callback_data: "menu:home" }]
+      );
+
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
         text: t.nowCreateInvoiceErr(escapeHtml(created.error || "Unknown error")),
-        inlineKeyboard: [
-          [{ text: t.btnTryAgain, callback_data: `dep:net:${providerCode}` }],
-          [{ text: t.btnChangeNetwork, callback_data: "dep:prov:nowpayments" }],
-          [{ text: t.btnMainMenu, callback_data: "menu:home" }],
-        ],
+        inlineKeyboard: keyboard,
         editMessageId,
       });
       return;

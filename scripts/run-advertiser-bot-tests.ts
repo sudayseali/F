@@ -3127,6 +3127,158 @@ async function runTests() {
     `trc20Synced=${trc20SyncedOk}, trc20LowBlocked=${trc20LowBlocked}, bep20KeepsFive=${bep20KeepsFive}`
   );
 
+  // ------------------------------------------------------------------
+  // TEST 39: NOWPayments USD->Crypto Spread Cushion & Less-Than-Minimal Recovery
+  // ------------------------------------------------------------------
+  const origFetch = globalThis.fetch;
+  let estimateCushionOk = false;
+  let minimalRecoveryOk = false;
+  let minimalRetrySucceeded = false;
+
+  try {
+    let estimateEnabled = true;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith("https://api.nowpayments.io/v1/min-amount")) {
+        return new Response(JSON.stringify({ min_amount: 10.16, fiat_equivalent: 10.16 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.startsWith("https://api.nowpayments.io/v1/estimate")) {
+        if (estimateEnabled) {
+          return new Response(JSON.stringify({ estimated_amount: 10.15975947 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ message: "unavailable" }), { status: 404 });
+      }
+      if (url.startsWith("https://api.nowpayments.io/v1/payment")) {
+        const bodyObj = init?.body ? JSON.parse(String(init.body)) : {};
+        if (Number(bodyObj?.price_amount || 0) <= 10.16) {
+          return new Response(
+            JSON.stringify({
+              status: false,
+              statusCode: 400,
+              code: "AMOUNT_MINIMAL_ERROR",
+              message: "Crypto amount 10.15975947 is less than minimal",
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            payment_id: "NP-TEST-RECOVERED",
+            pay_address: "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf",
+            pay_amount: Number(bodyObj?.price_amount || 10.37),
+            valid_until: new Date(Date.now() + 3600_000).toISOString(),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return origFetch(input, init);
+    };
+
+    // Part A: Upfront /v1/estimate check bumps $10.16 to >= $10.32 so USD->crypto conversion never falls short
+    await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_select_asset", {
+      provider: "nowpayments",
+    });
+    const callsBeforeEst = sentTelegramCalls.length;
+    await handleAdvertiserCallback(
+      {
+        supabaseAdmin: db as any,
+        advertiser: reg2.advertiser,
+        wallet: reg2.wallet,
+        config: cfgAllEnabled,
+        chatId: reg2.advertiser.telegram_id,
+        clientIp: "127.0.0.1",
+        lang: "en",
+      },
+      { id: "cb-dep-net-est", data: "dep:net:usdttrc20", message: { message_id: 990 } }
+    );
+    const estCall = sentTelegramCalls.slice(callsBeforeEst).at(-1);
+    const estText = String(estCall?.body?.text || "");
+    const estKb = JSON.stringify(estCall?.body?.reply_markup?.inline_keyboard || []);
+    const estSession = db.advertiser_bot_sessions.find((s) => s.telegram_id === reg2.advertiser.telegram_id);
+    const estMin = Number(estSession?.draft_data?.effectiveMinUsd || 0);
+    estimateCushionOk =
+      estMin >= 10.32 &&
+      estText.includes(`$${estMin.toFixed(2)}`) &&
+      !estKb.includes('"dep:amt:10.16"') &&
+      estKb.includes(`"dep:amt:${estMin.toFixed(2)}"`);
+
+    // Part B: Even if /v1/estimate was unavailable & user tapped $10.16, POST /v1/payment AMOUNT_MINIMAL_ERROR recovers cleanly
+    estimateEnabled = false;
+    await saveBotSession(db as any, reg2.advertiser.telegram_id, reg2.advertiser.id, "deposit_enter_amount", {
+      provider: "nowpayments",
+      asset: "USDT",
+      network: "TRC20",
+      providerCode: "usdttrc20",
+      effectiveMinUsd: 10.16,
+    });
+    const invoicesBeforeMinimal = db.deposit_invoices.length;
+    const callsBeforeMinimal = sentTelegramCalls.length;
+    await handleAdvertiserCallback(
+      {
+        supabaseAdmin: db as any,
+        advertiser: reg2.advertiser,
+        wallet: reg2.wallet,
+        config: cfgAllEnabled,
+        chatId: reg2.advertiser.telegram_id,
+        clientIp: "127.0.0.1",
+        lang: "en",
+      },
+      { id: "cb-dep-amt-minimal", data: "dep:amt:10.16", message: { message_id: 991 } }
+    );
+    const minimalCall = sentTelegramCalls.slice(callsBeforeMinimal).at(-1);
+    const minimalText = String(minimalCall?.body?.text || "");
+    const minimalInlineRows = (minimalCall?.body?.reply_markup?.inline_keyboard || []) as Array<
+      Array<{ text: string; callback_data?: string }>
+    >;
+    const retryBtn = minimalInlineRows.flat().find((b) => String(b.callback_data || "").startsWith("dep:amt:"));
+    const recoveredCb = String(retryBtn?.callback_data || "");
+    const recoveredVal = Number(recoveredCb.replace("dep:amt:", ""));
+    const minimalSession = db.advertiser_bot_sessions.find((s) => s.telegram_id === reg2.advertiser.telegram_id);
+    minimalRecoveryOk =
+      db.deposit_invoices.length === invoicesBeforeMinimal &&
+      !minimalText.includes("10.15975947") &&
+      recoveredVal >= 10.36 &&
+      Number(minimalSession?.draft_data?.effectiveMinUsd || 0) === recoveredVal;
+
+    // Clicking the one-tap adjusted deposit button succeeds cleanly
+    if (recoveredCb) {
+      const invoicesBeforeRetry = db.deposit_invoices.length;
+      await handleAdvertiserCallback(
+        {
+          supabaseAdmin: db as any,
+          advertiser: reg2.advertiser,
+          wallet: reg2.wallet,
+          config: cfgAllEnabled,
+          chatId: reg2.advertiser.telegram_id,
+          clientIp: "127.0.0.1",
+          lang: "en",
+        },
+        { id: "cb-dep-amt-recovered", data: recoveredCb, message: { message_id: 992 } }
+      );
+      const createdInv = db.deposit_invoices.at(-1);
+      minimalRetrySucceeded =
+        db.deposit_invoices.length === invoicesBeforeRetry + 1 &&
+        createdInv?.external_payment_id === "NP-TEST-RECOVERED" &&
+        Number(createdInv?.expected_amount_usd) === recoveredVal;
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+
+  recordTest(
+    "ADV-TEST-39",
+    "NOWPayments upfront estimate cushion prevents short USD->crypto conversion & recovers cleanly from AMOUNT_MINIMAL_ERROR",
+    estimateCushionOk && minimalRecoveryOk && minimalRetrySucceeded,
+    "estimateCushionOk=true, minimalRecoveryOk=true, minimalRetrySucceeded=true",
+    `estimateCushionOk=${estimateCushionOk}, minimalRecoveryOk=${minimalRecoveryOk}, minimalRetrySucceeded=${minimalRetrySucceeded}`
+  );
+
   // Summary
   const passedCount = results.filter((r) => r.passed).length;
   console.log("\n========================================================");
