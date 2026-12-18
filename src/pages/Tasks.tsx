@@ -80,6 +80,8 @@ export function Tasks() {
             verificationType:
               task.verification_type === "auto_telegram_join"
                 ? ("auto_telegram_join" as const)
+                : task.verification_type === "auto_cpa_postback"
+                ? ("auto_cpa_postback" as const)
                 : ("manual_screenshot" as const),
           };
         });
@@ -603,6 +605,12 @@ export function Tasks() {
                           <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 rounded-md flex items-center gap-0.5">
                             <Zap className="w-2.5 h-2.5" />
                             <span>{t.tasks.instant}</span>
+                          </span>
+                        )}
+                        {job.verificationType === "auto_cpa_postback" && (
+                          <span className="font-bold text-sky-300 flex items-center gap-0.5">
+                            <Zap className="w-3 h-3" />
+                            <span>{t.tasks.autoPostbackLabel ?? "Auto Verify"}</span>
                           </span>
                         )}
                       </div>

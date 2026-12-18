@@ -52,7 +52,7 @@ export interface TaskItem {
   pendingCount?: number;
   total: number;
   status: string;
-  verificationType?: "manual_screenshot" | "auto_telegram_join";
+  verificationType?: "manual_screenshot" | "auto_telegram_join" | "auto_cpa_postback";
 }
 
 export interface UserTaskSubmissionItem {

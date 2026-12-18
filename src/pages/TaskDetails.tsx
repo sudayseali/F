@@ -1,6 +1,6 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Clock, Users, ShieldAlert, Upload, CheckCircle, X, ExternalLink, Zap } from "lucide-react";
-import React, { useState, useRef, useEffect } from "react";
+import { ArrowLeft, Clock, Users, ShieldAlert, Upload, CheckCircle, X, ExternalLink, Zap, RefreshCw } from "lucide-react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
@@ -35,8 +35,9 @@ interface TaskRecord {
   target_url?: string | null;
   job_length?: number | null;
   proof_instructions?: string | null;
-  verification_type?: "manual_screenshot" | "auto_telegram_join" | string;
+  verification_type?: "manual_screenshot" | "auto_telegram_join" | "auto_cpa_postback" | string;
   verification_chat_id?: string | null;
+  cpa_network?: string | null;
   status: string;
 }
 
@@ -78,6 +79,10 @@ export function TaskDetails() {
   const [compressedResult, setCompressedResult] = useState<CompressedProofResult | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hasActiveCpaClick, setHasActiveCpaClick] = useState(false);
+  const [launchingCpa, setLaunchingCpa] = useState(false);
+  const [checkingCpaStatus, setCheckingCpaStatus] = useState(false);
+  const [cpaNotice, setCpaNotice] = useState<string | null>(null);
   const [username, setUsername] = useState(user?.username ? `@${user.username}` : "");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const compressionJobRef = useRef<{
@@ -160,6 +165,28 @@ export function TaskDetails() {
           if (active && subData) {
             setExistingSubmission(subData as ExistingSubmission);
           }
+
+          if (
+            active &&
+            taskData.verification_type === "auto_cpa_postback" &&
+            subData?.status !== "approved"
+          ) {
+            const cutoffIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+            const { data: clickRow } = await supabase
+              .from("task_cpa_clicks")
+              .select("opaque_click_id, status, created_at")
+              .eq("task_id", id)
+              .eq("user_id", user.uuid)
+              .eq("status", "clicked")
+              .gte("created_at", cutoffIso)
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
+            if (active && clickRow?.opaque_click_id) {
+              setHasActiveCpaClick(true);
+            }
+          }
         }
       } catch (err) {
         console.error("Task load error:", err);
@@ -173,6 +200,66 @@ export function TaskDetails() {
       active = false;
     };
   }, [id, user?.uuid]);
+
+  const refreshCpaCompletion = useCallback(
+    async (manual = false) => {
+      if (!id || !user?.uuid) return;
+      if (manual) {
+        setCheckingCpaStatus(true);
+        setError(null);
+        setCpaNotice(null);
+      }
+      try {
+        const { data: subData } = await supabase
+          .from("submissions")
+          .select("id, status, submitted_at, admin_comment, attempt_count")
+          .eq("task_id", id)
+          .eq("user_id", user.uuid)
+          .maybeSingle();
+
+        if (subData?.status === "approved") {
+          setExistingSubmission(subData as ExistingSubmission);
+          setHasActiveCpaClick(false);
+          await refreshUser().catch(() => {});
+          tgHaptics.notification("success");
+          setStatus("success");
+        } else if (manual) {
+          setCpaNotice(
+            t.taskDetails.cpaNotConfirmedYet ??
+              "Not confirmed by partner yet. Finish all steps cleanly without VPN and check again shortly."
+          );
+        }
+      } catch (err) {
+        console.error("CPA completion refresh error:", err);
+      } finally {
+        if (manual) setCheckingCpaStatus(false);
+      }
+    },
+    [id, user?.uuid, refreshUser, t.taskDetails.cpaNotConfirmedYet]
+  );
+
+  useEffect(() => {
+    if (
+      task?.verification_type !== "auto_cpa_postback" ||
+      !hasActiveCpaClick ||
+      existingSubmission?.status === "approved" ||
+      status === "success"
+    ) {
+      return;
+    }
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        void refreshCpaCompletion(false);
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+    };
+  }, [task?.verification_type, hasActiveCpaClick, existingSubmission?.status, status, refreshCpaCompletion]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
@@ -397,6 +484,47 @@ export function TaskDetails() {
     }
   };
 
+  const handleLaunchCpaTask = async () => {
+    tgHaptics.impact("medium");
+
+    if (!user?.uuid) {
+      setError(t.taskDetails.errReopenTg);
+      return;
+    }
+    if (!task || task.status !== "active") {
+      setError(t.taskDetails.errInactive);
+      return;
+    }
+
+    setError(null);
+    setCpaNotice(null);
+    setLaunchingCpa(true);
+
+    try {
+      const launchRes = await invokeEdgeFunction<{
+        mode?: string;
+        trackingUrl?: string;
+        clickId?: string;
+      }>("submit_task", {
+        action: "launch_cpa_task",
+        task_id: task.id,
+      });
+
+      if (!launchRes?.trackingUrl) {
+        throw new Error(t.taskDetails.errSubmitFailed);
+      }
+
+      setHasActiveCpaClick(true);
+      openTgLink(launchRes.trackingUrl);
+    } catch (err: any) {
+      console.error(err);
+      tgHaptics.notification("error");
+      setError(err?.message || t.taskDetails.errSubmitFailed);
+    } finally {
+      setLaunchingCpa(false);
+    }
+  };
+
   if (loadingTask) {
     return (
       <div className="space-y-4 pb-6">
@@ -441,6 +569,7 @@ export function TaskDetails() {
       ? Math.max(0, task.remaining_slots)
       : Math.max(0, maxSlots - approvedSlots - pendingSlots);
   const isAutoTelegramJoin = task.verification_type === "auto_telegram_join";
+  const isAutoCpaPostback = task.verification_type === "auto_cpa_postback";
   const derivedChatUrl =
     !task.target_url && task.verification_chat_id?.startsWith("@")
       ? `https://t.me/${task.verification_chat_id.slice(1)}`
@@ -490,6 +619,12 @@ export function TaskDetails() {
                   <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-md flex items-center gap-1">
                     <Zap className="w-3 h-3" />
                     <span>{t.taskDetails.instantVerify}</span>
+                  </span>
+                )}
+                {isAutoCpaPostback && (
+                  <span className="font-bold text-sky-300 flex items-center gap-1">
+                    <Zap className="w-3 h-3" />
+                    <span>{t.taskDetails.cpaAutoBadge ?? "Auto Track"}</span>
                   </span>
                 )}
               </div>
@@ -555,6 +690,21 @@ export function TaskDetails() {
               <span>{t.taskDetails.autoStep3}</span>
             </li>
           </ol>
+        ) : isAutoCpaPostback ? (
+          <ol className="space-y-2 text-xs text-slate-200">
+            <li className="flex items-start gap-2">
+              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
+              <span>{t.taskDetails.cpaStep1 ?? 'Tap "Start & Track Task" below so Payvora attaches your personal tracking ID.'}</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
+              <span>{t.taskDetails.cpaStep2 ?? "Complete all required offer steps cleanly in the opened page without VPN."}</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
+              <span>{t.taskDetails.cpaStep3 ?? "Your wallet is credited automatically when the partner confirms — no screenshot needed."}</span>
+            </li>
+          </ol>
         ) : (
           <ol className="space-y-2 text-xs text-slate-200">
             <li className="flex items-start gap-2">
@@ -572,7 +722,7 @@ export function TaskDetails() {
           </ol>
         )}
 
-        {safeTargetUrl && (
+        {safeTargetUrl && !isAutoCpaPostback && (
           <button
             type="button"
             onClick={() => {
@@ -612,10 +762,14 @@ export function TaskDetails() {
               <div className="bg-emerald-500/15 border border-emerald-500/30 rounded-2xl p-4 text-center space-y-2.5">
                 <CheckCircle className="w-8 h-8 mx-auto text-emerald-400" />
                 <h4 className="text-sm font-bold text-white">
-                  {isAutoTelegramJoin ? t.taskDetails.verifiedCredited : t.taskDetails.proofSubmitted}
+                  {isAutoCpaPostback
+                    ? t.taskDetails.cpaCreditedTitle ?? t.taskDetails.verifiedCredited
+                    : isAutoTelegramJoin
+                    ? t.taskDetails.verifiedCredited
+                    : t.taskDetails.proofSubmitted}
                 </h4>
                 <p className="text-xs text-slate-300">
-                  {isAutoTelegramJoin
+                  {isAutoTelegramJoin || isAutoCpaPostback
                     ? t.taskDetails.autoCreditedDesc(formatCoins(task.reward || 0))
                     : t.taskDetails.manualSubmittedDesc}
                 </p>
@@ -755,6 +909,73 @@ export function TaskDetails() {
                       </>
                     )}
                   </button>
+                </div>
+              ) : isAutoCpaPostback ? (
+                <div className="space-y-3 pt-2 border-t border-white/5">
+                  {error && (
+                    <div className="bg-rose-500/15 text-rose-300 px-3 py-2 text-xs rounded-xl border border-rose-500/30 flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                      <span>{error}</span>
+                    </div>
+                  )}
+
+                  {hasActiveCpaClick && (
+                    <div className="rounded-2xl bg-sky-500/10 border border-sky-400/25 px-3.5 py-2.5 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
+                        <Zap className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t.taskDetails.cpaTrackingActiveTitle ?? "Tracking Active"}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        {t.taskDetails.cpaTrackingActiveDesc ??
+                          "Your personal click ID is active. Once you finish the task, return here or tap Check Status."}
+                      </p>
+                    </div>
+                  )}
+
+                  {cpaNotice && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 px-3 py-2 text-[11px] text-amber-200">
+                      {cpaNotice}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={launchingCpa}
+                    onClick={handleLaunchCpaTask}
+                    className="w-full min-h-[44px] py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
+                  >
+                    {launchingCpa ? (
+                      <>
+                        <PayvoraSpinner size="sm" />
+                        <span>{t.taskDetails.launchingCpa ?? "Generating tracked link..."}</span>
+                      </>
+                    ) : (
+                      <>
+                        <ExternalLink className="w-4 h-4" />
+                        <span>
+                          {t.taskDetails.startTrackCpa
+                            ? t.taskDetails.startTrackCpa(formatCoins(task.reward || 0))
+                            : `Start & Track Task (+${formatCoins(task.reward || 0)})`}
+                        </span>
+                      </>
+                    )}
+                  </button>
+
+                  {hasActiveCpaClick && (
+                    <button
+                      type="button"
+                      disabled={checkingCpaStatus}
+                      onClick={() => void refreshCpaCompletion(true)}
+                      className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-sky-300 transition active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${checkingCpaStatus ? "animate-spin" : ""}`} />
+                      <span>
+                        {checkingCpaStatus
+                          ? t.taskDetails.checkingCpaStatus ?? "Checking status..."
+                          : t.taskDetails.checkCpaStatusBtn ?? "Check Completion Status"}
+                      </span>
+                    </button>
+                  )}
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-3 pt-2 border-t border-white/5">

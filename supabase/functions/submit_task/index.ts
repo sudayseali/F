@@ -14,6 +14,8 @@ import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
 import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_shared/channel-check.ts";
 import { verifyAndHashUploadedProof, isValidSha256Hex, isValidUserProofPath } from "../_shared/proof-hash.ts";
 import { notifyAdvertiserOfSubmission } from "../_shared/advertiser/notifications.ts";
+import { buildCpaTaskTrackingUrl } from "../_shared/cpa-task-url.ts";
+import { sha256Hex } from "../_shared/crypto.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { runInBackground } from "../_shared/background.ts";
 
@@ -122,7 +124,8 @@ Deno.serve(async (req: Request) => {
     const userId = verifiedUser.id;
 
     const body = bodyRes.status === "fulfilled" && bodyRes.value && typeof bodyRes.value === "object" ? bodyRes.value : {};
-    const { task_id, proof_text, proof_data, proof, proof_url, proof_hash, telegram_username } = body as Record<string, unknown>;
+    const { action, task_id, proof_text, proof_data, proof, proof_url, proof_hash, telegram_username } = body as Record<string, unknown>;
+    const isLaunchCpaAction = action === "launch_cpa_task";
     const candidateProofPath = String(proof_text || proof_data || proof || proof_url || "").trim();
 
     // 2. Validate Task ID early before hitting per-user RPCs
@@ -135,11 +138,16 @@ Deno.serve(async (req: Request) => {
 
     // 3. Run per-user rate limit, VPN policy enforcement, and task metadata lookup concurrently
     const [userRateRes, vpnRes, taskQueryRes] = await Promise.allSettled([
-      checkDistributedRateLimit(supabaseAdmin, `task_sub_usr_${userId}`, 6, 60),
-      enforceVpnPolicy(supabaseAdmin, req, clientIp, "submit_task", userId),
+      checkDistributedRateLimit(
+        supabaseAdmin,
+        isLaunchCpaAction ? `task_cpa_launch_${userId}` : `task_sub_usr_${userId}`,
+        isLaunchCpaAction ? 30 : 6,
+        60
+      ),
+      enforceVpnPolicy(supabaseAdmin, req, clientIp, isLaunchCpaAction ? "offer_click" : "submit_task", userId),
       supabaseAdmin
         .from("tasks")
-        .select("id, title, reward, status, verification_type, verification_chat_id, target_url, allowed_countries, source_type, advertiser_id")
+        .select("id, title, reward, max_completions, current_completions, pending_completions, status, verification_type, verification_chat_id, target_url, allowed_countries, source_type, advertiser_id, cpa_network")
         .eq("id", task_id)
         .maybeSingle(),
     ]);
@@ -217,12 +225,108 @@ Deno.serve(async (req: Request) => {
       throw new AppError("This task is not available in your country.", 403, "COUNTRY_NOT_ELIGIBLE");
     }
 
-    const verificationType = taskMeta.verification_type === "auto_telegram_join"
-      ? "auto_telegram_join"
-      : "manual_screenshot";
+    const verificationType =
+      taskMeta.verification_type === "auto_telegram_join"
+        ? "auto_telegram_join"
+        : taskMeta.verification_type === "auto_cpa_postback"
+        ? "auto_cpa_postback"
+        : "manual_screenshot";
 
-    if (taskMeta.source_type === "advertiser" && verificationType === "auto_telegram_join") {
+    if (taskMeta.source_type === "advertiser" && verificationType !== "manual_screenshot") {
       throw new AppError("Advertiser tasks require screenshot proof verification.", 400, "INVALID_VERIFICATION_TYPE");
+    }
+
+    // ========================================================================
+    // BRANCH C: TRACKED CPA POSTBACK TASK LAUNCH (`auto_cpa_postback`)
+    // ========================================================================
+    if (isLaunchCpaAction) {
+      if (verificationType !== "auto_cpa_postback") {
+        throw new AppError("This task does not use CPA postback tracking.", 400, "INVALID_VERIFICATION_TYPE");
+      }
+      if (!taskMeta.target_url) {
+        throw new AppError("This CPA task is missing a destination URL.", 400, "TASK_MISCONFIGURED");
+      }
+
+      const remainingSlots = Math.max(
+        0,
+        Number(taskMeta.max_completions ?? 100) -
+          Number(taskMeta.current_completions ?? 0) -
+          Number(taskMeta.pending_completions ?? 0)
+      );
+      if (remainingSlots <= 0) {
+        throw new AppError("All available slots for this task have been filled.", 400, "TASK_QUOTA_FULL");
+      }
+
+      const { data: existingSub } = await supabaseAdmin
+        .from("submissions")
+        .select("id, status")
+        .eq("task_id", task_id)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (existingSub && existingSub.status === "approved") {
+        throw new AppError("You have already completed and received credit for this task.", 409, "DUPLICATE_SUBMISSION");
+      }
+
+      const cutoffIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+      const { data: existingClick } = await supabaseAdmin
+        .from("task_cpa_clicks")
+        .select("opaque_click_id")
+        .eq("task_id", task_id)
+        .eq("user_id", userId)
+        .eq("status", "clicked")
+        .gte("created_at", cutoffIso)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      let opaqueClickId = existingClick?.opaque_click_id || "";
+      if (!opaqueClickId) {
+        opaqueClickId = `pvt_${crypto.randomUUID().replace(/-/g, "")}`;
+        const ipHash = await sha256Hex(clientIp || "unknown");
+        const { error: clickInsErr } = await supabaseAdmin.from("task_cpa_clicks").insert({
+          opaque_click_id: opaqueClickId,
+          task_id: String(task_id),
+          user_id: userId,
+          telegram_id: verifiedUser.telegramId ? Number(verifiedUser.telegramId) : null,
+          cpa_network: sanitizeString(taskMeta.cpa_network || "cpa", 32).toLowerCase() || "cpa",
+          ip_hash: ipHash,
+          status: "clicked",
+        });
+        if (clickInsErr) throw clickInsErr;
+      }
+
+      const trackingUrl = buildCpaTaskTrackingUrl(String(taskMeta.target_url), {
+        opaqueClickId,
+        telegramId: verifiedUser.telegramId ? Number(verifiedUser.telegramId) : null,
+        userId,
+      });
+
+      if (!trackingUrl) {
+        throw new AppError("Invalid CPA destination URL configuration.", 400, "INVALID_DESTINATION");
+      }
+
+      return successResponse(
+        {
+          mode: "auto_cpa_postback",
+          trackingUrl,
+          clickId: opaqueClickId,
+          network: taskMeta.cpa_network || "cpa",
+        },
+        200,
+        req
+      );
+    }
+
+    if (verificationType === "auto_cpa_postback") {
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_cpa_manual_blocked");
+      }
+      throw new AppError(
+        "This CPA task verifies automatically via partner postback. Tap 'Start & Track Task' and complete it to receive your reward automatically.",
+        400,
+        "AUTO_CPA_POSTBACK_ONLY"
+      );
     }
 
     // ========================================================================

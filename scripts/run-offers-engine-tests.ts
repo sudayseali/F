@@ -1292,6 +1292,105 @@ async function runOffersEngineTests() {
   }
 
   // --------------------------------------------------------------------------
+  // TEST 15: Auto CPA Postback Tracking URL Builder (`buildCpaTaskTrackingUrl`)
+  // --------------------------------------------------------------------------
+  {
+    const { buildCpaTaskTrackingUrl } = await import(
+      "../supabase/functions/_shared/cpa-task-url.ts"
+    );
+
+    const opaque = "pvt_0123456789abcdef0123456789abcdef";
+    const ctx = {
+      opaqueClickId: opaque,
+      telegramId: 987654321,
+      userId: "11111111-2222-3333-4444-555555555555",
+    };
+
+    const withPlaceholder = buildCpaTaskTrackingUrl(
+      "https://mylead.global/sl/abc?aff_sub={click_id}&tg={telegram_id}&keep=1",
+      ctx
+    );
+    const withBracketSubid = buildCpaTaskTrackingUrl(
+      "https://cpagrip.com/offer?id=77&tracking=[SUBID]",
+      ctx
+    );
+    const plainUrl = buildCpaTaskTrackingUrl(
+      "https://partner.example.com/offer?campaign=42",
+      ctx
+    );
+    const blockedJavascript = buildCpaTaskTrackingUrl("javascript:alert(1)", ctx);
+    const blockedEmpty = buildCpaTaskTrackingUrl("   ", ctx);
+
+    const passed =
+      withPlaceholder ===
+        `https://mylead.global/sl/abc?aff_sub=${opaque}&tg=987654321&keep=1` &&
+      withBracketSubid === `https://cpagrip.com/offer?id=77&tracking=${opaque}` &&
+      plainUrl === `https://partner.example.com/offer?campaign=42&subid=${opaque}` &&
+      blockedJavascript === null &&
+      blockedEmpty === null;
+
+    recordTest(
+      "OFFER-15",
+      "Auto CPA Task URL builder injects pvt_ subid, preserves params & blocks unsafe schemes",
+      "Auto CPA Tasks",
+      passed,
+      "Placeholders replaced, plain URL gets subid=pvt_..., unsafe scheme rejected",
+      `Placeholder=${Boolean(withPlaceholder?.includes(opaque))} PlainSubid=${Boolean(plainUrl?.includes(`subid=${opaque}`))} JS=${blockedJavascript}`
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // TEST 16: Auto CPA Task Contract & Social Task Isolation Check
+  // --------------------------------------------------------------------------
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+
+    const migrationSql = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260616000000_auto_cpa_postback_tasks.sql"),
+      "utf8"
+    );
+    const submitTaskSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/submit_task/index.ts"),
+      "utf8"
+    );
+    const cpaPostbackSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/cpa_postback/index.ts"),
+      "utf8"
+    );
+    const adminApiSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/admin_api/index.ts"),
+      "utf8"
+    );
+    const taskDetailsSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/pages/TaskDetails.tsx"),
+      "utf8"
+    );
+
+    const passed =
+      migrationSql.includes("'auto_cpa_postback'") &&
+      migrationSql.includes("complete_auto_cpa_task_atomic") &&
+      migrationSql.includes("v_task.reward") &&
+      submitTaskSrc.includes('action === "launch_cpa_task"') &&
+      submitTaskSrc.includes('"AUTO_CPA_POSTBACK_ONLY"') &&
+      cpaPostbackSrc.includes('cleanId.startsWith("pvt_")') &&
+      cpaPostbackSrc.includes("complete_auto_cpa_task_atomic") &&
+      adminApiSrc.includes("auto_cpa_postback") &&
+      taskDetailsSrc.includes('action: "launch_cpa_task"') &&
+      taskDetailsSrc.includes("isAutoTelegramJoin") &&
+      taskDetailsSrc.includes("handleSubmit");
+
+    recordTest(
+      "OFFER-16",
+      "Auto CPA Task SQL/Edge/MiniApp wiring preserves manual_screenshot & auto_telegram_join flows",
+      "Auto CPA Tasks",
+      passed,
+      "All CPA endpoints wired and social task flows preserved",
+      `Migration=${migrationSql.includes("complete_auto_cpa_task_atomic")} Submit=${submitTaskSrc.includes("launch_cpa_task")} Postback=${cpaPostbackSrc.includes("pvt_")} UI=${taskDetailsSrc.includes("launch_cpa_task")}`
+    );
+  }
+
+  // --------------------------------------------------------------------------
   // Summary
   // --------------------------------------------------------------------------
   console.log("\n========================================================");

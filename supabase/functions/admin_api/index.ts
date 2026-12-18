@@ -1028,6 +1028,8 @@ Deno.serve(async (req: Request) => {
         verification_type,
         verificationChatId,
         verification_chat_id,
+        cpaNetwork,
+        cpa_network,
       } = body;
 
       if (!title || !description) throw new AppError("Task title and description are required.", 400, "MISSING_FIELDS");
@@ -1036,8 +1038,8 @@ Deno.serve(async (req: Request) => {
       const parsedCountries = parseAllowedCountries(allowedCountries ?? allowed_countries);
 
       const rawVerType = String(verificationType || verification_type || "manual_screenshot").trim();
-      if (!["manual_screenshot", "auto_telegram_join"].includes(rawVerType)) {
-        throw new AppError("Invalid verificationType. Must be 'manual_screenshot' or 'auto_telegram_join'.", 400, "INVALID_VERIFICATION_TYPE");
+      if (!["manual_screenshot", "auto_telegram_join", "auto_cpa_postback"].includes(rawVerType)) {
+        throw new AppError("Invalid verificationType. Must be 'manual_screenshot', 'auto_telegram_join', or 'auto_cpa_postback'.", 400, "INVALID_VERIFICATION_TYPE");
       }
 
       const rawChatInput = verificationChatId ?? verification_chat_id ?? (rawVerType === "auto_telegram_join" ? safeTargetUrl : null);
@@ -1053,7 +1055,23 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const rawCategory = sanitizeString(category || (rawVerType === "auto_telegram_join" ? "Social" : "Other"), 40);
+      if (rawVerType === "auto_cpa_postback" && !safeTargetUrl) {
+        throw new AppError(
+          "Auto CPA Postback tasks require a valid destination offer URL (https://...).",
+          400,
+          "INVALID_TARGET_URL"
+        );
+      }
+
+      const normalizedCpaNetwork =
+        rawVerType === "auto_cpa_postback"
+          ? sanitizeString(cpaNetwork ?? cpa_network ?? "cpa", 32).toLowerCase().replace(/[^a-z0-9_-]/g, "") || "cpa"
+          : null;
+
+      const rawCategory = sanitizeString(
+        category || (rawVerType === "auto_telegram_join" ? "Social" : rawVerType === "auto_cpa_postback" ? "Apps" : "Other"),
+        40
+      );
       const safeUrlLower = (safeTargetUrl || "").toLowerCase();
       let inferredCategory = rawCategory;
       if (rawCategory === "Other" || rawCategory === "Social") {
@@ -1081,6 +1099,7 @@ Deno.serve(async (req: Request) => {
           allowed_countries: parsedCountries,
           verification_type: rawVerType,
           verification_chat_id: normalizedChatId,
+          cpa_network: normalizedCpaNetwork,
           status: "active"
         })
         .select()
@@ -1124,7 +1143,7 @@ Deno.serve(async (req: Request) => {
 
       if (fetchErr) throw fetchErr;
       if (!existingTask) throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
-      if (existingTask.source_type === "advertiser" && (body.reward !== undefined || body.rewardCoins !== undefined || body.maxCompletions !== undefined || body.verificationType === "auto_telegram_join")) {
+      if (existingTask.source_type === "advertiser" && (body.reward !== undefined || body.rewardCoins !== undefined || body.maxCompletions !== undefined || body.verificationType === "auto_telegram_join" || body.verificationType === "auto_cpa_postback")) {
         throw new AppError("Cannot alter reward, slots, or verification mode on an escrow-backed advertiser task.", 400, "ADVERTISER_ESCROW_LOCKED");
       }
 
@@ -1179,7 +1198,7 @@ Deno.serve(async (req: Request) => {
       const nextVerType = String(
         body.verificationType ?? body.verification_type ?? existingTask.verification_type ?? "manual_screenshot"
       ).trim();
-      if (!["manual_screenshot", "auto_telegram_join"].includes(nextVerType)) {
+      if (!["manual_screenshot", "auto_telegram_join", "auto_cpa_postback"].includes(nextVerType)) {
         throw new AppError("Invalid verificationType.", 400, "INVALID_VERIFICATION_TYPE");
       }
       updates.verification_type = nextVerType;
@@ -1200,8 +1219,19 @@ Deno.serve(async (req: Request) => {
           );
         }
         updates.verification_chat_id = normalizedChatId;
+        updates.cpa_network = null;
+      } else if (nextVerType === "auto_cpa_postback") {
+        const effectiveTarget = updates.target_url !== undefined ? updates.target_url : existingTask.target_url;
+        if (!effectiveTarget) {
+          throw new AppError("Auto CPA Postback tasks require a valid targetUrl.", 400, "INVALID_TARGET_URL");
+        }
+        updates.verification_chat_id = null;
+        if (body.cpaNetwork !== undefined || body.cpa_network !== undefined) {
+          updates.cpa_network = sanitizeString(body.cpaNetwork ?? body.cpa_network ?? "cpa", 32).toLowerCase().replace(/[^a-z0-9_-]/g, "") || "cpa";
+        }
       } else if (body.verificationType !== undefined || body.verification_type !== undefined) {
         updates.verification_chat_id = null;
+        updates.cpa_network = null;
       }
 
       const { data: updatedTask, error: updErr } = await supabaseAdmin

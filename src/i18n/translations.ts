@@ -158,6 +158,7 @@ export interface AppTranslations {
     resubmitDeclinedBtn: (n: number) => string;
     noActiveTasks: string;
     instant: string;
+    autoPostbackLabel?: string;
     declinedResubmit: string;
     tapUploadProof: string;
     slotsLeft: (avail: number, total: number) => string;
@@ -235,6 +236,18 @@ export interface AppTranslations {
     optimizingProof: string;
     uploadingProof: string;
     verifyingProof: string;
+    cpaAutoBadge?: string;
+    cpaStep1?: string;
+    cpaStep2?: string;
+    cpaStep3?: string;
+    startTrackCpa?: (coins: string) => string;
+    launchingCpa?: string;
+    cpaTrackingActiveTitle?: string;
+    cpaTrackingActiveDesc?: string;
+    checkCpaStatusBtn?: string;
+    checkingCpaStatus?: string;
+    cpaNotConfirmedYet?: string;
+    cpaCreditedTitle?: string;
   };
   offerwall: {
     earnMore: string;
@@ -633,6 +646,7 @@ const en: AppTranslations = {
     resubmitDeclinedBtn: (n) => `Resubmit ${n} Declined`,
     noActiveTasks: "No active tasks available right now. Check back soon!",
     instant: "Instant",
+    autoPostbackLabel: "Auto Verify",
     declinedResubmit: "Declined · Resubmit",
     tapUploadProof: "Tap to upload updated proof",
     slotsLeft: (a, t) => `${a}/${t} slots left`,
@@ -710,6 +724,18 @@ const en: AppTranslations = {
     optimizingProof: "Optimizing image...",
     uploadingProof: "Uploading proof...",
     verifyingProof: "Securing & submitting...",
+    cpaAutoBadge: "Auto Track",
+    cpaStep1: 'Tap "Start & Track Task" below so Payvora attaches your personal tracking ID.',
+    cpaStep2: "Complete all required offer steps cleanly in the opened page without VPN.",
+    cpaStep3: "Your wallet is credited automatically when the partner confirms — no screenshot needed.",
+    startTrackCpa: (c) => `Start & Track Task (+${c})`,
+    launchingCpa: "Generating tracked link...",
+    cpaTrackingActiveTitle: "Tracking Active",
+    cpaTrackingActiveDesc: "Your personal click ID is active. Once you finish the task, return here or tap Check Status.",
+    checkCpaStatusBtn: "Check Completion Status",
+    checkingCpaStatus: "Checking status...",
+    cpaNotConfirmedYet: "Not confirmed by partner yet. Finish all steps cleanly without VPN and check again shortly.",
+    cpaCreditedTitle: "Partner Verified & Credited!",
   },
   offerwall: {
     earnMore: "Earn More",
@@ -1144,6 +1170,7 @@ const so: AppTranslations = {
     resubmitDeclinedBtn: (n) => `Dib u dir ${n} La Diiday`,
     noActiveTasks: "Hadda hawlo firfircoon ma jiraan. Dib u eeg dhowaan!",
     instant: "Degdeg",
+    autoPostbackLabel: "Toos u Xaqiiji",
     declinedResubmit: "La Diiday · Dib u dir",
     tapUploadProof: "Riix si aad u dirto caddayn cusub",
     slotsLeft: (a, t) => `${a}/${t} boos haray`,
@@ -1221,6 +1248,18 @@ const so: AppTranslations = {
     optimizingProof: "Sawirka waa la fududeynayaa...",
     uploadingProof: "Sawirka waa la dirayaa...",
     verifyingProof: "Waa la hubinayaa & la gudbinayaa...",
+    cpaAutoBadge: "Xaqiijin Toos ah",
+    cpaStep1: 'Hoosta ka riix "Bilow & Raac Hawsha" si Payvora ugu xirto aqoonsigaaga gaarka ah.',
+    cpaStep2: "Ku dhammaystir dhammaan shuruudaha bogga furma adigoo aan isticmaalin VPN.",
+    cpaStep3: "Abaalmarinta toos ayaa jeebkaaga loogu shubayaa marka shirkaddu xaqiijiso — sawir looma baahna.",
+    startTrackCpa: (c) => `Bilow & Raac Hawsha (+${c})`,
+    launchingCpa: "Waxaa la samaynayaa link la socdo...",
+    cpaTrackingActiveTitle: "La-socodku Wuu Shaqaynayaa",
+    cpaTrackingActiveDesc: "Aqoonsigaaga gaarka ah wuu firfircoon yahay. Markaad dhammayso hawsha, halkan ku soo noqo ama riix Hubi Xaaladda.",
+    checkCpaStatusBtn: "Hubi in la Xaqiijiyay",
+    checkingCpaStatus: "Waa la hubinayaa...",
+    cpaNotConfirmedYet: "Weli lama xaqiijin dhammaystirkaaga. Hubi inaad shuruudaha dhammaysay VPN la'aan oo waxyar kadib mar kale hubi.",
+    cpaCreditedTitle: "Toos Loo Xaqiijiyay & La Shubay!",
   },
   offerwall: {
     earnMore: "Kasbo Wax Badan",
