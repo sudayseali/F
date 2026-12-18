@@ -1,4 +1,4 @@
-import { Copy, Share2, CheckCircle2, ArrowLeft } from "lucide-react";
+import { Copy, Share2, CheckCircle2, ArrowLeft, Coins, Clock } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { supabase } from "../lib/supabase";
@@ -7,10 +7,24 @@ import { tgHaptics, openTgLink, tgBackButton } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
-import { copyTextToClipboard, formatCoins, formatLocaleDate } from "../lib/utils";
+import { COINS_PER_USD, copyTextToClipboard, formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
 
 const REFERRALS_PAGE_SIZE = 15;
+
+interface ReferralSummaryState {
+  pendingUsd: number;
+  availableUsd: number;
+  fractionalRemainderUsd: number;
+}
+
+function formatSubCoins(usdAmount: number): string {
+  const coins = Math.max(0, usdAmount * COINS_PER_USD);
+  return coins.toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 3,
+  });
+}
 
 export function Referrals() {
   const navigate = useNavigate();
@@ -19,6 +33,11 @@ export function Referrals() {
   const [copied, setCopied] = useState(false);
   const [referrals, setReferrals] = useState<any[]>([]);
   const [totalEarned, setTotalEarned] = useState(0);
+  const [summary, setSummary] = useState<ReferralSummaryState>({
+    pendingUsd: 0,
+    availableUsd: 0,
+    fractionalRemainderUsd: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(REFERRALS_PAGE_SIZE);
 
@@ -37,7 +56,10 @@ export function Referrals() {
         return;
       }
       try {
-        const workerRes = await supabase.rpc("get_my_referrals");
+        const [workerRes, advRes] = await Promise.all([
+          supabase.rpc("get_my_referrals"),
+          supabase.rpc("get_my_advertiser_referral_summary"),
+        ]);
 
         if (workerRes.error) throw workerRes.error;
 
@@ -52,6 +74,15 @@ export function Referrals() {
           setReferrals(normalized);
           const earned = normalized.reduce((acc, curr) => acc + Number(curr.total_commission_earned || 0), 0);
           setTotalEarned(earned);
+        }
+
+        if (!advRes.error && advRes.data && typeof advRes.data === "object" && !("error" in advRes.data)) {
+          const d = advRes.data as Record<string, unknown>;
+          setSummary({
+            pendingUsd: Number(d.pending_usd || 0),
+            availableUsd: Number(d.available_usd || 0),
+            fractionalRemainderUsd: Number(d.fractional_remainder_usd || 0),
+          });
         }
       } catch (err) {
         console.error("Error fetching referrals:", err);
@@ -78,6 +109,7 @@ export function Referrals() {
     openTgLink(shareUrl);
   };
 
+  const combinedEarnedUsd = totalEarned + summary.availableUsd;
   const visibleReferrals = referrals.slice(0, visibleCount);
   const hasMoreReferrals = referrals.length > visibleCount;
 
@@ -159,11 +191,33 @@ export function Referrals() {
 
         <div className="card-glass-dark p-3.5 rounded-2xl">
           <div className="text-[11px] text-slate-400 font-medium mb-0.5">{t.referrals.offerwallCommission}</div>
-          <div className="text-2xl font-black text-emerald-400 tabular-nums">
-            {formatCoins(totalEarned)}
+          <div className="flex items-center gap-1.5 text-xl sm:text-2xl font-black text-emerald-400 tabular-nums">
+            <img
+              src={ASSETS_3D.starCoin}
+              alt="Coins"
+              className="w-5 h-5 object-contain shrink-0 drop-shadow-[0_2px_8px_rgba(251,191,36,0.45)]"
+            />
+            <span className="truncate">{formatCoins(combinedEarnedUsd)}</span>
           </div>
         </div>
       </div>
+
+      {(summary.fractionalRemainderUsd >= 0.000001 || summary.pendingUsd > 0) && (
+        <div className="card-glass-dark px-3.5 py-2.5 rounded-2xl space-y-1.5 border border-amber-400/15">
+          {summary.fractionalRemainderUsd >= 0.000001 && (
+            <div className="flex items-center gap-2 text-[11px] text-amber-300 font-medium">
+              <Coins className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+              <span>{t.referrals.accruingRemainder(formatSubCoins(summary.fractionalRemainderUsd))}</span>
+            </div>
+          )}
+          {summary.pendingUsd > 0 && (
+            <div className="flex items-center gap-2 text-[11px] text-sky-300 font-medium">
+              <Clock className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+              <span>{t.referrals.pendingAdvBonus(formatCoins(summary.pendingUsd))}</span>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Friends List */}
       <div className="card-glass-dark p-4 space-y-3 rounded-2xl">
@@ -186,29 +240,55 @@ export function Referrals() {
           </div>
         ) : (
           <div className="space-y-2">
-            {visibleReferrals.map((ref) => (
-              <div
-                key={ref.id}
-                className="p-3 rounded-xl bg-[#0c162e] border border-white/5 flex items-center justify-between"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full bg-purple-500/20 text-[#c084fc] flex items-center justify-center font-bold text-xs">
-                    {(ref.referred?.first_name || "U")[0]}
+            {visibleReferrals.map((ref) => {
+              const earnedUsd = Number(ref.total_commission_earned || 0);
+              const hasEarned = earnedUsd > 0;
+              return (
+                <div
+                  key={ref.id}
+                  className="p-3 rounded-xl bg-[#0c162e] border border-white/5 flex items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-full bg-purple-500/20 text-[#c084fc] flex items-center justify-center font-bold text-xs shrink-0">
+                      {(ref.referred?.first_name || "U")[0]}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        {ref.referred?.first_name || "Telegram User"}
+                        {ref.referred?.username ? (
+                          <span className="ml-1.5 font-medium text-slate-400">@{ref.referred.username}</span>
+                        ) : null}
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        {t.referrals.joinedDate(formatLocaleDate(ref.created_at, lang))}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <div className="text-xs font-bold text-white">
-                      {ref.referred?.first_name || "Telegram User"}
+                  <div className="flex flex-col items-end shrink-0">
+                    <div
+                      className={
+                        hasEarned
+                          ? "badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-lg tabular-nums inline-flex items-center gap-1.5 shadow-sm"
+                          : "bg-slate-800/80 border border-white/10 text-slate-300 text-xs font-bold px-2.5 py-1 rounded-lg tabular-nums inline-flex items-center gap-1.5"
+                      }
+                    >
+                      <img
+                        src={ASSETS_3D.starCoin}
+                        alt="Coin"
+                        className="w-3.5 h-3.5 object-contain shrink-0"
+                      />
+                      <span>
+                        {hasEarned ? "+" : ""}
+                        {formatCoins(earnedUsd)}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-slate-400">
-                      {t.referrals.joinedDate(formatLocaleDate(ref.created_at, lang))}
-                    </div>
+                    <span className="text-[10px] text-slate-400 mt-0.5 font-medium">
+                      {t.referrals.earnedFromFriend}
+                    </span>
                   </div>
                 </div>
-                <div className="badge-green-pill text-xs font-bold px-2 py-0.5 rounded-md tabular-nums">
-                  +{formatCoins(ref.total_commission_earned || 0)}
-                </div>
-              </div>
-            ))}
+              );
+            })}
 
             {hasMoreReferrals && (
               <button

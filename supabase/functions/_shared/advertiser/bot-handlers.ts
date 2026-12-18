@@ -1444,7 +1444,14 @@ async function executeAdvertiserSubmissionReview(
     decision,
     rewardUsd: Number(res.reward_credited || 0),
     reason,
-    skipWorkerReferralBonus: res.billing_model === "upfront_fee",
+    payvoraProfitUsd:
+      res.payvora_profit_basis !== undefined && res.payvora_profit_basis !== null
+        ? Number(res.payvora_profit_basis)
+        : undefined,
+    referralCommissionCredited:
+      res.referral_commission !== undefined && res.referral_commission !== null
+        ? Number(res.referral_commission)
+        : undefined,
   });
 
   const msgText =

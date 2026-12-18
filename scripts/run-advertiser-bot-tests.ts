@@ -581,27 +581,63 @@ class MockPayvoraSupabase {
         reference_id: args.p_reference_id,
         created_at: new Date().toISOString(),
       });
+      let referralCommission = 0;
+      let exactReferralCommission = 0;
       if (!args.p_skip_referral && user.referred_by && ["offer_reward", "survey_reward", "task_reward"].includes(args.p_type)) {
         const refUser = this.users.find((u) => u.id === user.referred_by && u.status !== "suspended");
         if (refUser) {
-          const refAmt = round4(amt * 0.1);
-          const refBefore = Number(refUser.wallet_balance || 0);
-          refUser.wallet_balance = round4(refBefore + refAmt);
-          this.transactions.push({
-            id: crypto.randomUUID(),
-            user_id: refUser.id,
-            amount: refAmt,
-            type: "referral_bonus",
-            status: "completed",
-            balance_before: refBefore,
-            balance_after: refUser.wallet_balance,
-            idempotency_key: `ref_${args.p_idempotency_key}`,
-            reference_id: args.p_reference_id,
-            created_at: new Date().toISOString(),
-          });
+          const refCfg = this.app_settings.find((s) => s.key === "referral_config")?.value || {};
+          const refActive = refCfg.active !== false;
+          const refPct = Math.min(50, Math.max(0, Number(refCfg.commission_percent ?? 10.0)));
+          const refBasis = refCfg.commission_basis === "user_reward" ? "user_reward" : "payvora_profit";
+          if (refActive && refPct > 0) {
+            const hasBase = args.p_referral_base_amount !== undefined && args.p_referral_base_amount !== null;
+            const rawBase = hasBase ? Number(args.p_referral_base_amount) : amt;
+            const refBase =
+              hasBase && (refBasis === "payvora_profit" || rawBase < amt) ? Math.max(0, rawBase) : amt;
+            exactReferralCommission = round8(refBase * (refPct / 100));
+            if (exactReferralCommission > 0) {
+              const pool = round8(Number(refUser.fractional_referral_remainder || 0) + exactReferralCommission);
+              const refAmt = trunc4(pool);
+              refUser.fractional_referral_remainder = round8(pool - refAmt);
+              const refBefore = Number(refUser.wallet_balance || 0);
+              refUser.wallet_balance = round4(refBefore + refAmt);
+              referralCommission = refAmt;
+              if (refAmt > 0) {
+                refUser.total_earned = round4(Number(refUser.total_earned || 0) + refAmt);
+                this.transactions.push({
+                  id: crypto.randomUUID(),
+                  user_id: refUser.id,
+                  amount: refAmt,
+                  type: "referral_commission",
+                  status: "completed",
+                  balance_before: refBefore,
+                  balance_after: refUser.wallet_balance,
+                  idempotency_key: `ref_${args.p_idempotency_key}`,
+                  reference_id: args.p_reference_id,
+                  created_at: new Date().toISOString(),
+                });
+                const refRow = this.referrals.find(
+                  (r) => r.referrer_id === refUser.id && r.referred_user_id === user.id
+                );
+                if (refRow) {
+                  refRow.total_commission_earned = round4(Number(refRow.total_commission_earned || 0) + refAmt);
+                }
+              }
+            }
+          }
         }
       }
-      return { data: { success: true, already_processed: false, wallet_balance: user.wallet_balance }, error: null };
+      return {
+        data: {
+          success: true,
+          already_processed: false,
+          wallet_balance: user.wallet_balance,
+          referral_commission: referralCommission,
+          exact_referral_commission: exactReferralCommission,
+        },
+        error: null,
+      };
     }
 
     if (fnName === "create_advertiser_campaign_and_task_atomic") {
@@ -874,14 +910,27 @@ class MockPayvoraSupabase {
             });
           }
 
-          await this.rpc("atomic_wallet_credit", {
+          const slotProfit = isUpfront
+            ? round8(
+                Math.max(
+                  0,
+                  Number(
+                    camp.payvora_net_revenue ??
+                      Math.max(0, Number(camp.platform_fee_amount || 0) - Number(camp.referral_commission_amount || 0))
+                  ) / Math.max(1, Number(camp.total_slots || 1))
+                )
+              )
+            : Math.max(0, feePortion);
+
+          const creditRes = await this.rpc("atomic_wallet_credit", {
             p_user_id: sub.user_id,
             p_amount: task.reward,
             p_type: "task_reward",
             p_idempotency_key: `sub_${sub.id}`,
             p_reference_id: sub.id,
             p_description: `Task completed: ${task.title}`,
-            p_skip_referral: isUpfront,
+            p_skip_referral: false,
+            p_referral_base_amount: slotProfit,
           });
           const worker = this.users.find((u) => u.id === sub.user_id);
 
@@ -927,6 +976,8 @@ class MockPayvoraSupabase {
               task_title: task.title,
               worker_id: sub.user_id,
               reward_credited: task.reward,
+              payvora_profit_basis: slotProfit,
+              referral_commission: Number(creditRes.data?.referral_commission || 0),
               worker_wallet_balance: worker?.wallet_balance || 0,
               auto_refunded: autoRefund,
             },
@@ -1198,14 +1249,27 @@ class MockPayvoraSupabase {
           });
         }
 
-        await this.rpc("atomic_wallet_credit", {
+        const slotProfit = isUpfront
+          ? round8(
+              Math.max(
+                0,
+                Number(
+                  camp.payvora_net_revenue ??
+                    Math.max(0, Number(camp.platform_fee_amount || 0) - Number(camp.referral_commission_amount || 0))
+                ) / Math.max(1, Number(camp.total_slots || 1))
+              )
+            )
+          : Math.max(0, feePortion);
+
+        const slaCreditRes = await this.rpc("atomic_wallet_credit", {
           p_user_id: sub.user_id,
           p_amount: task.reward,
           p_type: "task_reward",
           p_idempotency_key: `sub_${sub.id}`,
           p_reference_id: sub.id,
           p_description: `SLA Auto-Approved: ${task.title}`,
-          p_skip_referral: isUpfront,
+          p_skip_referral: false,
+          p_referral_base_amount: slotProfit,
         });
 
         this.task_reviews.push({
@@ -1232,6 +1296,8 @@ class MockPayvoraSupabase {
           advertiser_id: adv.id,
           advertiser_telegram_id: adv.telegram_id,
           reward_usd: task.reward,
+          payvora_profit_basis: slotProfit,
+          referral_commission: Number(slaCreditRes.data?.referral_commission || 0),
           auto_refunded_usd: 0,
           submitted_at: sub.submitted_at,
         });
@@ -1296,15 +1362,17 @@ async function runTests() {
   // Seed a worker + referrer + active admin + admin-funded task
   const referrerId = crypto.randomUUID();
   const workerId = crypto.randomUUID();
+  const unreferredWorkerId = crypto.randomUUID();
   const adminId = crypto.randomUUID();
   const adminTaskId = crypto.randomUUID();
   const adminSubId = crypto.randomUUID();
 
   db.users.push(
-    { id: referrerId, telegram_id: 4440001, username: "referrer_u", first_name: "Ref", wallet_balance: 0, status: "active" },
-    { id: workerId, telegram_id: 4440002, username: "worker_u", first_name: "Ali", wallet_balance: 0, referred_by: referrerId, status: "active" }
+    { id: referrerId, telegram_id: 4440001, username: "referrer_u", first_name: "Ref", wallet_balance: 0, fractional_referral_remainder: 0, status: "active" },
+    { id: workerId, telegram_id: 4440002, username: "worker_u", first_name: "Ali", wallet_balance: 0, referred_by: referrerId, status: "active" },
+    { id: unreferredWorkerId, telegram_id: 4440003, username: "solo_worker", first_name: "Solo", wallet_balance: 0, referred_by: null, status: "active" }
   );
-  db.referrals.push({ referrer_id: referrerId, referred_user_id: workerId });
+  db.referrals.push({ referrer_id: referrerId, referred_user_id: workerId, total_commission_earned: 0 });
   db.admin_users.push({ id: adminId, auth_user_id: adminId, email: "admin@payvora.io", role: "super_admin", status: "active" });
   db.tasks.push({
     id: adminTaskId,
@@ -1735,7 +1803,7 @@ async function runTests() {
   );
 
   // --------------------------------------------------------------------------
-  // TEST 16: Advertiser approval credits worker ONLY (+$0.10), charges NO duplicate fee, releases $0.10 worker escrow
+  // TEST 16: Advertiser approval credits worker (+$0.10), pays profit-basis worker referral (+$0.0005 = 10% of $0.005 fee), charges NO duplicate fee
   // --------------------------------------------------------------------------
   const advWorkerBalBefore = db.users.find((u) => u.id === workerId).wallet_balance;
   const refBalBefore = db.users.find((u) => u.id === referrerId).wallet_balance;
@@ -1752,20 +1820,21 @@ async function runTests() {
     taskTitle: "Join @PayvoraAdvertiserTest",
     decision: "approved",
     rewardUsd: 0.1,
-    skipWorkerReferralBonus: advApproveRes.data.billing_model === "upfront_fee",
+    payvoraProfitUsd: Number(advApproveRes.data.payvora_profit_basis || 0),
+    referralCommissionCredited: Number(advApproveRes.data.referral_commission || 0),
   });
   const workerAfter = db.users.find((u) => u.id === workerId);
   const refAfter = db.users.find((u) => u.id === referrerId);
   const campAfterApprove = db.advertiser_campaigns.find((c) => c.id === advCampId);
   recordTest(
     "ADV-TEST-16",
-    "Upfront campaign approval credits worker (+$0.10), does NOT pay worker referral bonus from reward or recharge fee",
+    "Upfront campaign approval credits worker (+$0.10) and pays 10% referral from Payvora profit (+$0.0005), without recharging fee",
     advApproveRes.data.success &&
       round4(workerAfter.wallet_balance - advWorkerBalBefore) === 0.1 &&
-      round4(refAfter.wallet_balance - refBalBefore) === 0 &&
+      round4(refAfter.wallet_balance - refBalBefore) === 0.0005 &&
       campAfterApprove.spent_amount === 0.15 &&
       campAfterApprove.reserved_remaining === 0.9,
-    "worker +$0.10, workerRef +$0.00, camp spent=$0.15 (fee+payout), res=$0.90",
+    "worker +$0.10, workerRef +$0.0005 (10% of $0.005 fee), camp spent=$0.15 (fee+payout), res=$0.90",
     `worker=+$${round4(workerAfter.wallet_balance - advWorkerBalBefore)}, workerRef=+$${round4(refAfter.wallet_balance - refBalBefore)}, spent=$${campAfterApprove.spent_amount}, res=$${campAfterApprove.reserved_remaining}`
   );
 
@@ -2120,15 +2189,15 @@ async function runTests() {
     staleSubAfter?.status === "approved" &&
     freshSubAfter?.status === "pending" &&
     round4(workerAfterSla - workerBeforeSla) === 0.25 &&
-    round4(referrerAfterSla - referrerBeforeSla) === 0 &&
+    round4(referrerAfterSla - referrerBeforeSla) === 0.0012 &&
     Boolean(slaReviewRow) &&
     advNotifiedSla;
 
   recordTest(
     "ADV-TEST-25",
-    "72h Advertiser SLA auto-approves >72h pending submission, pays worker ($0.25) without double fee/reward ref leak, skips <72h",
+    "72h Advertiser SLA auto-approves >72h pending submission, pays worker ($0.25) & profit-basis ref ($0.0012) without fee leak, skips <72h",
     slaPassed,
-    "sla=72h, count=1, stale=approved, fresh=pending, paid=$0.25, workerRef=$0, review=system_sla",
+    "sla=72h, count=1, stale=approved, fresh=pending, paid=$0.25, workerRef=$0.0012, review=system_sla",
     `sla=${slaRun.slaHours}, count=${slaRun.processedCount}, stale=${staleSubAfter?.status}, fresh=${freshSubAfter?.status}, paid=${round4(workerAfterSla - workerBeforeSla)}, workerRefPaid=${round4(referrerAfterSla - referrerBeforeSla)}, review=${Boolean(slaReviewRow)}, advNotif=${advNotifiedSla}`
   );
 
@@ -2467,7 +2536,7 @@ async function runTests() {
     db.submissions.push({
       id: sId,
       task_id: exampleCampRes.data.task_id,
-      user_id: workerId,
+      user_id: unreferredWorkerId,
       status: "pending",
       proof_text: `shot_${i}.png`,
       submitted_at: new Date().toISOString(),
@@ -2498,6 +2567,8 @@ async function runTests() {
   // Campaign 1: $0.0027 credited immediately + $0.00005000 saved in fractional_referral_remainder
   // Campaign 2: $0.00275 + $0.00005 = $0.0028 credited immediately + remainder returns to 0!
   const refUserObj = db.users.find((u) => u.id === referrerId);
+  const remBeforeAdvTest31 = round8(Number(refUserObj.fractional_referral_remainder || 0));
+  refUserObj.fractional_referral_remainder = 0;
   const balBeforeSubCent = refUserObj.wallet_balance;
   const microCamps: string[] = [];
   for (let cIdx = 0; cIdx < 2; cIdx++) {
@@ -2516,7 +2587,7 @@ async function runTests() {
       db.submissions.push({
         id: subId,
         task_id: mc.data.task_id,
-        user_id: workerId,
+        user_id: unreferredWorkerId,
         status: "pending",
         proof_text: `m_${cIdx}_${sIdx}.png`,
       });
@@ -2541,6 +2612,7 @@ async function runTests() {
     "paid total=+$0.0055 ($0.0027 + $0.0028), final remainder=0",
     `paid=+$${round4(balAfterSubCent - balBeforeSubCent)}, remainder=${refUserObj.fractional_referral_remainder}`
   );
+  refUserObj.fractional_referral_remainder = remBeforeAdvTest31;
 
   // ------------------------------------------------------------------
   // TEST 32: Cancellation preserves upfront fee; Admin fee refund reverses proportional referral commission
@@ -2561,7 +2633,7 @@ async function runTests() {
     db.submissions.push({
       id: sId,
       task_id: partialCamp.data.task_id,
-      user_id: workerId,
+      user_id: unreferredWorkerId,
       status: "pending",
       proof_text: `partial_${i}.png`,
     });
@@ -3277,6 +3349,85 @@ async function runTests() {
     estimateCushionOk && minimalRecoveryOk && minimalRetrySucceeded,
     "estimateCushionOk=true, minimalRecoveryOk=true, minimalRetrySucceeded=true",
     `estimateCushionOk=${estimateCushionOk}, minimalRecoveryOk=${minimalRecoveryOk}, minimalRetrySucceeded=${minimalRetrySucceeded}`
+  );
+
+  // --------------------------------------------------------------------------
+  // TEST 40: Xalka 1 — Advertiser upfront task pays worker referrer in Coins from Payvora profit & Referrals page shows Coin icon + earnings per friend
+  // --------------------------------------------------------------------------
+  const xalkaRefId = crypto.randomUUID();
+  const xalkaWorkerId = crypto.randomUUID();
+  db.users.push(
+    { id: xalkaRefId, telegram_id: 5550001, username: "xalka_ref", first_name: "Amina", wallet_balance: 0, fractional_referral_remainder: 0, status: "active" },
+    { id: xalkaWorkerId, telegram_id: 5550002, username: "xalka_wrk", first_name: "Abdi", wallet_balance: 0, referred_by: xalkaRefId, status: "active" }
+  );
+  db.referrals.push({ referrer_id: xalkaRefId, referred_user_id: xalkaWorkerId, total_commission_earned: 0 });
+
+  const xalkaCampRes = await db.rpc("create_advertiser_campaign_and_task_atomic", {
+    p_advertiser_id: reg2.advertiser.id,
+    p_title: "Xalka 1 Profit-Basis Referral Test",
+    p_description: "10 x $0.05 (fee $0.025 -> $0.0025/slot profit)",
+    p_category: "TikTok",
+    p_reward_per_worker: 0.05,
+    p_total_slots: 10,
+    p_idempotency_key: "xalka1_camp_key",
+  });
+  const xSub1 = crypto.randomUUID();
+  const xSub2 = crypto.randomUUID();
+  db.submissions.push(
+    { id: xSub1, task_id: xalkaCampRes.data.task_id, user_id: xalkaWorkerId, status: "pending", proof_text: "x1.png" },
+    { id: xSub2, task_id: xalkaCampRes.data.task_id, user_id: xalkaWorkerId, status: "pending", proof_text: "x2.png" }
+  );
+
+  const xApp1 = await db.rpc("advertiser_review_submission_atomic", {
+    p_advertiser_id: reg2.advertiser.id,
+    p_submission_id: xSub1,
+    p_decision: "approved",
+  });
+  const xRefAfter1 = db.users.find((u) => u.id === xalkaRefId);
+  const xRefRowAfter1 = db.referrals.find((r) => r.referrer_id === xalkaRefId && r.referred_user_id === xalkaWorkerId);
+  const step1Ok =
+    round4(xRefAfter1.wallet_balance) === 0.0002 &&
+    round8(xRefAfter1.fractional_referral_remainder) === 0.00005 &&
+    round4(xRefRowAfter1.total_commission_earned) === 0.0002;
+
+  const xApp2 = await db.rpc("advertiser_review_submission_atomic", {
+    p_advertiser_id: reg2.advertiser.id,
+    p_submission_id: xSub2,
+    p_decision: "approved",
+  });
+  const step2Ok =
+    round4(xRefAfter1.wallet_balance) === 0.0005 &&
+    round8(xRefAfter1.fractional_referral_remainder) === 0 &&
+    round4(xRefRowAfter1.total_commission_earned) === 0.0005 &&
+    Number(xApp1.data.payvora_profit_basis) === 0.0025 &&
+    Number(xApp2.data.referral_commission) === 0.0003;
+
+  const xalkaMigSrc = fs.readFileSync(
+    path.join(process.cwd(), "supabase/migrations/20260615000000_advertiser_task_profit_worker_referrals.sql"),
+    "utf8"
+  );
+  const referralsPageSrc = fs.readFileSync(
+    path.join(process.cwd(), "src/pages/Referrals.tsx"),
+    "utf8"
+  );
+  const xalkaAdminApiSrc = fs.readFileSync(
+    path.join(process.cwd(), "supabase/functions/admin_api/index.ts"),
+    "utf8"
+  );
+  const codeAndUiOk =
+    xalkaMigSrc.includes("v_slot_profit") &&
+    xalkaMigSrc.includes("p_referral_base_amount NUMERIC(20, 8)") &&
+    xalkaAdminApiSrc.includes("rpcRes.payvora_profit_basis") &&
+    referralsPageSrc.includes("get_my_advertiser_referral_summary") &&
+    referralsPageSrc.includes("ASSETS_3D.starCoin") &&
+    referralsPageSrc.includes("ref.total_commission_earned");
+
+  recordTest(
+    "ADV-TEST-40",
+    "Xalka 1: $0.05 Advertiser task credits 10% of Payvora profit ($0.0002 + $0.00005 rem -> $0.0005 = 0.5 Coins) & Referrals UI displays Coin icons + per-friend earnings",
+    step1Ok && step2Ok && codeAndUiOk,
+    "step1=(+$0.0002, rem=$0.00005), step2=(+$0.0005=0.5 Coins, rem=0), UI+SQL+AdminOverride=true",
+    `step1=${step1Ok}, step2=${step2Ok}, codeAndUiOk=${codeAndUiOk}`
   );
 
   // Summary

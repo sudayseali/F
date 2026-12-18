@@ -135,6 +135,8 @@ export async function notifyWorkerOfAdvertiserDecision(
     rewardUsd: number;
     reason?: string | null;
     skipWorkerReferralBonus?: boolean;
+    payvoraProfitUsd?: number;
+    referralCommissionCredited?: number;
   }
 ): Promise<void> {
   try {
@@ -179,7 +181,12 @@ export async function notifyWorkerOfAdvertiserDecision(
           supabaseAdmin,
           params.workerUserId,
           params.rewardUsd,
-          `task "${params.taskTitle}"`
+          `task "${params.taskTitle}"`,
+          {
+            commissionBaseAmount: params.payvoraProfitUsd,
+            isPayvoraProfitBasis: typeof params.payvoraProfitUsd === "number",
+            creditedCommissionOverride: params.referralCommissionCredited,
+          }
         );
       }
     } else {

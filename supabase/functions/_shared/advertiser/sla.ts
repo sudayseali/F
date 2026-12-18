@@ -15,6 +15,8 @@ export interface SlaProcessedItem {
   advertiser_id: string;
   advertiser_telegram_id: number | null;
   reward_usd: number;
+  payvora_profit_basis?: number;
+  referral_commission?: number;
   auto_refunded_usd: number;
   submitted_at: string;
 }
@@ -57,7 +59,14 @@ export async function executeAdvertiserSlaAutoApprove(
       decision: "approved",
       rewardUsd,
       reason: `Auto-approved after ${slaHours}h advertiser review SLA`,
-      skipWorkerReferralBonus: item.billing_model === "upfront_fee",
+      payvoraProfitUsd:
+        item.payvora_profit_basis !== undefined && item.payvora_profit_basis !== null
+          ? Number(item.payvora_profit_basis)
+          : undefined,
+      referralCommissionCredited:
+        item.referral_commission !== undefined && item.referral_commission !== null
+          ? Number(item.referral_commission)
+          : undefined,
     });
 
     if (item.advertiser_telegram_id) {

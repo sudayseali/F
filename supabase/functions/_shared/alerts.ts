@@ -298,10 +298,12 @@ export async function notifyReferrerOfCommission(
 
     if (!active || pct <= 0) return;
 
-    const usedProfitBasis =
+    const hasProfitBase =
       typeof options?.commissionBaseAmount === "number" &&
-      Number.isFinite(options.commissionBaseAmount) &&
-      commissionBasis === "payvora_profit";
+      Number.isFinite(options.commissionBaseAmount);
+    const usedProfitBasis =
+      hasProfitBase &&
+      (commissionBasis === "payvora_profit" || options!.commissionBaseAmount! < baseRewardAmount);
     const effectiveBase = usedProfitBasis
       ? Math.max(0, options!.commissionBaseAmount!)
       : Math.max(0, baseRewardAmount);
