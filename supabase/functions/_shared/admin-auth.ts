@@ -13,6 +13,16 @@ export interface VerifiedAdmin {
   email: string;
   role: AdminRole;
   fullName?: string;
+  aal: string;
+}
+
+function extractVerifiedTokenAal(token: string): string {
+  try {
+    const decoded = jose.decodeJwt(token);
+    return String(decoded.aal || '').trim().toLowerCase();
+  } catch {
+    return '';
+  }
 }
 
 const ASYMMETRIC_ALGS = new Set(['ES256', 'RS256', 'EdDSA']);
@@ -79,6 +89,7 @@ export async function verifyAdminRequest(
   // 2. Cryptographic JWT Verification (Asymmetric JWKS for ES256/RS256/EdDSA, Secret for HS256, GoTrue fallback for managed keys)
   let authUserId: string | undefined;
   let tokenEmail = '';
+  let tokenAal = '';
 
   if (ASYMMETRIC_ALGS.has(alg)) {
     try {
@@ -89,6 +100,7 @@ export async function verifyAdminRequest(
       });
       authUserId = payload.sub;
       tokenEmail = String(payload.email || '');
+      tokenAal = String(payload.aal || '').trim().toLowerCase();
     } catch (jwksErr: any) {
       // Fallback to authoritative GoTrue verification (handles key rotation / custom auth domains)
       const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
@@ -101,6 +113,7 @@ export async function verifyAdminRequest(
       }
       authUserId = userData.user.id;
       tokenEmail = String(userData.user.email || '');
+      tokenAal = extractVerifiedTokenAal(token);
     }
   } else {
     let verified = false;
@@ -114,6 +127,7 @@ export async function verifyAdminRequest(
         });
         authUserId = payload.sub;
         tokenEmail = String(payload.email || '');
+        tokenAal = String(payload.aal || '').trim().toLowerCase();
         verified = true;
         break;
       } catch (err: any) {
@@ -133,6 +147,7 @@ export async function verifyAdminRequest(
       }
       authUserId = userData.user.id;
       tokenEmail = String(userData.user.email || '');
+      tokenAal = extractVerifiedTokenAal(token);
     }
   }
 
@@ -170,7 +185,60 @@ export async function verifyAdminRequest(
 
   const role = (adminRecord.role || 'moderator') as AdminRole;
 
-  // 3. Enforce Specific Server-Side Permission
+  // 4. Enforce server-side MFA (AAL2) verification
+  // - Always required for super_admin
+  // - Always required when ADMIN_REQUIRE_AAL2_ALL=true
+  // - Always required for any admin role that has a verified MFA factor enrolled
+  // - Fails closed if factor lookup errors
+  if (tokenAal !== 'aal2') {
+    const requireAllAal2 = (Deno.env.get('ADMIN_REQUIRE_AAL2_ALL') || '').trim().toLowerCase() === 'true';
+
+    if (requireAllAal2 || role === 'super_admin') {
+      throw new AppError(
+        'Access Denied: Two-factor authentication (AAL2) verification is required.',
+        403,
+        'FORBIDDEN_MFA_REQUIRED'
+      );
+    }
+
+    try {
+      const { data: mfaData, error: mfaErr } = await supabaseAdmin.auth.admin.mfa.listFactors({
+        userId: authUserId,
+      });
+
+      if (mfaErr) {
+        console.error('[ADMIN_AUTH_MFA_LOOKUP_ERROR]', mfaErr);
+        throw new AppError(
+          'Access Denied: Unable to verify administrator MFA assurance status.',
+          403,
+          'FORBIDDEN_MFA_REQUIRED'
+        );
+      }
+
+      const factors = Array.isArray(mfaData?.factors) ? mfaData.factors : [];
+      const hasVerifiedFactor = factors.some((f: any) => f?.status === 'verified');
+
+      if (hasVerifiedFactor) {
+        throw new AppError(
+          'Access Denied: Two-factor authentication (AAL2) verification is required for your account.',
+          403,
+          'FORBIDDEN_MFA_REQUIRED'
+        );
+      }
+    } catch (err) {
+      if (err instanceof AppError) {
+        throw err;
+      }
+      console.error('[ADMIN_AUTH_MFA_CHECK_ERROR]', err);
+      throw new AppError(
+        'Access Denied: Unable to verify administrator MFA assurance status.',
+        403,
+        'FORBIDDEN_MFA_REQUIRED'
+      );
+    }
+  }
+
+  // 5. Enforce Specific Server-Side Permission
   if (requiredPermission && !hasPermission(role, requiredPermission)) {
     throw new AppError(
       `Permission Denied: Your administrator role (${role}) lacks the required '${requiredPermission}' privilege.`,
@@ -185,5 +253,6 @@ export async function verifyAdminRequest(
     email: adminRecord.email,
     role,
     fullName: adminRecord.full_name,
+    aal: tokenAal,
   };
 }

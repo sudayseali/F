@@ -2330,6 +2330,38 @@ async function runAllSecurityTests() {
     );
   }
 
+  // REMED-44: Server-side AAL2 MFA enforcement in admin-auth.ts
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const adminAuthSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/admin-auth.ts"),
+      "utf-8"
+    );
+    const extractsAal =
+      adminAuthSrc.includes("tokenAal = String(payload.aal || '').trim().toLowerCase();") &&
+      adminAuthSrc.includes("extractVerifiedTokenAal(token)");
+    const blocksSuperAdminAndStrict =
+      adminAuthSrc.includes("if (tokenAal !== 'aal2')") &&
+      adminAuthSrc.includes("if (requireAllAal2 || role === 'super_admin')") &&
+      adminAuthSrc.includes("ADMIN_REQUIRE_AAL2_ALL") &&
+      adminAuthSrc.includes("'FORBIDDEN_MFA_REQUIRED'");
+    const checksEnrolledFactorsFailClosed =
+      adminAuthSrc.includes("supabaseAdmin.auth.admin.mfa.listFactors") &&
+      adminAuthSrc.includes("f?.status === 'verified'") &&
+      adminAuthSrc.includes("if (mfaErr)");
+
+    const passed = extractsAal && blocksSuperAdminAndStrict && checksEnrolledFactorsFailClosed;
+    recordTest(
+      "REMED-44",
+      "Server-side AAL2 MFA enforcement in verifyAdminRequest (fail-closed, all JWT paths)",
+      "Admin Auth / MFA",
+      passed,
+      "AAL extracted across JWKS/HS256/GoTrue paths and enforced for super_admin, strict flag, and enrolled factors",
+      `ExtractsAal=${extractsAal}, BlocksSuperAdminAndStrict=${blocksSuperAdminAndStrict}, ChecksFactorsFailClosed=${checksEnrolledFactorsFailClosed}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
