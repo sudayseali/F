@@ -25,11 +25,13 @@ export function constantTimeCompare(a: string, b: string): boolean {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const aLen = a.length;
   const bLen = b.length;
-  if (aLen !== bLen) return false;
+  const maxLen = Math.max(aLen, bLen);
 
-  let mismatch = 0;
-  for (let i = 0; i < aLen; i++) {
-    mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  let mismatch = aLen ^ bLen;
+  for (let i = 0; i < maxLen; i++) {
+    const ca = i < aLen ? a.charCodeAt(i) : 0;
+    const cb = i < bLen ? b.charCodeAt(i) : 0;
+    mismatch |= ca ^ cb;
   }
   return mismatch === 0;
 }

@@ -4,7 +4,12 @@ set -euo pipefail
 # Automatic Supabase Database Migrations & Edge Functions Deployment Script
 # Used by `npm run deploy:supabase`
 
-PROJECT_ID="${SUPABASE_PROJECT_ID:-ovrjbuwfmfjcrhwmrrba}"
+PROJECT_ID="${SUPABASE_PROJECT_ID:-}"
+if [ -z "$PROJECT_ID" ]; then
+  echo "Error: SUPABASE_PROJECT_ID environment variable is required." >&2
+  echo "Export it first: export SUPABASE_PROJECT_ID=your-project-ref" >&2
+  exit 1
+fi
 
 if command -v supabase >/dev/null 2>&1; then
   SUPA_CMD=(supabase)

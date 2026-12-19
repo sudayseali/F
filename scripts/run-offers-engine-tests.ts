@@ -1391,6 +1391,52 @@ async function runOffersEngineTests() {
   }
 
   // --------------------------------------------------------------------------
+  // TEST 17: CPAGrip Global Postback POST Body + Password Auth Parser
+  // --------------------------------------------------------------------------
+  {
+    const { parseBodyParams, extractCpaPostbackParams } = await import(
+      "../supabase/functions/_shared/cpa-postback-parser.ts"
+    );
+
+    const req = new Request(
+      "https://example.supabase.co/functions/v1/cpa_postback?network=cpagrip",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: "password=my_secret_pw&payout=1.20&offer_id=80&tracking_id=pvt_abc123",
+      }
+    );
+    const bodyParams = await parseBodyParams(req);
+    const parsed = extractCpaPostbackParams(new URL(req.url), req.headers, bodyParams);
+
+    const unreplacedMacroParsed = extractCpaPostbackParams(
+      new URL(
+        "https://example.supabase.co/functions/v1/cpa_postback?secret=s1&subid=pvt_xyz&tx_id=%7Blead_id%7D&payout=0.50"
+      ),
+      new Headers(),
+      {}
+    );
+
+    const passed =
+      parsed.providedSecret === "my_secret_pw" &&
+      parsed.rawSubId === "pvt_abc123" &&
+      parsed.payout === 1.2 &&
+      parsed.offerId === "80" &&
+      parsed.network === "cpagrip" &&
+      unreplacedMacroParsed.explicitTxId === "" &&
+      unreplacedMacroParsed.rawSubId === "pvt_xyz";
+
+    recordTest(
+      "OFFER-17",
+      "CPAGrip POST form (password/tracking_id/payout/offer_id) parses cleanly & ignores literal {macro} tokens",
+      "Auto CPA Tasks",
+      passed,
+      "POST form extracted & literal {lead_id} ignored",
+      `Secret=${parsed.providedSecret === "my_secret_pw"} SubId=${parsed.rawSubId} LiteralIgnored=${unreplacedMacroParsed.explicitTxId === ""}`
+    );
+  }
+
+  // --------------------------------------------------------------------------
   // Summary
   // --------------------------------------------------------------------------
   console.log("\n========================================================");

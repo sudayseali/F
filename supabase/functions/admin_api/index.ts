@@ -1520,7 +1520,16 @@ Deno.serve(async (req: Request) => {
             ctaLabel: "💰 View Wallet",
             metadata: { submission_id: submissionId, task_id: subInfo.task_id },
           });
-          await notifyReferrerOfCommission(supabaseAdmin, subInfo.user_id, rewardNum, `task "${taskTitle}"`);
+          const commNum = Number(result?.referral_commission ?? NaN);
+          const profitBasisNum =
+            result?.payvora_profit_basis !== undefined && result?.payvora_profit_basis !== null
+              ? Number(result.payvora_profit_basis)
+              : undefined;
+          await notifyReferrerOfCommission(supabaseAdmin, subInfo.user_id, rewardNum, `task "${taskTitle}"`, {
+            commissionBaseAmount: profitBasisNum !== undefined && Number.isFinite(profitBasisNum) ? profitBasisNum : undefined,
+            isPayvoraProfitBasis: profitBasisNum !== undefined && Number.isFinite(profitBasisNum),
+            creditedCommissionOverride: Number.isFinite(commNum) && commNum > 0 ? commNum : undefined,
+          });
         } else {
           await sendUserAlert(supabaseAdmin, {
             userId: subInfo.user_id,

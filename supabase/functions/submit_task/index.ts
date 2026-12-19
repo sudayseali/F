@@ -282,6 +282,63 @@ Deno.serve(async (req: Request) => {
 
       let opaqueClickId = existingClick?.opaque_click_id || "";
       if (!opaqueClickId) {
+        // Soft slot reservation: avoid over-issuing tracked links when remaining slots are nearly full
+        const reserveCutoffIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+        const [{ count: activeClickCount }, { count: recent72hClicks }, { count: recent72hConversions }] =
+          await Promise.all([
+            supabaseAdmin
+              .from("task_cpa_clicks")
+              .select("id", { count: "exact", head: true })
+              .eq("task_id", task_id)
+              .eq("status", "clicked")
+              .gte("created_at", reserveCutoffIso),
+            supabaseAdmin
+              .from("task_cpa_clicks")
+              .select("id", { count: "exact", head: true })
+              .eq("task_id", task_id)
+              .gte("created_at", new Date(Date.now() - 72 * 3600 * 1000).toISOString()),
+            supabaseAdmin
+              .from("task_cpa_clicks")
+              .select("id", { count: "exact", head: true })
+              .eq("task_id", task_id)
+              .eq("status", "credited")
+              .gte("created_at", new Date(Date.now() - 72 * 3600 * 1000).toISOString()),
+          ]);
+
+        // Allow a modest 20% drop-off buffer (minimum 2) above remainingSlots to handle users who click but never finish
+        const maxActiveAllowed = remainingSlots + Math.max(2, Math.ceil(remainingSlots * 0.2));
+        if ((activeClickCount || 0) >= maxActiveAllowed) {
+          throw new AppError(
+            "All slots for this task are currently reserved by active participants. Please check back shortly.",
+            429,
+            "TASK_SLOTS_RESERVED"
+          );
+        }
+
+        // Dead/stale offer health check: flag offers with >= 40 clicks in 72h and 0 conversions
+        if ((recent72hClicks || 0) >= 40 && (recent72hConversions || 0) === 0) {
+          console.warn(
+            `[CPA_HEALTH_ALERT] task=${task_id} has ${recent72hClicks} clicks in 72h with 0 conversions (network=${taskMeta.cpa_network || "cpa"})`
+          );
+          runInBackground(
+            async () => {
+              await supabaseAdmin.from("audit_logs").insert({
+                actor_id: userId,
+                actor_type: "system",
+                action: "cpa_task_stale_warning",
+                target_type: "task",
+                target_id: String(task_id),
+                details: {
+                  recent_clicks_72h: recent72hClicks,
+                  recent_conversions_72h: 0,
+                  cpa_network: taskMeta.cpa_network || "cpa",
+                },
+              });
+            },
+            "cpa_stale_health_alert"
+          );
+        }
+
         opaqueClickId = `pvt_${crypto.randomUUID().replace(/-/g, "")}`;
         const ipHash = await sha256Hex(clientIp || "unknown");
         const { error: clickInsErr } = await supabaseAdmin.from("task_cpa_clicks").insert({
@@ -490,7 +547,7 @@ Deno.serve(async (req: Request) => {
       const errMsg = String(rpcLatest.error.message || "").toLowerCase();
       const errCode = (rpcLatest.error as any).code;
       if (errCode === "PGRST202" || errCode === "42883" || errMsg.includes("p_submitted_username") || errMsg.includes("p_proof_hash")) {
-        console.warn("[SUBMIT_TASK_LEGACY_RPC_WARN]", { message: "Falling back to prior submit_task_atomic signature while migration is pending" });
+        console.warn("[SUBMIT_TASK_LEGACY_RPC_WARN]", { message: "Falling back to 4-arg submit_task_atomic while p_submitted_username migration is pending" });
         const rpc4Arg = await supabaseAdmin.rpc("submit_task_atomic", {
           p_user_id: userId,
           p_task_id: task_id,
@@ -501,19 +558,16 @@ Deno.serve(async (req: Request) => {
           const msg4 = String(rpc4Arg.error.message || "").toLowerCase();
           const code4 = (rpc4Arg.error as any).code;
           if (code4 === "PGRST202" || code4 === "42883" || msg4.includes("p_proof_hash")) {
-            const legacyRpc = await supabaseAdmin.rpc("submit_task_atomic", {
-              p_user_id: userId,
-              p_task_id: task_id,
-              p_proof_text: verifiedProof.proofPath,
-            });
-            if (legacyRpc.error) throw legacyRpc.error;
-            rpcRes = legacyRpc.data;
-          } else {
-            throw rpc4Arg.error;
+            // Never silently fall back to an overload that bypasses duplicate screenshot hash checks
+            throw new AppError(
+              "Task submission service is upgrading. Please try again in a moment.",
+              503,
+              "SUBMISSION_SCHEMA_UPGRADING"
+            );
           }
-        } else {
-          rpcRes = rpc4Arg.data;
+          throw rpc4Arg.error;
         }
+        rpcRes = rpc4Arg.data;
       } else {
         throw rpcLatest.error;
       }

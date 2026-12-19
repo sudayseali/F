@@ -90,7 +90,11 @@ export function isPrivateOrUnknownIp(ip: string): boolean {
   const clean = (ip || "").trim().toLowerCase();
   if (!clean || clean === "unknown") return true;
   if (clean === "::1" || clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd")) return true;
-  if (clean === "127.0.0.1" || clean.startsWith("10.") || clean.startsWith("192.168.")) return true;
+  if (clean === "0.0.0.0" || clean === "127.0.0.1" || clean.startsWith("10.") || clean.startsWith("192.168.") || clean.startsWith("169.254.")) return true;
+  if (clean.startsWith("100.")) {
+    const second = parseInt(clean.split(".")[1] || "0", 10);
+    if (second >= 64 && second <= 127) return true;
+  }
   if (clean.startsWith("172.")) {
     const second = parseInt(clean.split(".")[1] || "0", 10);
     if (second >= 16 && second <= 31) return true;

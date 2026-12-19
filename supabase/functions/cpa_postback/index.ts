@@ -4,8 +4,14 @@
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
-import { getClientIp } from "../_shared/rate-limit.ts";
+import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
+import {
+  parseBodyParams,
+  extractCpaPostbackParams,
+  resolveExpectedCpaSecret,
+  parseOptionalIpAllowlist,
+} from "../_shared/cpa-postback-parser.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 Deno.serve(async (req) => {
@@ -14,13 +20,6 @@ Deno.serve(async (req) => {
   }
 
   const clientIp = getClientIp(req);
-  const CPA_SECRET = Deno.env.get("CPA_SECRET") || "";
-
-  // Fail-closed in ALL environments: never accept unsigned CPA postbacks
-  if (!CPA_SECRET) {
-    console.error("[CPA_MISCONFIG] CPA_SECRET is not configured");
-    return new Response("500 Server Misconfiguration - CPA_SECRET not set", { status: 500 });
-  }
 
   let supabaseAdmin: any;
   try {
@@ -29,39 +28,68 @@ Deno.serve(async (req) => {
     return new Response("500 Server Misconfiguration", { status: 500 });
   }
 
+  const rate = await checkDistributedRateLimit(supabaseAdmin, `cpa_pb_ip_${clientIp}`, 120, 60);
+  if (!rate.allowed) {
+    return new Response("429 Too Many Requests", { status: 429 });
+  }
+
   try {
     const url = new URL(req.url);
-    const rawUserId = url.searchParams.get("subid") || url.searchParams.get("aff_sub") || url.searchParams.get("click_id") || url.searchParams.get("user_id");
-    const taskIdParam = (url.searchParams.get("task_id") || "").trim();
-    const rawPayoutParam = url.searchParams.get("payout") || url.searchParams.get("amount");
-    const payout = rawPayoutParam !== null ? parseFloat(rawPayoutParam) : 0;
-    const network = (url.searchParams.get("network") || "cpa").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 32) || "cpa";
-    const txId = url.searchParams.get("tx_id") || url.searchParams.get("conversion_id") || url.searchParams.get("id");
-    const providedSecret = req.headers.get("x-cpa-secret") || url.searchParams.get("secret") || "";
+    const bodyParams = await parseBodyParams(req);
+    const parsed = extractCpaPostbackParams(url, req.headers, bodyParams);
 
-    // 0. Strict Constant-Time Secret Verification
-    if (!providedSecret || !constantTimeCompare(providedSecret, CPA_SECRET)) {
+    const rawUserId = parsed.rawSubId;
+    const taskIdParam = parsed.taskIdParam;
+    const payout = parsed.payout;
+    const network = parsed.network;
+    const providedSecret = parsed.providedSecret;
+
+    // 0a. Optional network IP allowlist (e.g. CPA_ALLOWED_IPS or CPA_ALLOWED_IPS_CPAGRIP)
+    const netIpAllowlistEnv = `CPA_ALLOWED_IPS_${network.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
+    const networkAllowlist = parseOptionalIpAllowlist(netIpAllowlistEnv);
+    const globalAllowlist = parseOptionalIpAllowlist("CPA_ALLOWED_IPS");
+    const activeAllowlist = networkAllowlist.size > 0 ? networkAllowlist : globalAllowlist;
+    if (activeAllowlist.size > 0 && !activeAllowlist.has(clientIp.trim().toLowerCase())) {
+      await logAuditEvent({
+        actorType: "offerwall",
+        action: "cpa_ip_not_allowed",
+        targetType: "postback",
+        targetId: parsed.explicitTxId || "missing",
+        details: { network, allowlistEnv: networkAllowlist.size > 0 ? netIpAllowlistEnv : "CPA_ALLOWED_IPS" },
+        ipAddress: clientIp,
+      });
+      return new Response("403 Forbidden - IP not allowed", { status: 403 });
+    }
+
+    // 0b. Fail-closed per-network secret resolution (prefers CPA_SECRET_<NETWORK>, falls back to CPA_SECRET)
+    const expected = resolveExpectedCpaSecret(network);
+    if (!expected.secret) {
+      console.error(`[CPA_MISCONFIG] Neither CPA_SECRET_${network.toUpperCase()} nor CPA_SECRET is configured`);
+      return new Response("500 Server Misconfiguration - CPA_SECRET not set", { status: 500 });
+    }
+
+    // 0c. Strict Constant-Time Secret / Password Verification
+    if (!providedSecret || !constantTimeCompare(providedSecret, expected.secret)) {
       await logAuditEvent({
         actorType: "offerwall",
         action: "cpa_invalid_secret",
         targetType: "postback",
-        targetId: txId || "missing",
-        details: { network, rawUserId },
+        targetId: parsed.explicitTxId || "missing",
+        details: { network, rawUserId, expectedSource: expected.sourceEnv },
         ipAddress: clientIp,
       });
       return new Response("403 Forbidden - Invalid CPA Security Secret", { status: 403 });
+    }
+
+    if (parsed.secretFromQuery) {
+      console.warn(`[CPA_QUERY_SECRET_WARN] network=${network} sent secret in URL query; prefer x-cpa-secret header or POST body.`);
     }
 
     if (!rawUserId) {
       return new Response("Missing SubID / User ID", { status: 400 });
     }
 
-    if (!txId || txId.trim().length < 2) {
-      return new Response("Missing Transaction ID", { status: 400 });
-    }
-
     const cleanId = rawUserId.replace(/[\[\]{}"]/g, "").trim();
-    const safeTxId = txId.trim();
 
     // ========================================================================
     // BRANCH 1: MICRO-TASK AUTO CPA POSTBACK (`pvt_...` click or `task_id`)
@@ -95,6 +123,21 @@ Deno.serve(async (req) => {
         }
       }
     }
+
+    // For networks like CPAGrip that post tracking_id + offer_id + password without lead_id/tx_id,
+    // deterministically derive an idempotent tx ID tied to the opaque pvt_ click.
+    const derivedTaskTxId = resolvedTaskClickId
+      ? parsed.offerId
+        ? `${network}_${parsed.offerId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}_${resolvedTaskClickId}`
+        : resolvedTaskClickId
+      : "";
+    const txId = parsed.explicitTxId || derivedTaskTxId;
+
+    if (!txId || txId.trim().length < 2) {
+      return new Response("Missing Transaction ID", { status: 400 });
+    }
+
+    const safeTxId = txId.trim();
 
     if (resolvedTaskClickId) {
       if (isNaN(payout) || !isFinite(payout) || payout < 0 || payout > 1000) {
@@ -188,7 +231,8 @@ Deno.serve(async (req) => {
       return new Response("Invalid payout amount", { status: 400 });
     }
 
-    // 1. Resolve User (supports opaque pv_ click token, Telegram ID, or UUID)
+    // 1. Resolve User (defaults to opaque pv_ click token; raw IDs require ALLOW_LEGACY_CPA_SUBID=true)
+    const allowLegacySubId = (Deno.env.get("ALLOW_LEGACY_CPA_SUBID") || "").trim().toLowerCase() === "true";
     let targetUserId: string | null = null;
 
     if (cleanId.startsWith("pv_")) {
@@ -199,6 +243,9 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (clickRow) targetUserId = clickRow.user_id;
     } else if (/^\d+$/.test(cleanId)) {
+      if (!allowLegacySubId) {
+        return new Response("Direct numeric SubID disabled; use opaque pv_ or pvt_ click ID.", { status: 400 });
+      }
       const { data: userByTg } = await supabaseAdmin
         .from("users")
         .select("id")
@@ -206,6 +253,9 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (userByTg) targetUserId = userByTg.id;
     } else if (isValidUuid(cleanId)) {
+      if (!allowLegacySubId) {
+        return new Response("Direct UUID SubID disabled; use opaque pv_ or pvt_ click ID.", { status: 400 });
+      }
       const { data: userByUuid } = await supabaseAdmin
         .from("users")
         .select("id")
@@ -249,6 +299,9 @@ Deno.serve(async (req) => {
     });
 
     if (creditError) throw creditError;
+    if (creditData?.success === false) {
+      return new Response(creditData?.error || "Credit rejected", { status: 400 });
+    }
     if (creditData?.already_processed) {
       return new Response("OK - Already processed", { status: 200 });
     }

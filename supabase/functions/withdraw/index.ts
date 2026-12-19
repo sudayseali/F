@@ -104,13 +104,13 @@ Deno.serve(async (req: Request) => {
 
     // 4. Prevent Duplicate Requests: Check for existing pending withdrawal & daily cap
     const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-    const [{ data: existingPending, error: pendingErr }, { count: dailyCount, error: dailyErr }] = await Promise.all([
+    const [{ data: existingPendingRows, error: pendingErr }, { count: dailyCount, error: dailyErr }] = await Promise.all([
       supabaseAdmin
         .from("withdrawals")
         .select("id, amount, requested_at")
         .eq("user_id", authenticatedUserId)
         .eq("status", "pending")
-        .maybeSingle(),
+        .limit(1),
       supabaseAdmin
         .from("withdrawals")
         .select("id", { count: "exact", head: true })
@@ -122,7 +122,7 @@ Deno.serve(async (req: Request) => {
     if (pendingErr) throw pendingErr;
     if (dailyErr) throw dailyErr;
 
-    if (existingPending) {
+    if (Array.isArray(existingPendingRows) && existingPendingRows.length > 0) {
       throw new AppError("You already have an active pending withdrawal in queue. Please wait for it to be processed.", 400, "DUPLICATE_PENDING_WITHDRAWAL");
     }
 

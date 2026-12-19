@@ -4,7 +4,7 @@
 import { constantTimeCompare } from "../_shared/telegram-verification.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
-import { getClientIp } from "../_shared/rate-limit.ts";
+import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import {
   extractPostbackContext,
   processProviderPostback,
@@ -22,6 +22,10 @@ Deno.serve(async (req) => {
 
   try {
     const supabaseAdmin = getSupabaseAdmin();
+    const rate = await checkDistributedRateLimit(supabaseAdmin, `postback_ip_${clientIp}`, 180, 60);
+    if (!rate.allowed) {
+      return new Response("429 Too Many Requests", { status: 429 });
+    }
     const url = new URL(req.url);
     const providerParam = (url.searchParams.get("provider") || "").toLowerCase().trim();
 

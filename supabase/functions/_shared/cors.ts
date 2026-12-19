@@ -5,14 +5,11 @@ const DEFAULT_ALLOWED_ORIGINS = [
   'https://webz.telegram.org',
   'https://t.me',
   'https://payvora-tan.vercel.app',
-  'https://f-ozuz8j4yk-guul-s-projects.vercel.app',
-  'https://f-qwy8lo3e9-guul-s-projects.vercel.app',
-  'https://f-guul-s-projects.vercel.app',
-  'https://f-steel-eight.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://127.0.0.1:3000',
 ];
+
+function isLocalOriginsAllowed(): boolean {
+  return (Deno.env.get('ALLOW_LOCAL_ORIGINS') || '').trim().toLowerCase() === 'true';
+}
 
 export function isOriginAllowed(origin: string | null): boolean {
   if (!origin) return false;
@@ -40,7 +37,7 @@ export function isOriginAllowed(origin: string | null): boolean {
     return true;
   }
 
-  // Only allow local development hosts and Payvora's scoped preview origins
+  // Only allow Payvora's scoped preview origins (and local hosts solely when explicitly enabled)
   try {
     const url = new URL(normalized);
     const host = url.hostname;
@@ -51,11 +48,8 @@ export function isOriginAllowed(origin: string | null): boolean {
     const matchesScopedPreviewHost = configuredAppIds.some((appId) =>
       new RegExp(`^ais-(dev|pre)-${appId}-[a-z0-9-]+\\.[a-z0-9-]+\\.run\\.app$`, 'i').test(host)
     );
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      matchesScopedPreviewHost
-    ) {
+    const matchesLocalHost = isLocalOriginsAllowed() && (host === 'localhost' || host === '127.0.0.1');
+    if (matchesLocalHost || matchesScopedPreviewHost) {
       return true;
     }
   } catch {

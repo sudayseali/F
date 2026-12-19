@@ -129,9 +129,9 @@ const ROLE_PERMISSIONS: Record<string, string[]> = {
   super_admin: ["view_dashboard", "manage_users", "manage_balances", "manage_tasks", "review_submissions", "manage_withdrawals", "view_transactions", "manage_settings", "manage_admins", "view_audit_logs", "manage_support"],
   admin: ["view_dashboard", "manage_users", "manage_balances", "manage_tasks", "review_submissions", "manage_withdrawals", "view_transactions", "manage_settings", "view_audit_logs", "manage_support"],
   finance_admin: ["view_dashboard", "manage_withdrawals", "view_transactions", "manage_balances", "view_audit_logs"],
-  finance: ["view_dashboard", "manage_withdrawals", "view_transactions", "manage_balances", "view_audit_logs"],
+  finance: ["view_dashboard", "manage_withdrawals", "view_transactions", "view_audit_logs"],
   moderator: ["view_dashboard", "manage_tasks", "review_submissions", "manage_users", "manage_support"],
-  support: ["view_dashboard", "manage_users", "review_submissions", "manage_tasks", "manage_support"]
+  support: ["view_dashboard", "manage_support"]
 };
 
 function checkAdminAuth(token: string | null, adminRecord: any, requiredPermission?: string) {

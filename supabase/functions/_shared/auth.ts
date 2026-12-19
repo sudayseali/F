@@ -76,6 +76,7 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
     .maybeSingle();
 
   if (primaryRes.error && /token_version/i.test(String(primaryRes.error.message || ''))) {
+    console.warn('[AUTH_TOKEN_VERSION_COL_MISSING] Falling back without token_version column check; apply latest migrations.');
     const fallbackRes = await supabaseAdmin
       .from('users')
       .select('id, telegram_id, wallet_balance, status')
@@ -96,12 +97,10 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
     throw new AppError('Account is suspended. Please contact support.', 403, 'ACCOUNT_SUSPENDED');
   }
 
-  if (
-    payload.tv !== undefined &&
-    user.token_version !== undefined &&
-    Number(payload.tv) !== Number(user.token_version)
-  ) {
-    throw new AppError('Session has been revoked. Please reopen Payvora.', 401, 'INVALID_SESSION');
+  if (user.token_version !== undefined && user.token_version !== null) {
+    if (payload.tv === undefined || payload.tv === null || Number(payload.tv) !== Number(user.token_version)) {
+      throw new AppError('Session has been revoked. Please reopen Payvora.', 401, 'INVALID_SESSION');
+    }
   }
 
   return {
@@ -166,12 +165,14 @@ export async function verifySuspendedSupportRequest(req: Request): Promise<Verif
     throw new AppError('User account not found', 404, 'USER_NOT_FOUND');
   }
 
-  if (
-    payload.tv !== undefined &&
-    user.token_version !== undefined &&
-    Number(payload.tv) !== Number(user.token_version)
-  ) {
-    throw new AppError('Support session expired. Please reopen Payvora.', 401, 'INVALID_SESSION');
+  if (user.status !== 'suspended' && user.status !== 'under_review') {
+    throw new AppError('Support session is no longer valid. Please reopen Payvora.', 401, 'INVALID_SESSION');
+  }
+
+  if (user.token_version !== undefined && user.token_version !== null) {
+    if (payload.tv === undefined || payload.tv === null || Number(payload.tv) !== Number(user.token_version)) {
+      throw new AppError('Support session expired. Please reopen Payvora.', 401, 'INVALID_SESSION');
+    }
   }
 
   const fallbackCaseId = `PV-${String(user.id || '').replace(/-/g, '').slice(0, 5).toUpperCase() || '00000'}`;

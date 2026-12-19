@@ -82,8 +82,23 @@ Deno.serve(async (req: Request) => {
   // If FAUCETPAY_IPN_SECRET is configured, accept either per-order HMAC (?order_id=&cb_sig=)
   // or header/legacy shared secret, without exposing FAUCETPAY_IPN_SECRET in checkout URLs.
   const configuredIpnSecret = cleanSecret("FAUCETPAY_IPN_SECRET");
+  const allowUnsignedIpn = (Deno.env.get("FAUCETPAY_ALLOW_UNSIGNED_IPN") || "").trim().toLowerCase() === "true";
   const queryOrderId = (url.searchParams.get("order_id") || "").trim();
   const queryCbSig = (url.searchParams.get("cb_sig") || "").trim();
+
+  if (!configuredIpnSecret && !allowUnsignedIpn) {
+    await supabaseAdmin.from("webhook_logs").insert({
+      provider: "faucetpay",
+      endpoint: "faucetpay-webhook",
+      signature_valid: false,
+      verification_error: "FAUCETPAY_IPN_SECRET_NOT_CONFIGURED",
+      http_status: 500,
+      payload_hash: payloadHash,
+      ip_address: clientIp,
+      raw_payload: { has_token: Boolean(bodyParams.token) },
+    });
+    return new Response("Server Misconfiguration", { status: 500 });
+  }
 
   if (configuredIpnSecret) {
     const headerOrLegacySecret = (

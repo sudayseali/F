@@ -1,7 +1,7 @@
 // supabase/functions/cpx_postback/index.ts
 // Fail-closed, idempotent CPX Research postback receiver unified with Custom Offers Engine
 
-import { getClientIp } from "../_shared/rate-limit.ts";
+import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { processProviderPostback } from "../_shared/offers/postback-processor.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
@@ -11,12 +11,17 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const clientIp = getClientIp(req);
     const supabaseAdmin = getSupabaseAdmin();
+    const rate = await checkDistributedRateLimit(supabaseAdmin, `cpx_pb_ip_${clientIp}`, 120, 60);
+    if (!rate.allowed) {
+      return new Response("429 Too Many Requests", { status: 429 });
+    }
     const result = await processProviderPostback({
       req,
       supabaseAdmin,
       forcedProviderKey: "cpx",
-      clientIp: getClientIp(req),
+      clientIp,
     });
 
     return new Response(result.body === "1" ? "OK" : result.body, {

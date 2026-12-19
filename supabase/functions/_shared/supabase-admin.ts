@@ -1,6 +1,7 @@
 // supabase/functions/_shared/supabase-admin.ts
 // Isolate-level singleton Supabase Admin client (reuses HTTP keep-alive pool across requests)
 
+// @ts-ignore -- Deno remote ESM import resolved at Edge Function runtime
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AppError } from "./errors.ts";
 

@@ -210,12 +210,19 @@ Deno.serve(async (req: Request) => {
         providerByKey.set(p.provider_key, p);
       }
 
-      // Throttled shared CPX survey hydration (at most once per 120s per isolate — avoids DDoSing DB + CPX on every request)
+      // Throttled CPX survey hydration: geo-tags surveys with the requesting user's country code
+      // so country-specific surveys never leak globally (skips upsert when country is unknown)
       const cpxProv = providerByKey.get("cpx");
       const cpxAdapter = getProviderAdapter("cpx");
       const cpxStatus = cpxAdapter?.getProviderStatus();
+      const requesterCountry = (req.headers.get("cf-ipcountry") || "")
+        .trim()
+        .toUpperCase();
+      const hasValidCountry = /^[A-Z]{2}$/.test(requesterCountry) && requesterCountry !== "XX";
+
       if (
         includeCpxLive &&
+        hasValidCountry &&
         cpxProv?.status === "active" &&
         cpxProv?.is_visible !== false &&
         cpxAdapter &&
@@ -223,7 +230,7 @@ Deno.serve(async (req: Request) => {
         (category === "all" || category === "surveys") &&
         (providerFilter === "all" || providerFilter === "cpx")
       ) {
-        const syncedCpx = await singleFlight("cpx_live_sync_tick", 120_000, async () => {
+        const syncedCpx = await singleFlight(`cpx_live_sync_${requesterCountry}`, 120_000, async () => {
           try {
             const liveFetch = await cpxAdapter.fetchOffers({
               userId: verifiedUser.id,
@@ -264,7 +271,7 @@ Deno.serve(async (req: Request) => {
                   currency: norm.currency,
                   is_estimated_reward: false,
                   estimated_time: norm.estimated_time,
-                  countries: [],
+                  countries: [requesterCountry],
                   excluded_countries: [],
                   device_types: ["all"],
                   new_user_only: false,
@@ -289,8 +296,7 @@ Deno.serve(async (req: Request) => {
                   .order("user_reward", { ascending: false })
                   .limit(200);
                 if (refreshedOffers) {
-                  catalogSnap.offers = refreshedOffers;
-                  return refreshedOffers;
+                  return [...refreshedOffers];
                 }
               }
             }
@@ -301,7 +307,7 @@ Deno.serve(async (req: Request) => {
         });
 
         if (Array.isArray(syncedCpx)) {
-          catalogRows = syncedCpx;
+          catalogRows = [...syncedCpx];
         }
       }
 

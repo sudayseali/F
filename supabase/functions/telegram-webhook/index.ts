@@ -8,6 +8,8 @@ import {
   resolveBotLanguage,
   WORKER_BOT_TEXTS,
 } from "../_shared/bot-i18n.ts";
+import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
+import { tryGetSupabaseAdmin } from "../_shared/supabase-admin.ts";
 
 const RAW_BOT_TOKEN = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
 const BOT_TOKEN = RAW_BOT_TOKEN.trim().replace(/^["']|["']$/g, "").trim();
@@ -371,8 +373,53 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const clientIp = getClientIp(req);
+    const supabaseAdmin = tryGetSupabaseAdmin();
+    if (supabaseAdmin) {
+      const ipRate = await checkDistributedRateLimit(supabaseAdmin, `tg_wh_ip_${clientIp}`, 180, 60);
+      if (!ipRate.allowed) {
+        return new Response("Rate limit exceeded", { status: 429 });
+      }
+    }
+
     const update = await req.json();
     console.log("Received Telegram update:", update?.update_id ?? "unknown");
+
+    const senderId =
+      update?.message?.from?.id ??
+      update?.callback_query?.from?.id ??
+      null;
+
+    if (supabaseAdmin && typeof senderId === "number" && senderId > 0) {
+      const userRate = await checkDistributedRateLimit(supabaseAdmin, `tg_wh_usr_${Math.floor(senderId)}`, 45, 60);
+      if (!userRate.allowed) {
+        return new Response(JSON.stringify({ ok: true, rate_limited: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+
+    // Deduplicate Telegram retries by update_id
+    if (supabaseAdmin && typeof update?.update_id === "number") {
+      try {
+        const { error: dedupErr } = await supabaseAdmin
+          .from("telegram_bot_updates")
+          .insert({
+            update_id: Math.floor(update.update_id),
+            bot_key: "worker",
+            telegram_id: typeof senderId === "number" ? Math.floor(senderId) : null,
+          });
+        if (dedupErr && (dedupErr as any).code === "23505") {
+          return new Response(JSON.stringify({ ok: true, duplicate: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      } catch {
+        // Ignore gracefully if migration 20260617000000 is not applied yet
+      }
+    }
 
     const appUrl = getSafeAppUrl();
 

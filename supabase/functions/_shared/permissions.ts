@@ -59,7 +59,6 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'view_dashboard',
     'manage_withdrawals',
     'view_transactions',
-    'manage_balances',
     'view_audit_logs',
   ],
   moderator: [
@@ -71,9 +70,6 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
   ],
   support: [
     'view_dashboard',
-    'manage_users',
-    'review_submissions',
-    'manage_tasks',
     'manage_support',
   ],
 };

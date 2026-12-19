@@ -2,6 +2,7 @@
 // Financial and input validation utilities
 
 import { AppError } from './errors.ts';
+import { isValidTronBase58Check, isValidEvmAddress } from './address-checksum.ts';
 
 export const COINS_PER_USD = 1000;
 
@@ -112,16 +113,22 @@ export function validatePayoutAddress(method: string, address: string): string {
   const clean = address.trim();
 
   if (method === 'usdt' || method === 'trx') {
-    // TRON address standard: 34 characters, starts with T
-    const tronRegex = /^T[a-km-zA-HJ-NP-Z1-9]{33}$/;
-    if (!tronRegex.test(clean)) {
-      throw new AppError('Invalid TRON / USDT (TRC20) address format. Must begin with T and be 34 characters.', 400, 'INVALID_TRON_ADDRESS');
+    // TRON address standard: 34 chars, starts with T, valid Base58Check checksum
+    if (!isValidTronBase58Check(clean)) {
+      throw new AppError(
+        'Invalid TRON / USDT (TRC20) address or checksum. Please double-check every character of your address.',
+        400,
+        'INVALID_TRON_ADDRESS'
+      );
     }
   } else if (method === 'usdt_bep20') {
-    // EVM / BNB Smart Chain address standard: 0x followed by 40 hex characters
-    const evmRegex = /^0x[a-fA-F0-9]{40}$/;
-    if (!evmRegex.test(clean)) {
-      throw new AppError('Invalid BNB Smart Chain (BEP20) address format. Must begin with 0x and be 42 characters long.', 400, 'INVALID_BEP20_ADDRESS');
+    // EVM / BNB Smart Chain address standard: 0x followed by 40 hex characters (non-zero)
+    if (!isValidEvmAddress(clean)) {
+      throw new AppError(
+        'Invalid BNB Smart Chain (BEP20) address format. Must begin with 0x, be 42 characters long, and not be the zero address.',
+        400,
+        'INVALID_BEP20_ADDRESS'
+      );
     }
   } else {
     if (clean.length < 5 || clean.length > 120) {
