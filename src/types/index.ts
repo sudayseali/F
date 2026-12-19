@@ -53,6 +53,7 @@ export interface TaskItem {
   total: number;
   status: string;
   verificationType?: "manual_screenshot" | "auto_telegram_join" | "auto_cpa_postback";
+  allowedDevices?: string[];
 }
 
 export interface UserTaskSubmissionItem {

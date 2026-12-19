@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect, useCallback } from "react";
-import { ChevronRight, CheckCircle2, Clock, Sparkles, XCircle, Zap, Search, X, RotateCcw } from "lucide-react";
+import { ChevronRight, CheckCircle2, Clock, Sparkles, XCircle, Zap, Search, X, RotateCcw, Smartphone, Monitor } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
 import { supabase } from "../lib/supabase";
@@ -14,9 +14,14 @@ import {
 } from "../components";
 import {
   canResubmitDeclinedTask,
+  detectClientDevice,
   filterAvailableTasks,
+  formatDeviceLabel,
+  getTaskDeviceBadges,
   isCountryEligibleForTask,
+  isDeviceEligibleForTask,
   MAX_TASK_RESUBMISSION_ATTEMPTS,
+  normalizeAllowedDevices,
   TASK_CATEGORY_TABS,
 } from "../lib/taskLifecycle";
 import { formatCoins, formatLocaleDate } from "../lib/utils";
@@ -35,6 +40,7 @@ export function Tasks() {
   const [jobs, setJobs] = useState<TaskItem[]>([]);
   const [mySubmissions, setMySubmissions] = useState<UserTaskSubmissionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const clientDevice = useMemo(() => detectClientDevice(), []);
 
   const fetchTasksAndHistory = useCallback(async (isMountedCheck?: () => boolean) => {
     const isActive = () => (isMountedCheck ? isMountedCheck() : true);
@@ -45,17 +51,28 @@ export function Tasks() {
       if (!rpcErr && Array.isArray(rpcData)) {
         rawTasks = rpcData;
       } else {
-        const { data: fallbackData } = await supabase
+        const { data: fallbackData, error: fallbackErr } = await supabase
           .from('tasks')
-          .select('id, title, description, category, reward, max_completions, current_completions, target_url, job_length, allowed_countries, proof_instructions, verification_type, status, created_at')
+          .select('id, title, description, category, reward, max_completions, current_completions, target_url, job_length, allowed_countries, allowed_devices, proof_instructions, verification_type, status, created_at')
           .eq('status', 'active')
           .order('created_at', { ascending: false });
-        rawTasks = fallbackData;
+
+        if (!fallbackErr) {
+          rawTasks = fallbackData;
+        } else {
+          const { data: legacyData } = await supabase
+            .from('tasks')
+            .select('id, title, description, category, reward, max_completions, current_completions, target_url, job_length, allowed_countries, proof_instructions, verification_type, status, created_at')
+            .eq('status', 'active')
+            .order('created_at', { ascending: false });
+          rawTasks = legacyData;
+        }
       }
 
       if (isActive() && rawTasks) {
         const mapped = rawTasks.filter(task =>
-          isCountryEligibleForTask(task.allowed_countries, location?.countryCode)
+          isCountryEligibleForTask(task.allowed_countries, location?.countryCode) &&
+          isDeviceEligibleForTask(task.allowed_devices, clientDevice)
         ).map(task => {
           const total = task.max_completions || 100;
           const approved = task.current_completions || 0;
@@ -83,6 +100,7 @@ export function Tasks() {
                 : task.verification_type === "auto_cpa_postback"
                 ? ("auto_cpa_postback" as const)
                 : ("manual_screenshot" as const),
+            allowedDevices: normalizeAllowedDevices(task.allowed_devices),
           };
         });
         setJobs(mapped);
@@ -613,6 +631,19 @@ export function Tasks() {
                             <span>{t.tasks.autoPostbackLabel ?? "Auto Verify"}</span>
                           </span>
                         )}
+                        {getTaskDeviceBadges(job.allowedDevices).map((dev) => (
+                          <span
+                            key={dev}
+                            className="font-semibold text-violet-300 bg-violet-500/15 border border-violet-500/25 px-1.5 py-0.5 rounded-md flex items-center gap-0.5"
+                          >
+                            {dev === "desktop" ? (
+                              <Monitor className="w-2.5 h-2.5" />
+                            ) : (
+                              <Smartphone className="w-2.5 h-2.5" />
+                            )}
+                            <span>{formatDeviceLabel(dev)}</span>
+                          </span>
+                        ))}
                       </div>
 
                       <h3 className="text-sm font-bold text-white truncate group-hover:text-[#38bdf8] transition-colors">

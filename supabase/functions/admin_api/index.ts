@@ -17,6 +17,7 @@ import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_sha
 import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from "../_shared/advertiser/bot-ui.ts";
 import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
 import { executeAdvertiserSlaAutoApprove } from "../_shared/advertiser/sla.ts";
+import { normalizeAllowedDevices } from "../_shared/device-targeting.ts";
 
 function validateOptionalHttpUrl(raw: unknown): string {
   const clean = sanitizeString(raw || "", 300);
@@ -1024,6 +1025,8 @@ Deno.serve(async (req: Request) => {
         proofInstructions,
         allowedCountries,
         allowed_countries,
+        allowedDevices,
+        allowed_devices,
         verificationType,
         verification_type,
         verificationChatId,
@@ -1036,6 +1039,7 @@ Deno.serve(async (req: Request) => {
       const cleanReward = parseTaskRewardToUsd({ reward, rewardCoins, reward_coins, rewardUnit });
       const safeTargetUrl = validateOptionalHttpUrl(targetUrl);
       const parsedCountries = parseAllowedCountries(allowedCountries ?? allowed_countries);
+      const parsedDevices = normalizeAllowedDevices(allowedDevices ?? allowed_devices);
 
       const rawVerType = String(verificationType || verification_type || "manual_screenshot").trim();
       if (!["manual_screenshot", "auto_telegram_join", "auto_cpa_postback"].includes(rawVerType)) {
@@ -1085,25 +1089,42 @@ Deno.serve(async (req: Request) => {
         else if (safeUrlLower.includes("t.me/") || safeUrlLower.includes("telegram.me/")) inferredCategory = "Telegram";
       }
 
-      const { data: newTask, error } = await supabaseAdmin
+      const taskInsertPayload: Record<string, unknown> = {
+        title: sanitizeString(title, 120),
+        description: sanitizeString(description, 1000),
+        category: inferredCategory,
+        reward: cleanReward,
+        max_completions: Math.max(1, parseInt(maxCompletions) || 100),
+        target_url: safeTargetUrl,
+        job_length: Math.max(1, parseInt(jobLength) || (rawVerType === "auto_telegram_join" ? 1 : 5)),
+        proof_instructions: sanitizeString(proofInstructions || "", 500),
+        allowed_countries: parsedCountries,
+        allowed_devices: parsedDevices,
+        verification_type: rawVerType,
+        verification_chat_id: normalizedChatId,
+        cpa_network: normalizedCpaNetwork,
+        status: "active",
+      };
+
+      let { data: newTask, error } = await supabaseAdmin
         .from("tasks")
-        .insert({
-          title: sanitizeString(title, 120),
-          description: sanitizeString(description, 1000),
-          category: inferredCategory,
-          reward: cleanReward,
-          max_completions: Math.max(1, parseInt(maxCompletions) || 100),
-          target_url: safeTargetUrl,
-          job_length: Math.max(1, parseInt(jobLength) || (rawVerType === "auto_telegram_join" ? 1 : 5)),
-          proof_instructions: sanitizeString(proofInstructions || "", 500),
-          allowed_countries: parsedCountries,
-          verification_type: rawVerType,
-          verification_chat_id: normalizedChatId,
-          cpa_network: normalizedCpaNetwork,
-          status: "active"
-        })
+        .insert(taskInsertPayload)
         .select()
         .single();
+
+      if (error && parsedDevices.length === 1 && parsedDevices[0] === "all") {
+        const msg = String(error.message || "").toLowerCase();
+        if ((error as any).code === "42703" || msg.includes("allowed_devices")) {
+          const { allowed_devices: _omitDevices, ...legacyPayload } = taskInsertPayload;
+          const retry = await supabaseAdmin
+            .from("tasks")
+            .insert(legacyPayload)
+            .select()
+            .single();
+          newTask = retry.data;
+          error = retry.error;
+        }
+      }
 
       if (error) throw error;
 
@@ -1113,7 +1134,7 @@ Deno.serve(async (req: Request) => {
         action: "task_created",
         targetType: "task",
         targetId: newTask.id,
-        details: { title, reward: cleanReward, allowedCountries: parsedCountries, verificationType: rawVerType, chatId: normalizedChatId },
+        details: { title, reward: cleanReward, allowedCountries: parsedCountries, allowedDevices: parsedDevices, verificationType: rawVerType, chatId: normalizedChatId },
         ipAddress: clientIp,
       });
 
@@ -1187,6 +1208,9 @@ Deno.serve(async (req: Request) => {
       }
       if (body.allowedCountries !== undefined || body.allowed_countries !== undefined) {
         updates.allowed_countries = parseAllowedCountries(body.allowedCountries ?? body.allowed_countries);
+      }
+      if (body.allowedDevices !== undefined || body.allowed_devices !== undefined) {
+        updates.allowed_devices = normalizeAllowedDevices(body.allowedDevices ?? body.allowed_devices);
       }
       if (body.status !== undefined) {
         if (!["active", "paused", "completed", "archived"].includes(body.status)) {

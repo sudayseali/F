@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Clock, Users, ShieldAlert, Upload, CheckCircle, X, ExternalLink, Zap, RefreshCw } from "lucide-react";
+import { ArrowLeft, Clock, Users, ShieldAlert, Upload, CheckCircle, X, ExternalLink, Zap, RefreshCw, Smartphone, Monitor } from "lucide-react";
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
@@ -12,7 +12,15 @@ import {
   getTaskPlatformAccentClass,
   detectTaskPlatform,
 } from "../components";
-import { canResubmitDeclinedTask, MAX_TASK_RESUBMISSION_ATTEMPTS } from "../lib/taskLifecycle";
+import {
+  canResubmitDeclinedTask,
+  detectClientDevice,
+  formatAllowedDevicesText,
+  formatDeviceLabel,
+  getTaskDeviceBadges,
+  isDeviceEligibleForTask,
+  MAX_TASK_RESUBMISSION_ATTEMPTS,
+} from "../lib/taskLifecycle";
 import { formatCoins, formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
 import {
@@ -38,6 +46,7 @@ interface TaskRecord {
   verification_type?: "manual_screenshot" | "auto_telegram_join" | "auto_cpa_postback" | string;
   verification_chat_id?: string | null;
   cpa_network?: string | null;
+  allowed_devices?: string[] | null;
   status: string;
 }
 
@@ -127,14 +136,24 @@ export function TaskDetails() {
         } else {
           const { data: fallbackData, error: taskErr } = await supabase
             .from("tasks")
-            .select("id, title, description, category, reward, max_completions, current_completions, target_url, job_length, proof_instructions, verification_type, verification_chat_id, status")
+            .select("id, title, description, category, reward, max_completions, current_completions, target_url, job_length, proof_instructions, verification_type, verification_chat_id, allowed_devices, status")
             .eq("id", id)
             .maybeSingle();
 
-          if (taskErr) {
-            console.error("Failed to fetch task:", taskErr);
-          } else {
+          if (!taskErr) {
             taskData = fallbackData as TaskRecord | null;
+          } else {
+            const { data: legacyData, error: legacyErr } = await supabase
+              .from("tasks")
+              .select("id, title, description, category, reward, max_completions, current_completions, target_url, job_length, proof_instructions, verification_type, verification_chat_id, status")
+              .eq("id", id)
+              .maybeSingle();
+
+            if (legacyErr) {
+              console.error("Failed to fetch task:", legacyErr);
+            } else {
+              taskData = legacyData as TaskRecord | null;
+            }
           }
         }
 
@@ -570,6 +589,9 @@ export function TaskDetails() {
       : Math.max(0, maxSlots - approvedSlots - pendingSlots);
   const isAutoTelegramJoin = task.verification_type === "auto_telegram_join";
   const isAutoCpaPostback = task.verification_type === "auto_cpa_postback";
+  const deviceBadges = getTaskDeviceBadges(task.allowed_devices);
+  const deviceEligible = isDeviceEligibleForTask(task.allowed_devices, detectClientDevice());
+  const deviceRequirementText = formatAllowedDevicesText(task.allowed_devices);
   const derivedChatUrl =
     !task.target_url && task.verification_chat_id?.startsWith("@")
       ? `https://t.me/${task.verification_chat_id.slice(1)}`
@@ -627,6 +649,19 @@ export function TaskDetails() {
                     <span>{t.taskDetails.cpaAutoBadge ?? "Auto Track"}</span>
                   </span>
                 )}
+                {deviceBadges.map((dev) => (
+                  <span
+                    key={dev}
+                    className="font-semibold text-violet-300 bg-violet-500/15 border border-violet-500/25 px-2 py-0.5 rounded-md flex items-center gap-1"
+                  >
+                    {dev === "desktop" ? (
+                      <Monitor className="w-3 h-3" />
+                    ) : (
+                      <Smartphone className="w-3 h-3" />
+                    )}
+                    <span>{formatDeviceLabel(dev)}</span>
+                  </span>
+                ))}
               </div>
               <h2 className="text-base font-bold text-white mt-1.5 leading-snug">
                 {task.title}
@@ -932,6 +967,15 @@ export function TaskDetails() {
                     </div>
                   )}
 
+                  {!deviceEligible && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                      <span>
+                        This task is only available on <strong>{deviceRequirementText}</strong> devices. Please open Payvora on a compatible device to complete it.
+                      </span>
+                    </div>
+                  )}
+
                   {cpaNotice && (
                     <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 px-3 py-2 text-[11px] text-amber-200">
                       {cpaNotice}
@@ -940,7 +984,7 @@ export function TaskDetails() {
 
                   <button
                     type="button"
-                    disabled={launchingCpa}
+                    disabled={launchingCpa || !deviceEligible}
                     onClick={handleLaunchCpaTask}
                     className="w-full min-h-[44px] py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
                   >

@@ -186,3 +186,176 @@ export function canResubmitDeclinedTask(
   if (remainingSlots <= 0) return false;
   return Number(attemptCount || 1) < MAX_TASK_RESUBMISSION_ATTEMPTS;
 }
+
+export type TaskDeviceToken = "all" | "android" | "ios" | "mobile" | "desktop";
+export type ClientDevice = "android" | "ios" | "desktop" | "unknown";
+
+const DEVICE_SYNONYMS: Record<string, TaskDeviceToken> = {
+  all: "all",
+  any: "all",
+  every: "all",
+  everyone: "all",
+  android: "android",
+  "google play": "android",
+  ios: "ios",
+  apple: "ios",
+  iphone: "ios",
+  ipad: "ios",
+  ipod: "ios",
+  ipados: "ios",
+  mobile: "mobile",
+  phone: "mobile",
+  smartphone: "mobile",
+  tablet: "mobile",
+  mobile_all: "mobile",
+  desktop: "desktop",
+  pc: "desktop",
+  computer: "desktop",
+  web: "desktop",
+  windows: "desktop",
+  mac: "desktop",
+  macos: "desktop",
+  linux: "desktop",
+};
+
+export function normalizeAllowedDevices(input: unknown): TaskDeviceToken[] {
+  let rawItems: unknown[] = [];
+  if (Array.isArray(input)) {
+    rawItems = input;
+  } else if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (!trimmed) return ["all"];
+    rawItems = trimmed.split(/[,;/|]+/);
+  } else {
+    return ["all"];
+  }
+
+  const found = new Set<TaskDeviceToken>();
+  for (const item of rawItems) {
+    const key = String(item ?? "").trim().toLowerCase();
+    const mapped = DEVICE_SYNONYMS[key];
+    if (!mapped) continue;
+    if (mapped === "all") return ["all"];
+    found.add(mapped);
+  }
+
+  if (found.size === 0) return ["all"];
+
+  const ordered: TaskDeviceToken[] = [];
+  for (const candidate of ["mobile", "android", "ios", "desktop"] as TaskDeviceToken[]) {
+    if (found.has(candidate)) ordered.push(candidate);
+  }
+  return ordered;
+}
+
+export function detectClientDevice(): ClientDevice {
+  if (typeof window === "undefined") return "unknown";
+
+  const nav = window.navigator as Navigator & {
+    userAgentData?: { platform?: string; mobile?: boolean };
+  };
+
+  // 1. Modern Client Hints platform (when available)
+  const hint = String(nav?.userAgentData?.platform || "").trim().toLowerCase();
+  if (hint) {
+    if (hint === "android") return "android";
+    if (hint === "ios") return "ios";
+    if (
+      hint === "windows" ||
+      hint === "macos" ||
+      hint === "linux" ||
+      hint === "chrome os" ||
+      hint === "chromium os"
+    ) {
+      return "desktop";
+    }
+  }
+
+  // 2. Telegram WebApp platform hint
+  const tgPlatform = String((window as any)?.Telegram?.WebApp?.platform || "")
+    .trim()
+    .toLowerCase();
+  if (tgPlatform === "android" || tgPlatform === "android_x") return "android";
+  if (tgPlatform === "ios") return "ios";
+  if (tgPlatform === "tdesktop" || tgPlatform === "macos") return "desktop";
+
+  // 3. User-Agent + iPadOS desktop-mode fallback
+  const ua = String(nav?.userAgent || "").toLowerCase();
+  if (ua.includes("android")) return "android";
+  if (ua.includes("iphone") || ua.includes("ipad") || ua.includes("ipod")) return "ios";
+  if (
+    ua.includes("macintosh") &&
+    ((typeof nav?.maxTouchPoints === "number" && nav.maxTouchPoints > 1) ||
+      ua.includes("mobile") ||
+      ua.includes("crios") ||
+      ua.includes("fxios"))
+  ) {
+    return "ios";
+  }
+  if (
+    ua.includes("windows") ||
+    ua.includes("macintosh") ||
+    ua.includes("linux") ||
+    ua.includes("cros") ||
+    ua.includes("x11")
+  ) {
+    return "desktop";
+  }
+
+  return "unknown";
+}
+
+export function isDeviceEligibleForTask(
+  allowedDevices: unknown,
+  clientDevice: ClientDevice
+): boolean {
+  const allowed = normalizeAllowedDevices(allowedDevices);
+  if (allowed.includes("all")) return true;
+  if (clientDevice === "unknown") return true;
+
+  if (clientDevice === "android") {
+    return allowed.includes("android") || allowed.includes("mobile");
+  }
+  if (clientDevice === "ios") {
+    return allowed.includes("ios") || allowed.includes("mobile");
+  }
+  if (clientDevice === "desktop") {
+    return allowed.includes("desktop");
+  }
+
+  return true;
+}
+
+export function getTaskDeviceBadges(allowedDevices: unknown): TaskDeviceToken[] {
+  const normalized = normalizeAllowedDevices(allowedDevices);
+  if (normalized.includes("all")) return [];
+  return normalized;
+}
+
+export function formatDeviceLabel(token: TaskDeviceToken): string {
+  switch (token) {
+    case "android":
+      return "Android";
+    case "ios":
+      return "iOS";
+    case "mobile":
+      return "Mobile";
+    case "desktop":
+      return "Desktop";
+    default:
+      return "All Devices";
+  }
+}
+
+export function formatAllowedDevicesText(allowedDevices: unknown): string {
+  const normalized = normalizeAllowedDevices(allowedDevices);
+  return normalized
+    .map((token) =>
+      token === "ios"
+        ? "Apple (iOS)"
+        : token === "mobile"
+        ? "Mobile (Android & iOS)"
+        : formatDeviceLabel(token)
+    )
+    .join(" or ");
+}

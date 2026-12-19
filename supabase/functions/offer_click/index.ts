@@ -14,15 +14,15 @@ import {
 } from "../_shared/providers/registry.ts";
 import type { DeviceType } from "../_shared/providers/types.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { detectServerDevice, formatAllowedDevicesLabel, isDeviceEligible } from "../_shared/device-targeting.ts";
 
 function detectDevice(req: Request, requestedDevice?: string): DeviceType {
+  // Server headers (Sec-CH-UA-Platform / User-Agent) are authoritative to prevent client spoofing.
+  const serverDevice = detectServerDevice(req);
+  if (serverDevice !== "all") return serverDevice;
   if (requestedDevice && ["android", "ios", "desktop", "all"].includes(requestedDevice.toLowerCase())) {
     return requestedDevice.toLowerCase() as DeviceType;
   }
-  const ua = (req.headers.get("user-agent") || "").toLowerCase();
-  if (ua.includes("android")) return "android";
-  if (ua.includes("iphone") || ua.includes("ipad")) return "ios";
-  if (ua.includes("windows") || ua.includes("macintosh")) return "desktop";
   return "all";
 }
 
@@ -108,11 +108,8 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      const allowedDevices = Array.isArray(offerRow.device_types) && offerRow.device_types.length > 0
-        ? offerRow.device_types
-        : ["all"];
-      if (device !== "all" && !allowedDevices.includes("all") && !allowedDevices.includes(device)) {
-        throw new AppError(`This offer requires ${allowedDevices.join(" or ").toUpperCase()}.`, 400, "OFFER_INELIGIBLE_DEVICE");
+      if (!isDeviceEligible(offerRow.device_types, device)) {
+        throw new AppError(`This offer requires ${formatAllowedDevicesLabel(offerRow.device_types)}.`, 400, "OFFER_INELIGIBLE_DEVICE");
       }
 
       const { data: provRow } = await supabaseAdmin

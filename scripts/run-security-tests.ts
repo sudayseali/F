@@ -2362,6 +2362,83 @@ async function runAllSecurityTests() {
     );
   }
 
+  // REMED-45: Task & Offer Device Targeting (Desktop, Mobile, Android, Apple/iOS)
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const {
+      normalizeAllowedDevices,
+      detectDeviceFromHeaders,
+      isDeviceEligible,
+      formatAllowedDevicesLabel,
+    } = await import("../supabase/functions/_shared/device-targeting.ts");
+
+    const normOk =
+      JSON.stringify(normalizeAllowedDevices(["Apple", "iPhone", "android", "android"])) === JSON.stringify(["android", "ios"]) &&
+      JSON.stringify(normalizeAllowedDevices("phone, PC")) === JSON.stringify(["mobile", "desktop"]) &&
+      JSON.stringify(normalizeAllowedDevices(["android", "all"])) === JSON.stringify(["all"]) &&
+      JSON.stringify(normalizeAllowedDevices(["unknown_device"])) === JSON.stringify(["all"]) &&
+      JSON.stringify(normalizeAllowedDevices(null)) === JSON.stringify(["all"]);
+
+    const uaOk =
+      detectDeviceFromHeaders("Mozilla/5.0 (Linux; Android 14; Pixel 8)") === "android" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X)") === "ios" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Mobile/15E148") === "ios" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (Windows NT 10.0; Win64; x64)") === "desktop" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (X11; Linux x86_64)") === "desktop" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (Unknown)", '"Android"') === "android" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (Unknown)", '"iOS"') === "ios" &&
+      detectDeviceFromHeaders("Mozilla/5.0 (Unknown)", '"Windows"') === "desktop" &&
+      detectDeviceFromHeaders("") === "all";
+
+    const eligOk =
+      isDeviceEligible(["android"], "android") === true &&
+      isDeviceEligible(["android"], "ios") === false &&
+      isDeviceEligible(["android"], "desktop") === false &&
+      isDeviceEligible(["ios"], "ios") === true &&
+      isDeviceEligible(["ios"], "android") === false &&
+      isDeviceEligible(["mobile"], "android") === true &&
+      isDeviceEligible(["mobile"], "ios") === true &&
+      isDeviceEligible(["mobile"], "desktop") === false &&
+      isDeviceEligible(["desktop"], "desktop") === true &&
+      isDeviceEligible(["desktop"], "android") === false &&
+      isDeviceEligible(["all"], "ios") === true &&
+      isDeviceEligible(["ios"], "all") === true &&
+      formatAllowedDevicesLabel(["ios"]) === "Apple (iOS)" &&
+      formatAllowedDevicesLabel(["mobile"]) === "Mobile (Android & iOS)";
+
+    const migSrc = fs.readFileSync(path.join(process.cwd(), "supabase/migrations/20260618000000_task_device_targeting.sql"), "utf-8");
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf-8");
+    const submitTaskSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/submit_task/index.ts"), "utf-8");
+    const offersApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offers_api/index.ts"), "utf-8");
+    const offerClickSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offer_click/index.ts"), "utf-8");
+    const tasksPageSrc = fs.readFileSync(path.join(process.cwd(), "src/pages/Tasks.tsx"), "utf-8");
+    const taskDetailsSrc = fs.readFileSync(path.join(process.cwd(), "src/pages/TaskDetails.tsx"), "utf-8");
+
+    const wiringOk =
+      migSrc.includes("allowed_devices TEXT[] NOT NULL DEFAULT '{all}'") &&
+      migSrc.includes("get_active_tasks_with_slots") &&
+      migSrc.includes("get_task_with_slots") &&
+      adminApiSrc.includes("normalizeAllowedDevices(allowedDevices ?? allowed_devices)") &&
+      adminApiSrc.includes("updates.allowed_devices = normalizeAllowedDevices") &&
+      submitTaskSrc.includes("detectServerDevice(req)") &&
+      submitTaskSrc.includes("DEVICE_NOT_ELIGIBLE") &&
+      offersApiSrc.includes("const serverDevice: DeviceType = detectServerDevice(req);") &&
+      offerClickSrc.includes("const serverDevice = detectServerDevice(req);") &&
+      tasksPageSrc.includes("isDeviceEligibleForTask(task.allowed_devices, clientDevice)") &&
+      taskDetailsSrc.includes("isDeviceEligibleForTask(task.allowed_devices, detectClientDevice())");
+
+    const passed = normOk && uaOk && eligOk && wiringOk;
+    recordTest(
+      "REMED-45",
+      "Server-authoritative device targeting (Android, iOS/Apple, Mobile, Desktop) across tasks, offers, migration, and Mini App",
+      "CPA / Device Targeting",
+      passed,
+      "Normalization, UA/Client-Hint detection, eligibility matrix, and server-first wiring all pass",
+      `Norm=${normOk}, UA=${uaOk}, Elig=${eligOk}, Wiring=${wiringOk}`
+    );
+  }
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

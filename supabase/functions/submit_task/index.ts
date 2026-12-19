@@ -18,6 +18,7 @@ import { buildCpaTaskTrackingUrl } from "../_shared/cpa-task-url.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { runInBackground } from "../_shared/background.ts";
+import { detectServerDevice, formatAllowedDevicesLabel, isDeviceEligible } from "../_shared/device-targeting.ts";
 
 async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, path: string) {
   if (!isValidUserProofPath(userId, path)) return;
@@ -147,7 +148,7 @@ Deno.serve(async (req: Request) => {
       enforceVpnPolicy(supabaseAdmin, req, clientIp, isLaunchCpaAction ? "offer_click" : "submit_task", userId),
       supabaseAdmin
         .from("tasks")
-        .select("id, title, reward, max_completions, current_completions, pending_completions, status, verification_type, verification_chat_id, target_url, allowed_countries, source_type, advertiser_id, cpa_network")
+        .select("id, title, reward, max_completions, current_completions, pending_completions, status, verification_type, verification_chat_id, target_url, allowed_countries, allowed_devices, source_type, advertiser_id, cpa_network")
         .eq("id", task_id)
         .maybeSingle(),
     ]);
@@ -180,6 +181,7 @@ Deno.serve(async (req: Request) => {
         (taskQuery.error as any).code === "42703" ||
         msg.includes("verification_type") ||
         msg.includes("allowed_countries") ||
+        msg.includes("allowed_devices") ||
         msg.includes("source_type")
       ) {
         const legacyTaskQuery = await supabaseAdmin
@@ -223,6 +225,18 @@ Deno.serve(async (req: Request) => {
         runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_country_blocked");
       }
       throw new AppError("This task is not available in your country.", 403, "COUNTRY_NOT_ELIGIBLE");
+    }
+
+    const effectiveDevice = detectServerDevice(req);
+    if (!isDeviceEligible(taskMeta.allowed_devices, effectiveDevice)) {
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_device_blocked");
+      }
+      throw new AppError(
+        `This task is only available on ${formatAllowedDevicesLabel(taskMeta.allowed_devices)} devices.`,
+        403,
+        "DEVICE_NOT_ELIGIBLE"
+      );
     }
 
     const verificationType =

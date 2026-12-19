@@ -12,6 +12,7 @@ import { buildRewardCalculator, loadCommissionConfig } from "../_shared/offers/r
 import type { DeviceType } from "../_shared/providers/types.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { singleFlight } from "../_shared/settings-cache.ts";
+import { detectServerDevice, formatAllowedDevicesLabel, isDeviceEligible } from "../_shared/device-targeting.ts";
 
 function checkOfferEligibility(
   offer: {
@@ -50,30 +51,14 @@ function checkOfferEligibility(
     }
   }
 
-  const allowedDevices = Array.isArray(offer.device_types) && offer.device_types.length > 0
-    ? offer.device_types
-    : ["all"];
-
-  if (
-    userDevice !== "all" &&
-    !allowedDevices.includes("all") &&
-    !allowedDevices.includes(userDevice)
-  ) {
+  if (!isDeviceEligible(offer.device_types, userDevice)) {
     return {
       eligible: false,
-      reason: `Requires ${allowedDevices.map((d) => d.toUpperCase()).join(" or ")} device.`,
+      reason: `Requires ${formatAllowedDevicesLabel(offer.device_types)} device.`,
     };
   }
 
   return { eligible: true };
-}
-
-function detectClientDevice(userAgent: string): DeviceType {
-  const ua = userAgent.toLowerCase();
-  if (ua.includes("android")) return "android";
-  if (ua.includes("iphone") || ua.includes("ipad") || ua.includes("ipod")) return "ios";
-  if (ua.includes("windows") || ua.includes("macintosh") || ua.includes("linux")) return "desktop";
-  return "all";
 }
 
 function sanitizeOfferForClient(
@@ -157,10 +142,14 @@ Deno.serve(async (req: Request) => {
       ? cfCountry
       : null;
 
+    const serverDevice: DeviceType = detectServerDevice(req);
     const requestedDevice = String(body.device || url.searchParams.get("device") || "").toLowerCase();
-    const userDevice: DeviceType = ["android", "ios", "desktop", "all"].includes(requestedDevice)
+    // Server headers (Sec-CH-UA-Platform / User-Agent) are authoritative; only fall back to client hint when undetected.
+    const userDevice: DeviceType = serverDevice !== "all"
+      ? serverDevice
+      : ["android", "ios", "desktop", "all"].includes(requestedDevice)
       ? (requestedDevice as DeviceType)
-      : detectClientDevice(req.headers.get("user-agent") || "");
+      : "all";
 
     // ========================================================================
     // 1. LIST MARKETPLACE (CATALOG OFFERS + LIVE CPX SURVEYS + PARTNER WALLS)
