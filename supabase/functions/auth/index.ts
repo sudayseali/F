@@ -13,6 +13,7 @@ import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
 import { isSupportedBotLang, resolveBotLanguage } from "../_shared/bot-i18n.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { getCachedSetting, getCachedSettings } from "../_shared/settings-cache.ts";
+import { resolveAuthoritativeDevice } from "../_shared/device-targeting.ts";
 
 function isMissingColumnError(err: any, columnName?: string): boolean {
   if (!err || typeof err !== "object") return false;
@@ -54,7 +55,13 @@ Deno.serve(async (req: Request) => {
     const JWT_SECRET = (Deno.env.get("JWT_SECRET") || Deno.env.get("SUPABASE_JWT_SECRET") || Deno.env.get("CUSTOM_JWT_SECRET") || "").trim().replace(/^["']|["']$/g, '').trim();
 
     const body = await req.json().catch(() => ({}));
-    const { initData, start_param, preferred_language: rawPreferredLanguage } = body;
+    const {
+      initData,
+      start_param,
+      preferred_language: rawPreferredLanguage,
+      client_device: rawClientDevice,
+      is_ipad_os: rawIsIpadOs,
+    } = body;
 
     if (!initData) {
       throw new AppError("Missing required Telegram initData parameter.", 400, "MISSING_INIT_DATA");
@@ -572,7 +579,9 @@ Deno.serve(async (req: Request) => {
       ? cfCountry
       : null;
 
-    if (vpnCheck.ipHash || resolvedCountryCode) {
+    const resolvedDevice = resolveAuthoritativeDevice(req, rawClientDevice, rawIsIpadOs);
+
+    if (vpnCheck.ipHash || resolvedCountryCode || resolvedDevice) {
       try {
         const geoUpdate: Record<string, string | null> = {};
         if (vpnCheck.ipHash && /^[a-f0-9]{16,128}$/i.test(vpnCheck.ipHash)) {
@@ -581,13 +590,34 @@ Deno.serve(async (req: Request) => {
         if (resolvedCountryCode) {
           geoUpdate.last_country_code = resolvedCountryCode;
         }
+        if (resolvedDevice) {
+          geoUpdate.last_device = resolvedDevice;
+          geoUpdate.last_device_updated_at = new Date().toISOString();
+        }
         if (Object.keys(geoUpdate).length > 0) {
           const { error: geoErr } = await supabaseAdmin
             .from("users")
             .update(geoUpdate)
             .eq("id", userRow.id);
-          if (geoErr && geoErr.code !== "42703" && geoErr.code !== "PGRST204") {
-            console.warn("[AUTH_IP_HASH_UPDATE_WARN]", geoErr.message);
+          if (geoErr) {
+            if (
+              resolvedDevice &&
+              (isMissingColumnError(geoErr, "last_device") ||
+                isMissingColumnError(geoErr, "last_device_updated_at"))
+            ) {
+              const { last_device: _d, last_device_updated_at: _t, ...fallbackGeoUpdate } = geoUpdate;
+              if (Object.keys(fallbackGeoUpdate).length > 0) {
+                const { error: fbErr } = await supabaseAdmin
+                  .from("users")
+                  .update(fallbackGeoUpdate)
+                  .eq("id", userRow.id);
+                if (fbErr && fbErr.code !== "42703" && fbErr.code !== "PGRST204") {
+                  console.warn("[AUTH_IP_HASH_UPDATE_WARN]", fbErr.message);
+                }
+              }
+            } else if (geoErr.code !== "42703" && geoErr.code !== "PGRST204") {
+              console.warn("[AUTH_IP_HASH_UPDATE_WARN]", geoErr.message);
+            }
           }
         }
       } catch {

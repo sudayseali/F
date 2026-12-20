@@ -14,7 +14,13 @@ import {
 } from "../_shared/providers/registry.ts";
 import type { DeviceType } from "../_shared/providers/types.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
-import { detectServerDevice, formatAllowedDevicesLabel, isDeviceEligible } from "../_shared/device-targeting.ts";
+import {
+  detectServerDevice,
+  formatAllowedDevicesLabel,
+  isDeviceEligible,
+  resolveAuthoritativeDevice,
+} from "../_shared/device-targeting.ts";
+import { runInBackground } from "../_shared/background.ts";
 
 function detectDevice(req: Request, requestedDevice?: string): DeviceType {
   // Server headers (Sec-CH-UA-Platform / User-Agent) are authoritative to prevent client spoofing.
@@ -64,6 +70,25 @@ Deno.serve(async (req: Request) => {
       ? cfCountry
       : undefined;
     const device = detectDevice(req, typeof body.device === "string" ? body.device : undefined);
+    const authoritativeDevice = resolveAuthoritativeDevice(req);
+    if (authoritativeDevice) {
+      runInBackground(async () => {
+        try {
+          const { error: devErr } = await supabaseAdmin
+            .from("users")
+            .update({
+              last_device: authoritativeDevice,
+              last_device_updated_at: new Date().toISOString(),
+            })
+            .eq("id", verifiedUser.id);
+          if (devErr && devErr.code !== "42703" && devErr.code !== "PGRST204") {
+            console.warn("[OFFER_CLICK_DEVICE_UPDATE_WARN]", devErr.message);
+          }
+        } catch {
+          // Non-blocking freshness update
+        }
+      }, "refresh_offer_click_device");
+    }
 
     // ========================================================================
     // MODE A: LAUNCH INDIVIDUAL CATALOG OFFER WITH OPAQUE CLICK ATTRIBUTION

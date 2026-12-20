@@ -4,6 +4,17 @@
 import { formatCoinsAmount, formatUsdAmount } from "./validation.ts";
 import { type BotLang, isSupportedBotLang } from "./bot-i18n.ts";
 import { getCachedSetting } from "./settings-cache.ts";
+import {
+  formatAllowedCountriesLabel,
+  resolveAllowedCountryCodes,
+} from "./country-targeting.ts";
+import {
+  formatAllowedDevicesLabel,
+  resolveAllowedDeviceValues,
+  type ConcreteDevice,
+} from "./device-targeting.ts";
+
+export const DEVICE_FRESHNESS_MAX_AGE_DAYS = 30;
 
 export type AlertCategory = "referral" | "task" | "offer" | "system";
 
@@ -368,37 +379,142 @@ export async function notifyReferrerOfCommission(
  */
 export async function broadcastNewTaskAlert(
   supabaseAdmin: any,
-  task: { id: string; title: string; reward: number; category?: string; targetUrl?: string | null }
-): Promise<{ notified: number }> {
+  task: {
+    id: string;
+    title: string;
+    reward: number;
+    category?: string;
+    targetUrl?: string | null;
+    allowedCountries?: string[] | null;
+    allowedDevices?: string[] | null;
+  }
+): Promise<{ notified: number; skippedReason?: string }> {
   try {
-    let { data: recipients, error } = await supabaseAdmin
-      .from("users")
-      .select("id, telegram_id, alert_prefs, preferred_language")
-      .eq("status", "active")
-      .order("last_active_at", { ascending: false })
-      .limit(150);
+    const targetCountryCodes = resolveAllowedCountryCodes(task.allowedCountries);
+    const isCountryRestricted = targetCountryCodes !== null;
+
+    const targetDevices = resolveAllowedDeviceValues(task.allowedDevices);
+    const isDeviceRestricted = targetDevices !== null;
+
+    // Fail-closed for restricted tasks with unrecognized country names so we never spam the wrong users
+    if (isCountryRestricted && targetCountryCodes.length === 0) {
+      console.warn("[TASK_BROADCAST_UNRECOGNIZED_COUNTRIES]", {
+        taskId: task.id,
+        allowedCountries: task.allowedCountries,
+      });
+      return { notified: 0, skippedReason: "UNRECOGNIZED_COUNTRIES" };
+    }
+
+    if (isDeviceRestricted && targetDevices.length === 0) {
+      console.warn("[TASK_BROADCAST_UNRECOGNIZED_DEVICES]", {
+        taskId: task.id,
+        allowedDevices: task.allowedDevices,
+      });
+      return { notified: 0, skippedReason: "UNRECOGNIZED_DEVICES" };
+    }
+
+    const freshCutoffMs = Date.now() - DEVICE_FRESHNESS_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+    const freshCutoffIso = new Date(freshCutoffMs).toISOString();
+
+    const buildRecipientsQuery = (includeLang: boolean, includeDevice = true) => {
+      const cols = [
+        "id",
+        "telegram_id",
+        "alert_prefs",
+        ...(includeLang ? ["preferred_language"] : []),
+        "last_country_code",
+        ...(includeDevice ? ["last_device", "last_device_updated_at"] : []),
+      ].join(", ");
+      let q = supabaseAdmin
+        .from("users")
+        .select(cols)
+        .eq("status", "active");
+      if (isCountryRestricted) {
+        q = q.in("last_country_code", targetCountryCodes);
+      }
+      if (isDeviceRestricted) {
+        q = q
+          .in("last_device", targetDevices)
+          .gte("last_device_updated_at", freshCutoffIso);
+      }
+      return q.order("last_active_at", { ascending: false }).limit(150);
+    };
+
+    let { data: recipients, error } = await buildRecipientsQuery(true, true);
 
     if (error && (error.code === "42703" || error.code === "PGRST204")) {
-      const fb = await supabaseAdmin
-        .from("users")
-        .select("id, telegram_id, alert_prefs")
-        .eq("status", "active")
-        .order("last_active_at", { ascending: false })
-        .limit(150);
-      recipients = fb.data as any;
-      error = fb.error;
+      const errMsg = String(error.message || "").toLowerCase();
+      const missingDeviceCol =
+        errMsg.includes("last_device") || errMsg.includes("last_device_updated_at");
+      // Never fall back to global spam on a restricted task if targeting columns are missing
+      if (isDeviceRestricted && missingDeviceCol) {
+        console.warn("[TASK_BROADCAST_SKIPPED_NO_DEVICE_COL]", { taskId: task.id });
+        return { notified: 0, skippedReason: "DEVICE_COLUMN_MISSING" };
+      }
+      if (isCountryRestricted && errMsg.includes("last_country_code")) {
+        console.warn("[TASK_BROADCAST_SKIPPED_NO_COUNTRY_COL]", { taskId: task.id });
+        return { notified: 0, skippedReason: "COUNTRY_COLUMN_MISSING" };
+      }
+
+      if (missingDeviceCol && !isDeviceRestricted) {
+        const fb = await buildRecipientsQuery(!errMsg.includes("preferred_language"), false);
+        recipients = fb.data as any;
+        error = fb.error;
+      } else if (errMsg.includes("preferred_language")) {
+        const fb = await buildRecipientsQuery(false, true);
+        recipients = fb.data as any;
+        error = fb.error;
+      } else if (!isCountryRestricted && !isDeviceRestricted) {
+        const fb = await supabaseAdmin
+          .from("users")
+          .select("id, telegram_id, alert_prefs")
+          .eq("status", "active")
+          .order("last_active_at", { ascending: false })
+          .limit(150);
+        recipients = fb.data as any;
+        error = fb.error;
+      }
     }
 
     if (error || !recipients || recipients.length === 0) {
       return { notified: 0 };
     }
 
-    const eligible = recipients.filter((u: any) => normalizeAlertPrefs(u.alert_prefs).task);
+    const targetCodeSet = isCountryRestricted ? new Set(targetCountryCodes) : null;
+    const targetDeviceSet = isDeviceRestricted ? new Set<ConcreteDevice>(targetDevices) : null;
+    const eligible = recipients.filter((u: any) => {
+      if (!normalizeAlertPrefs(u.alert_prefs).task) return false;
+      if (targetCodeSet) {
+        const userCc = String(u.last_country_code || "").trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(userCc) || !targetCodeSet.has(userCc)) {
+          return false;
+        }
+      }
+      if (targetDeviceSet) {
+        const userDevice = String(u.last_device || "").trim().toLowerCase() as ConcreteDevice;
+        if (!targetDeviceSet.has(userDevice)) {
+          return false;
+        }
+        const updatedMs = u.last_device_updated_at
+          ? Date.parse(String(u.last_device_updated_at))
+          : NaN;
+        if (!Number.isFinite(updatedMs) || updatedMs < freshCutoffMs) {
+          return false;
+        }
+      }
+      return true;
+    });
     if (eligible.length === 0) return { notified: 0 };
 
     const rewardNum = Number(task.reward || 0);
+    const regionLabel = isCountryRestricted ? formatAllowedCountriesLabel(task.allowedCountries) : null;
+    const deviceLabel = isDeviceRestricted ? formatAllowedDevicesLabel(task.allowedDevices) : null;
+    const restrictionParts = [regionLabel, deviceLabel].filter(Boolean);
     const title = `New Task: ${task.title}`;
-    const message = `Earn +${formatCoinsAmount(rewardNum)} in the ${task.category || "Tasks"} category before available slots fill up.`;
+    const message =
+      restrictionParts.length > 0
+        ? `Earn +${formatCoinsAmount(rewardNum)} in ${task.category || "Tasks"} (${restrictionParts.join(" · ")}) before available slots fill up.`
+        : `Earn +${formatCoinsAmount(rewardNum)} in the ${task.category || "Tasks"} category before available slots fill up.`;
     const actionUrl = `/tasks/${task.id}`;
 
     // Log notifications in DB
@@ -414,6 +530,8 @@ export async function broadcastNewTaskAlert(
         task_id: task.id,
         category: task.category || "Other",
         target_url: task.targetUrl || null,
+        allowed_countries: targetCountryCodes,
+        allowed_devices: targetDevices,
       },
       telegram_sent: false,
     }));
@@ -433,15 +551,21 @@ export async function broadcastNewTaskAlert(
       (u: any) => u.telegram_id && normalizeAlertPrefs(u.alert_prefs).telegram_push
     );
 
-    const htmlText = [
+    const htmlLines = [
       "📌 <b>New High-Paying Task Live!</b>",
       "",
       `📝 <b>${escapeHtml(task.title)}</b>`,
       `🪙 Reward: <b>+${formatCoinsAmount(rewardNum)}</b>`,
       `🏷 Category: ${escapeHtml(task.category || "General")}`,
-      "",
-      "⚡ Complete it now before slots run out!",
-    ].join("\n");
+    ];
+    if (regionLabel) {
+      htmlLines.push(`🌍 Region: ${escapeHtml(regionLabel)}`);
+    }
+    if (deviceLabel) {
+      htmlLines.push(`📱 Device: ${escapeHtml(deviceLabel)}`);
+    }
+    htmlLines.push("", "⚡ Complete it now before slots run out!");
+    const htmlText = htmlLines.join("\n");
 
     const deliveredNotifIds: string[] = [];
     for (let i = 0; i < pushTargets.length; i += 20) {

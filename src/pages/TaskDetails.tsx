@@ -190,7 +190,7 @@ export function TaskDetails() {
             taskData.verification_type === "auto_cpa_postback" &&
             subData?.status !== "approved"
           ) {
-            const cutoffIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+            const cutoffIso = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
             const { data: clickRow } = await supabase
               .from("task_cpa_clicks")
               .select("opaque_click_id, status, created_at")
@@ -336,6 +336,10 @@ export function TaskDetails() {
       setError(t.taskDetails.errInactive);
       return;
     }
+    if (!deviceEligible) {
+      setError(`This task is only available on ${deviceRequirementText} devices.`);
+      return;
+    }
     if (
       existingSubmission &&
       !canResubmitDeclinedTask(
@@ -458,6 +462,10 @@ export function TaskDetails() {
     }
     if (!task || task.status !== "active") {
       setError(t.taskDetails.errInactive);
+      return;
+    }
+    if (!deviceEligible) {
+      setError(`This task is only available on ${deviceRequirementText} devices.`);
       return;
     }
 
@@ -926,9 +934,18 @@ export function TaskDetails() {
                     </div>
                   )}
 
+                  {!deviceEligible && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                      <span>
+                        This task is only available on <strong>{deviceRequirementText}</strong> devices. Please open Payvora on a compatible device to complete it.
+                      </span>
+                    </div>
+                  )}
+
                   <button
                     type="button"
-                    disabled={status === "submitting"}
+                    disabled={status === "submitting" || !deviceEligible}
                     onClick={handleAutoVerify}
                     className="w-full py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
                   >
@@ -1030,6 +1047,15 @@ export function TaskDetails() {
                     </div>
                   )}
 
+                  {!deviceEligible && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                      <span>
+                        This task is only available on <strong>{deviceRequirementText}</strong> devices. Please open Payvora on a compatible device to complete it.
+                      </span>
+                    </div>
+                  )}
+
                   <div>
                     <label className="block text-xs font-semibold text-slate-400 mb-1">
                       {t.taskDetails.yourTgUsername}
@@ -1037,10 +1063,11 @@ export function TaskDetails() {
                     <input
                       type="text"
                       required
+                      disabled={!deviceEligible}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="@username"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#0c162e] text-xs text-white focus:outline-none focus:border-sky-400"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#0c162e] text-xs text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
                     />
                   </div>
 
@@ -1054,6 +1081,7 @@ export function TaskDetails() {
                       className="hidden"
                       id="screenshot-upload"
                       ref={fileInputRef}
+                      disabled={!deviceEligible}
                       onChange={handleFileChange}
                     />
 
@@ -1109,7 +1137,7 @@ export function TaskDetails() {
 
                   <button
                     type="submit"
-                    disabled={status === "submitting"}
+                    disabled={status === "submitting" || !deviceEligible}
                     className="w-full py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5 mt-2"
                   >
                     {status === "submitting" ? (

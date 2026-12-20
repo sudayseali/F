@@ -18,7 +18,13 @@ import { buildCpaTaskTrackingUrl } from "../_shared/cpa-task-url.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { runInBackground } from "../_shared/background.ts";
-import { detectServerDevice, formatAllowedDevicesLabel, isDeviceEligible } from "../_shared/device-targeting.ts";
+import {
+  detectServerDevice,
+  formatAllowedDevicesLabel,
+  isDeviceEligible,
+  resolveAuthoritativeDevice,
+} from "../_shared/device-targeting.ts";
+import { isCountryEligible } from "../_shared/country-targeting.ts";
 
 async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, path: string) {
   if (!isValidUserProofPath(userId, path)) return;
@@ -32,67 +38,12 @@ async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, pat
   }
 }
 
-const REGION_DISPLAY =
-  typeof Intl !== "undefined" && typeof Intl.DisplayNames === "function"
-    ? new Intl.DisplayNames(["en"], { type: "region" })
-    : null;
-
-const CONTINENT_KEYWORDS = new Set([
-  "africa",
-  "asia",
-  "europe",
-  "north america",
-  "south america",
-  "oceania",
-  "australia",
-]);
-
 function isCountryEligibleForTask(
   allowedCountries: unknown,
   userCountryCode: string | null | undefined
 ): boolean {
-  if (!Array.isArray(allowedCountries) || allowedCountries.length === 0) return true;
-  const cleaned = allowedCountries
-    .map((c) => String(c || "").trim())
-    .filter(Boolean);
-  if (cleaned.length === 0) return true;
-
-  const lowerList = cleaned.map((c) => c.toLowerCase());
-  if (lowerList.some((c) => c === "international" || c === "all" || c === "global" || c === "worldwide")) {
-    return true;
-  }
-
-  // If country cannot be resolved from IP reputation, fail open to avoid locking out legitimate users
-  if (!userCountryCode || !/^[A-Z]{2}$/i.test(userCountryCode)) {
-    return true;
-  }
-
-  const codeUpper = userCountryCode.toUpperCase();
-  const codeLower = codeUpper.toLowerCase();
-  let fullCountryNameLower = "";
-  try {
-    fullCountryNameLower = (REGION_DISPLAY?.of(codeUpper) || "").toLowerCase();
-  } catch {
-    fullCountryNameLower = "";
-  }
-
-  // If the admin entered only continent names (e.g. "Africa"), avoid false blocking without continent lookup
-  const hasExplicitCountryRestriction = lowerList.some((c) => !CONTINENT_KEYWORDS.has(c));
-  if (!hasExplicitCountryRestriction) return true;
-
-  const aliasMap: Record<string, string> = {
-    uk: "gb",
-    usa: "us",
-    "united states of america": "us",
-  };
-
-  for (const item of lowerList) {
-    const normalized = aliasMap[item] || item;
-    if (normalized === codeLower) return true;
-    if (fullCountryNameLower && normalized === fullCountryNameLower) return true;
-  }
-
-  return false;
+  // Fail open only when live IP country cannot be resolved (CGNAT protection)
+  return isCountryEligible(allowedCountries, userCountryCode, { failOpen: true });
 }
 
 Deno.serve(async (req: Request) => {
@@ -239,6 +190,22 @@ Deno.serve(async (req: Request) => {
       );
     }
 
+    const authoritativeDevice = resolveAuthoritativeDevice(req);
+    if (authoritativeDevice) {
+      runInBackground(async () => {
+        const { error: devErr } = await supabaseAdmin
+          .from("users")
+          .update({
+            last_device: authoritativeDevice,
+            last_device_updated_at: new Date().toISOString(),
+          })
+          .eq("id", userId);
+        if (devErr && devErr.code !== "42703" && devErr.code !== "PGRST204") {
+          console.warn("[SUBMIT_TASK_DEVICE_UPDATE_WARN]", devErr.message);
+        }
+      }, "refresh_user_last_device");
+    }
+
     const verificationType =
       taskMeta.verification_type === "auto_telegram_join"
         ? "auto_telegram_join"
@@ -296,8 +263,8 @@ Deno.serve(async (req: Request) => {
 
       let opaqueClickId = existingClick?.opaque_click_id || "";
       if (!opaqueClickId) {
-        // Soft slot reservation: avoid over-issuing tracked links when remaining slots are nearly full
-        const reserveCutoffIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+        // Soft slot reservation: match the 24h click reuse window so active participants aren't overbooked
+        const reserveCutoffIso = cutoffIso;
         const [{ count: activeClickCount }, { count: recent72hClicks }, { count: recent72hConversions }] =
           await Promise.all([
             supabaseAdmin
@@ -319,8 +286,11 @@ Deno.serve(async (req: Request) => {
               .gte("created_at", new Date(Date.now() - 72 * 3600 * 1000).toISOString()),
           ]);
 
-        // Allow a modest 20% drop-off buffer (minimum 2) above remainingSlots to handle users who click but never finish
-        const maxActiveAllowed = remainingSlots + Math.max(2, Math.ceil(remainingSlots * 0.2));
+        // Prevent overbooking the final 1-3 slots; only allow modest drop-off buffer on larger tasks
+        const maxActiveAllowed =
+          remainingSlots <= 3
+            ? remainingSlots
+            : remainingSlots + Math.ceil(remainingSlots * 0.15);
         if ((activeClickCount || 0) >= maxActiveAllowed) {
           throw new AppError(
             "All slots for this task are currently reserved by active participants. Please check back shortly.",
@@ -329,13 +299,24 @@ Deno.serve(async (req: Request) => {
           );
         }
 
-        // Dead/stale offer health check: flag offers with >= 40 clicks in 72h and 0 conversions
+        // Dead/stale offer health check: flag offers with >= 40 clicks in 72h and 0 conversions (deduped once per 24h)
         if ((recent72hClicks || 0) >= 40 && (recent72hConversions || 0) === 0) {
-          console.warn(
-            `[CPA_HEALTH_ALERT] task=${task_id} has ${recent72hClicks} clicks in 72h with 0 conversions (network=${taskMeta.cpa_network || "cpa"})`
-          );
           runInBackground(
             async () => {
+              const warnCutoffIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+              const { count: existingWarnCount } = await supabaseAdmin
+                .from("audit_logs")
+                .select("id", { count: "exact", head: true })
+                .eq("action", "cpa_task_stale_warning")
+                .eq("target_type", "task")
+                .eq("target_id", String(task_id))
+                .gte("created_at", warnCutoffIso);
+
+              if ((existingWarnCount || 0) > 0) return;
+
+              console.warn(
+                `[CPA_HEALTH_ALERT] task=${task_id} has ${recent72hClicks} clicks in 72h with 0 conversions (network=${taskMeta.cpa_network || "cpa"})`
+              );
               await supabaseAdmin.from("audit_logs").insert({
                 actor_id: userId,
                 actor_type: "system",

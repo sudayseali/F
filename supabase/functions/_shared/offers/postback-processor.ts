@@ -293,7 +293,7 @@ export async function processProviderPostback(
         userReversalUsd = Number(origComp.user_reward);
       } else if (Number(origComp.provider_reward) > 0) {
         const ratio = reversal.reversalAmount / Number(origComp.provider_reward);
-        userReversalUsd = Math.round(Number(origComp.user_reward) * ratio * 100) / 100;
+        userReversalUsd = Math.round(Number(origComp.user_reward) * ratio * 10000) / 10000;
       }
     } else if (reversal.reversalAmount > 0) {
       const cfg = await loadCommissionConfig(supabaseAdmin);
@@ -305,7 +305,7 @@ export async function processProviderPostback(
           : null
       );
       const split = calc(reversal.reversalAmount, { currency: reversal.currency });
-      userReversalUsd = split ? split.userReward : Math.round(reversal.reversalAmount * 100) / 100;
+      userReversalUsd = split ? split.userReward : Math.round(reversal.reversalAmount * 10000) / 10000;
     }
 
     const { data: revRes, error: revErr } = await supabaseAdmin.rpc(

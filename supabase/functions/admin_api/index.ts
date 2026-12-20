@@ -1144,6 +1144,8 @@ Deno.serve(async (req: Request) => {
         reward: cleanReward,
         category: newTask.category,
         targetUrl: newTask.target_url,
+        allowedCountries: parsedCountries,
+        allowedDevices: parsedDevices,
       });
 
       return successResponse({ task: { ...newTask, reward_coins: usdToCoins(newTask.reward) }, alertedUsers: broadcastResult.notified }, 200, req);
@@ -1195,7 +1197,18 @@ Deno.serve(async (req: Request) => {
         if (!Number.isFinite(maxVal) || maxVal < 1) {
           throw new AppError("maxCompletions must be at least 1.", 400, "INVALID_MAX_COMPLETIONS");
         }
+        const committedSlots = Number(existingTask.current_completions || 0) + Number(existingTask.pending_completions || 0);
+        if (maxVal < committedSlots) {
+          throw new AppError(
+            `maxCompletions cannot be less than ${committedSlots} (already completed + pending submissions).`,
+            400,
+            "INVALID_MAX_COMPLETIONS"
+          );
+        }
         updates.max_completions = maxVal;
+        if (maxVal === Number(existingTask.current_completions || 0) && existingTask.status === "active" && body.status === undefined) {
+          updates.status = "completed";
+        }
       }
       if (body.targetUrl !== undefined || body.target_url !== undefined) {
         updates.target_url = validateOptionalHttpUrl(body.targetUrl ?? body.target_url);
@@ -1286,6 +1299,22 @@ Deno.serve(async (req: Request) => {
 
       if (!taskId || !isValidUuid(taskId)) throw new AppError("Valid taskId required.", 400, "INVALID_TASK_ID");
       if (!["active", "paused", "completed", "archived"].includes(status)) throw new AppError("Invalid task status.", 400, "INVALID_STATUS");
+
+      const { data: taskRow, error: taskFetchErr } = await supabaseAdmin
+        .from("tasks")
+        .select("id, source_type")
+        .eq("id", taskId)
+        .maybeSingle();
+
+      if (taskFetchErr) throw taskFetchErr;
+      if (!taskRow) throw new AppError("Task not found.", 404, "TASK_NOT_FOUND");
+      if (taskRow.source_type === "advertiser") {
+        throw new AppError(
+          "Advertiser tasks are escrow-backed. Use campaign pause, cancel, or suspend controls instead of changing task status directly.",
+          400,
+          "ADVERTISER_TASK_PROTECTED"
+        );
+      }
 
       const { error } = await supabaseAdmin.from("tasks").update({ status }).eq("id", taskId);
       if (error) throw error;

@@ -4,6 +4,9 @@
 
 export type AllowedDeviceToken = "all" | "android" | "ios" | "mobile" | "desktop";
 export type DetectedDevice = "android" | "ios" | "desktop" | "all";
+export type ConcreteDevice = "android" | "ios" | "desktop";
+
+const CONCRETE_DEVICES = new Set<ConcreteDevice>(["android", "ios", "desktop"]);
 
 const VALID_ALLOWED_DEVICES = new Set<AllowedDeviceToken>([
   "all",
@@ -81,6 +84,32 @@ export function normalizeAllowedDevices(input: unknown): AllowedDeviceToken[] {
 }
 
 /**
+ * Expands allowed device tokens into concrete DB values ('android' | 'ios' | 'desktop').
+ * Returns null when the task allows all devices (no restriction).
+ * Expands 'mobile' into both 'android' and 'ios'.
+ */
+export function resolveAllowedDeviceValues(allowedDevices: unknown): ConcreteDevice[] | null {
+  const allowed = normalizeAllowedDevices(allowedDevices);
+  if (allowed.includes("all")) return null;
+
+  const set = new Set<ConcreteDevice>();
+  for (const token of allowed) {
+    if (token === "mobile") {
+      set.add("android");
+      set.add("ios");
+    } else if (token === "android" || token === "ios" || token === "desktop") {
+      set.add(token);
+    }
+  }
+
+  const ordered: ConcreteDevice[] = [];
+  for (const d of ["android", "ios", "desktop"] as ConcreteDevice[]) {
+    if (set.has(d)) ordered.push(d);
+  }
+  return ordered.length > 0 ? ordered : null;
+}
+
+/**
  * Detects the client device strictly from server-observed HTTP headers.
  * Checks Sec-CH-UA-Platform client hint (reduced-UA safe) first, then User-Agent
  * including iPadOS desktop-mode Safari heuristics and Linux/ChromeOS desktop.
@@ -138,6 +167,66 @@ export function detectServerDevice(req: Request): DetectedDevice {
     req.headers.get("user-agent"),
     req.headers.get("sec-ch-ua-platform")
   );
+}
+
+/**
+ * Highest-accuracy server-authoritative device resolver for storing users.last_device:
+ * 1. Server HTTP headers (Sec-CH-UA-Platform -> User-Agent) are always primary.
+ * 2. Safe iPadOS desktop-mode exception: only when headers resolve to "desktop" solely
+ *    from a Macintosh UA (with NO desktop Client Hint and NO Windows/Linux/CrOS/X11 UA)
+ *    AND the client explicitly signals isIpadOs === true (without contradicting clientDevice).
+ * 3. Stripped-UA fallback: only when server headers return "all", accept clientDevice
+ *    strictly if it is "android" | "ios" | "desktop" (ignoring "web"/"weba"/"webk").
+ * 4. Otherwise returns null (unknown) — never guesses.
+ */
+export function resolveAuthoritativeDevice(
+  req: Request,
+  clientDevice?: unknown,
+  isIpadOs?: unknown
+): ConcreteDevice | null {
+  const rawHint = String(req.headers.get("sec-ch-ua-platform") ?? "")
+    .replace(/"/g, "")
+    .trim()
+    .toLowerCase();
+  const ua = String(req.headers.get("user-agent") ?? "").toLowerCase();
+  const serverDevice = detectDeviceFromHeaders(ua, rawHint);
+
+  const normalizedClient =
+    typeof clientDevice === "string"
+      ? (clientDevice.trim().toLowerCase() as ConcreteDevice)
+      : null;
+  const validClientDevice =
+    normalizedClient && CONCRETE_DEVICES.has(normalizedClient) ? normalizedClient : null;
+
+  const isExplicitDesktopHint =
+    rawHint === "windows" ||
+    rawHint === "macos" ||
+    rawHint === "linux" ||
+    rawHint === "chrome os" ||
+    rawHint === "chromium os";
+  const isNonMacDesktopUa =
+    ua.includes("windows") ||
+    ua.includes("linux") ||
+    ua.includes("cros") ||
+    ua.includes("x11");
+
+  if (
+    serverDevice === "desktop" &&
+    !isExplicitDesktopHint &&
+    !isNonMacDesktopUa &&
+    ua.includes("macintosh") &&
+    isIpadOs === true &&
+    (validClientDevice === null || validClientDevice === "ios")
+  ) {
+    return "ios";
+  }
+
+  if (serverDevice === "android" || serverDevice === "ios" || serverDevice === "desktop") {
+    return serverDevice;
+  }
+
+  // Only trust client fallback when server headers give zero signal ("all")
+  return validClientDevice;
 }
 
 /**

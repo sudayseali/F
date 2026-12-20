@@ -20,6 +20,7 @@ import { SplashScreen, type StartupStage } from '../components/SplashScreen';
 import { ChannelJoinGate } from '../components/ChannelJoinGate';
 import { AccountSuspendedScreen } from '../components/AccountSuspendedScreen';
 import { APP_CONFIG } from '../config/appConfig';
+import { detectClientDevice } from '../lib/taskLifecycle';
 import {
   type BotLang,
   SUPPORTED_LANGUAGES,
@@ -313,12 +314,30 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const executeAuthOnce = useCallback(async (tg: any): Promise<AuthAttemptOutcome> => {
     const startParam = resolveStartParam(tg);
     const urlLang = resolveUrlLangParam();
+    const detectedClientDevice = detectClientDevice();
+    const clientDevicePayload =
+      detectedClientDevice === 'android' ||
+      detectedClientDevice === 'ios' ||
+      detectedClientDevice === 'desktop'
+        ? detectedClientDevice
+        : undefined;
+    const nav = typeof window !== 'undefined' ? window.navigator : undefined;
+    const uaLower = String(nav?.userAgent || '').toLowerCase();
+    const tgPlatform = String(tg?.platform || '').trim().toLowerCase();
+    const isIpadOs =
+      uaLower.includes('macintosh') &&
+      ((typeof nav?.maxTouchPoints === 'number' && nav.maxTouchPoints > 1) || tgPlatform === 'ios');
+
+    const authBody = {
+      initData: tg.initData,
+      start_param: startParam,
+      ...(urlLang ? { preferred_language: urlLang } : {}),
+      ...(clientDevicePayload ? { client_device: clientDevicePayload } : {}),
+      ...(isIpadOs ? { is_ipad_os: true } : {}),
+    };
+
     const { data: authResponse, error: invokeErr } = await supabase.functions.invoke('auth', {
-      body: {
-        initData: tg.initData,
-        start_param: startParam,
-        ...(urlLang ? { preferred_language: urlLang } : {}),
-      }
+      body: authBody,
     });
 
     let effectiveData = authResponse;
@@ -347,11 +366,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
               'apikey': anonKey,
               'Authorization': `Bearer ${anonKey}`
             },
-            body: JSON.stringify({
-              initData: tg.initData,
-              start_param: startParam,
-              ...(urlLang ? { preferred_language: urlLang } : {}),
-            })
+            body: JSON.stringify(authBody),
           });
           httpStatus = directRes.status;
           const directData = await directRes.json().catch(() => null);

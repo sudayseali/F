@@ -58,15 +58,36 @@ const REGION_DISPLAY =
     ? new Intl.DisplayNames(["en"], { type: "region" })
     : null;
 
-const CONTINENT_KEYWORDS = new Set([
-  "africa",
-  "asia",
-  "europe",
-  "north america",
-  "south america",
-  "oceania",
-  "australia",
-]);
+const CONTINENT_COUNTRY_CODES: Record<string, Set<string>> = {
+  africa: new Set([
+    "DZ", "AO", "BJ", "BW", "BF", "BI", "CV", "CM", "CF", "TD", "KM", "CG", "CD", "CI", "DJ",
+    "EG", "GQ", "ER", "SZ", "ET", "GA", "GM", "GH", "GN", "GW", "KE", "LS", "LR", "LY", "MG",
+    "MW", "ML", "MR", "MU", "MA", "MZ", "NA", "NE", "NG", "RW", "ST", "SN", "SC", "SL", "SO",
+    "ZA", "SS", "SD", "TZ", "TG", "TN", "UG", "ZM", "ZW",
+  ]),
+  asia: new Set([
+    "AF", "AM", "AZ", "BH", "BD", "BT", "BN", "KH", "CN", "CY", "GE", "IN", "ID", "IR", "IQ",
+    "IL", "JP", "JO", "KZ", "KW", "KG", "LA", "LB", "MY", "MV", "MN", "MM", "NP", "KP", "OM",
+    "PK", "PS", "PH", "QA", "SA", "SG", "KR", "LK", "SY", "TW", "TJ", "TH", "TL", "TR", "TM",
+    "AE", "UZ", "VN", "YE",
+  ]),
+  europe: new Set([
+    "AL", "AD", "AT", "BY", "BE", "BA", "BG", "HR", "CZ", "DK", "EE", "FI", "FR", "DE", "GR",
+    "HU", "IS", "IE", "IT", "XK", "LV", "LI", "LT", "LU", "MT", "MD", "MC", "ME", "NL", "MK",
+    "NO", "PL", "PT", "RO", "RU", "SM", "RS", "SK", "SI", "ES", "SE", "CH", "UA", "GB", "VA",
+  ]),
+  "north america": new Set([
+    "AG", "BS", "BB", "BZ", "CA", "CR", "CU", "DM", "DO", "SV", "GD", "GT", "HT", "HN", "JM",
+    "MX", "NI", "PA", "KN", "LC", "VC", "TT", "US",
+  ]),
+  "south america": new Set([
+    "AR", "BO", "BR", "CL", "CO", "EC", "GY", "PY", "PE", "SR", "UY", "VE",
+  ]),
+  oceania: new Set([
+    "AU", "FJ", "KI", "MH", "FM", "NR", "NZ", "PW", "PG", "WS", "SB", "TO", "TV", "VU",
+  ]),
+  australia: new Set(["AU"]),
+};
 
 export function isCountryEligibleForTask(
   allowedCountries: unknown,
@@ -96,9 +117,6 @@ export function isCountryEligibleForTask(
     fullCountryNameLower = "";
   }
 
-  const hasExplicitCountryRestriction = lowerList.some((c) => !CONTINENT_KEYWORDS.has(c));
-  if (!hasExplicitCountryRestriction) return true;
-
   const aliasMap: Record<string, string> = {
     uk: "gb",
     usa: "us",
@@ -106,6 +124,11 @@ export function isCountryEligibleForTask(
   };
 
   for (const item of lowerList) {
+    const continentSet = CONTINENT_COUNTRY_CODES[item];
+    if (continentSet) {
+      if (continentSet.has(codeUpper)) return true;
+      continue;
+    }
     const normalized = aliasMap[item] || item;
     if (normalized === codeLower) return true;
     if (fullCountryNameLower && normalized === fullCountryNameLower) return true;

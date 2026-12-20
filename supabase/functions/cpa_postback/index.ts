@@ -13,6 +13,7 @@ import {
   parseOptionalIpAllowlist,
 } from "../_shared/cpa-postback-parser.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { buildRewardCalculator, loadCommissionConfig } from "../_shared/offers/reward-engine.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -115,6 +116,7 @@ Deno.serve(async (req) => {
           .select("opaque_click_id")
           .eq("task_id", taskIdParam)
           .eq("user_id", lookupUserId)
+          .eq("status", "clicked")
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -140,8 +142,16 @@ Deno.serve(async (req) => {
     const safeTxId = txId.trim();
 
     if (resolvedTaskClickId) {
-      if (isNaN(payout) || !isFinite(payout) || payout < 0 || payout > 1000) {
-        return new Response("Invalid payout amount", { status: 400 });
+      if (isNaN(payout) || !isFinite(payout) || payout <= 0 || payout > 1000) {
+        await logAuditEvent({
+          actorType: "offerwall",
+          action: "cpa_task_invalid_payout",
+          targetType: "postback",
+          targetId: safeTxId,
+          details: { network, click_id: resolvedTaskClickId, payout: Number.isFinite(payout) ? payout : null },
+          ipAddress: clientIp,
+        });
+        return new Response("Invalid payout amount (must be > 0)", { status: 400 });
       }
 
       const { data: existingLog } = await supabaseAdmin
@@ -155,11 +165,12 @@ Deno.serve(async (req) => {
         return new Response("OK - Already processed", { status: 200 });
       }
 
+      const roundedTaskPayout = Math.round(payout * 10000) / 10000;
       const { data: taskRpcRes, error: taskRpcErr } = await supabaseAdmin.rpc("complete_auto_cpa_task_atomic", {
         p_click_id: resolvedTaskClickId,
         p_external_tx_id: safeTxId,
         p_network: network,
-        p_network_payout: payout > 0 ? Math.round(payout * 10000) / 10000 : null,
+        p_network_payout: roundedTaskPayout,
       });
 
       if (taskRpcErr) throw taskRpcErr;
@@ -181,23 +192,47 @@ Deno.serve(async (req) => {
       const creditedReward = Number(taskRpcRes.reward || 0);
       const taskTitle = String(taskRpcRes.task_title || "CPA Task");
 
-      await supabaseAdmin.from("offerwall_logs").insert({
+      const { error: taskLogErr } = await supabaseAdmin.from("offerwall_logs").insert({
         provider: network,
         external_transaction_id: safeTxId,
         user_id: taskRpcRes.user_id,
         amount: creditedReward,
         status: "credited",
-        raw_payload: { tx_id: safeTxId, network, click_id: resolvedTaskClickId, task_id: taskRpcRes.task_id, network_payout: payout },
-      }).then(() => {}, (e: any) => console.error("[CPA_TASK_LOG_ERR]", e));
+        raw_payload: {
+          tx_id: safeTxId,
+          network,
+          click_id: resolvedTaskClickId,
+          task_id: taskRpcRes.task_id,
+          network_payout: Math.round(payout * 10000) / 10000,
+          user_reward: creditedReward,
+        },
+      });
+      if (taskLogErr && (taskLogErr as any).code !== "23505") {
+        console.error("[CPA_TASK_LOG_ERR]", {
+          code: (taskLogErr as any).code ?? null,
+          message: taskLogErr.message,
+          txId: safeTxId,
+          network,
+          userId: taskRpcRes.user_id,
+        });
+      }
 
-      await supabaseAdmin.from("provider_postbacks").insert({
+      const { error: taskPbErr } = await supabaseAdmin.from("provider_postbacks").insert({
         external_transaction_id: safeTxId,
         event_type: "conversion",
         signature_valid: true,
         processing_status: "processed",
         payload_hash: `${network}:task:${safeTxId}`,
         processed_at: new Date().toISOString(),
-      }).then(() => {}, () => {});
+      });
+      if (taskPbErr && (taskPbErr as any).code !== "23505") {
+        console.error("[CPA_TASK_PB_LOG_ERR]", {
+          code: (taskPbErr as any).code ?? null,
+          message: taskPbErr.message,
+          txId: safeTxId,
+          network,
+        });
+      }
 
       await sendUserAlert(supabaseAdmin, {
         userId: taskRpcRes.user_id,
@@ -284,18 +319,35 @@ Deno.serve(async (req) => {
       return new Response("OK - Already processed", { status: 200 });
     }
 
-    // 3. Atomic credit (4-decimal precision preserved)
-    const roundedPayout = Math.round(payout * 10000) / 10000;
-    if (roundedPayout <= 0) {
-      return new Response("Invalid payout amount", { status: 400 });
+    // 3. Apply decimal-safe Payvora commission split (default 70% user / 30% Payvora)
+    const { data: providerRow } = await supabaseAdmin
+      .from("offer_providers")
+      .select("commission_override_percent")
+      .eq("provider_key", network)
+      .maybeSingle();
+
+    const commissionConfig = await loadCommissionConfig(supabaseAdmin);
+    const calc = buildRewardCalculator(
+      commissionConfig,
+      network,
+      providerRow?.commission_override_percent !== null && providerRow?.commission_override_percent !== undefined
+        ? Number(providerRow.commission_override_percent)
+        : null
+    );
+    const split = calc(payout, { currency: "USD" });
+    if (!split || split.userReward <= 0) {
+      return new Response("Invalid payout amount (below minimum reward threshold)", { status: 400 });
     }
+
     const { data: creditData, error: creditError } = await supabaseAdmin.rpc("atomic_wallet_credit", {
       p_user_id: targetUserId,
-      p_amount: roundedPayout,
+      p_amount: split.userReward,
       p_type: "offer_reward",
       p_idempotency_key: idempotencyKey,
       p_reference_id: safeTxId,
-      p_description: `${network.toUpperCase()} CPA Conversion (Tx: ${safeTxId})`
+      p_description: `${network.toUpperCase()} CPA Conversion (Tx: ${safeTxId})`,
+      p_skip_referral: false,
+      p_referral_base_amount: split.payvoraCommission,
     });
 
     if (creditError) throw creditError;
@@ -311,12 +363,25 @@ Deno.serve(async (req) => {
       provider: network,
       external_transaction_id: safeTxId,
       user_id: targetUserId,
-      amount: roundedPayout,
+      amount: split.userReward,
       status: "credited",
-      raw_payload: { tx_id: safeTxId, network }
+      raw_payload: {
+        tx_id: safeTxId,
+        network,
+        provider_reward: split.providerReward,
+        user_reward: split.userReward,
+        payvora_commission: split.payvoraCommission,
+        commission_percent: split.commissionPercent,
+      },
     });
     if (logErr && (logErr as any).code !== "23505") {
-      console.error("[CPA_LOG_INSERT_ERROR]", logErr);
+      console.error("[CPA_LOG_INSERT_ERROR]", {
+        code: (logErr as any).code ?? null,
+        message: logErr.message,
+        txId: safeTxId,
+        network,
+        userId: targetUserId,
+      });
     }
 
     try {
@@ -328,14 +393,16 @@ Deno.serve(async (req) => {
         payload_hash: `${network}:${safeTxId}`,
         processed_at: new Date().toISOString(),
       });
-      if (pbErr) {
-        console.warn("[CPA_POSTBACK_LOG_WARN]", {
+      if (pbErr && (pbErr as any).code !== "23505") {
+        console.error("[CPA_POSTBACK_LOG_WARN]", {
           code: (pbErr as any).code ?? null,
           message: pbErr.message,
+          txId: safeTxId,
+          network,
         });
       }
     } catch (pbEx: any) {
-      console.warn("[CPA_POSTBACK_LOG_EXCEPTION]", pbEx?.message || pbEx);
+      console.error("[CPA_POSTBACK_LOG_EXCEPTION]", pbEx?.message || pbEx);
     }
 
     await sendUserAlert(supabaseAdmin, {
@@ -343,14 +410,16 @@ Deno.serve(async (req) => {
       category: "offer",
       eventKey: "offer_credited",
       title: `${network.toUpperCase()} Offer Reward Credited!`,
-      message: `Your ${network.toUpperCase()} offer conversion was verified and +${formatCoinsAmount(roundedPayout)} has been added to your wallet.`,
-      amount: roundedPayout,
+      message: `Your ${network.toUpperCase()} offer conversion was verified and +${formatCoinsAmount(split.userReward)} has been added to your wallet.`,
+      amount: split.userReward,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",
       metadata: { provider: network, tx_id: safeTxId },
     });
 
-    await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedPayout, `a ${network.toUpperCase()} offer`, {
+    await notifyReferrerOfCommission(supabaseAdmin, targetUserId, split.userReward, `a ${network.toUpperCase()} offer`, {
+      commissionBaseAmount: split.payvoraCommission,
+      isPayvoraProfitBasis: true,
       creditedCommissionOverride:
         typeof creditData?.referral_commission === "number" ? creditData.referral_commission : undefined,
     });

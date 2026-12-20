@@ -12,6 +12,7 @@ import {
 import { sha256Hex } from "../_shared/crypto.ts";
 import { formatCoinsAmount, isValidUuid } from "../_shared/validation.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { buildRewardCalculator, loadCommissionConfig } from "../_shared/offers/reward-engine.ts";
 
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") {
@@ -69,14 +70,22 @@ Deno.serve(async (req) => {
 
       if (!targetUserId) return new Response("404 User Not Found", { status: 404 });
 
-      const roundedReward = Math.round(rewardAmount * 10000) / 10000;
+      const commissionConfig = await loadCommissionConfig(supabaseAdmin);
+      const calc = buildRewardCalculator(commissionConfig, "generic");
+      const split = calc(rewardAmount, { currency: "USD" });
+      if (!split || split.userReward <= 0) {
+        return new Response("400 Bad Request - Reward out of permitted range", { status: 400 });
+      }
+
       const { data: creditData, error: creditErr } = await supabaseAdmin.rpc("atomic_wallet_credit", {
         p_user_id: targetUserId,
-        p_amount: roundedReward,
+        p_amount: split.userReward,
         p_type: "offer_reward",
         p_idempotency_key: `generic_${safeTxId}`,
         p_reference_id: safeTxId,
         p_description: `Partner Offer Completion (Tx: ${safeTxId})`,
+        p_skip_referral: false,
+        p_referral_base_amount: split.payvoraCommission,
       });
       if (creditErr) throw creditErr;
 
@@ -106,18 +115,24 @@ Deno.serve(async (req) => {
             provider: "generic",
             external_transaction_id: safeTxId,
             user_id: targetUserId,
-            amount: rewardAmount,
+            amount: split.userReward,
             status: "credited",
-            raw_payload: { tx_id: safeTxId },
+            raw_payload: {
+              tx_id: safeTxId,
+              provider_reward: split.providerReward,
+              user_reward: split.userReward,
+              payvora_commission: split.payvoraCommission,
+              commission_percent: split.commissionPercent,
+            },
           });
           if (owErr && (owErr as any).code !== "23505") {
-            console.warn("[POSTBACK_OFFERWALL_LOG_WARN]", {
+            console.error("[POSTBACK_OFFERWALL_LOG_WARN]", {
               code: (owErr as any).code ?? null,
               message: owErr.message,
             });
           }
         } catch (owEx: any) {
-          console.warn("[POSTBACK_OFFERWALL_LOG_EXCEPTION]", owEx?.message || owEx);
+          console.error("[POSTBACK_OFFERWALL_LOG_EXCEPTION]", owEx?.message || owEx);
         }
 
         await sendUserAlert(supabaseAdmin, {
@@ -125,12 +140,14 @@ Deno.serve(async (req) => {
           category: "offer",
           eventKey: "offer_credited",
           title: "Offer Reward Credited!",
-          message: `Your partner offer completed and +${formatCoinsAmount(roundedReward)} has been credited to your wallet.`,
-          amount: roundedReward,
+          message: `Your partner offer completed and +${formatCoinsAmount(split.userReward)} has been credited to your wallet.`,
+          amount: split.userReward,
           actionUrl: "/wallet",
           ctaLabel: "💰 View Wallet",
         });
-        await notifyReferrerOfCommission(supabaseAdmin, targetUserId, roundedReward, "a partner offer", {
+        await notifyReferrerOfCommission(supabaseAdmin, targetUserId, split.userReward, "a partner offer", {
+          commissionBaseAmount: split.payvoraCommission,
+          isPayvoraProfitBasis: true,
           creditedCommissionOverride:
             typeof creditData?.referral_commission === "number" ? creditData.referral_commission : undefined,
         });
