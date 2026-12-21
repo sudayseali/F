@@ -52,8 +52,8 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
       audience: 'authenticated',
     });
     payload = verifiedPayload;
-  } catch (err: any) {
-    throw new AppError(`Invalid or expired session: ${err.message}`, 401, 'INVALID_SESSION');
+  } catch {
+    throw new AppError('Invalid or expired session.', 401, 'INVALID_SESSION');
   }
 
   if (payload.role !== 'authenticated') {
@@ -61,7 +61,7 @@ export async function verifyUserRequest(req: Request): Promise<VerifiedUser> {
   }
 
   const userId = payload.sub;
-  if (!userId) {
+  if (!userId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
     throw new AppError('Invalid token subject', 401, 'INVALID_SESSION');
   }
 
@@ -123,8 +123,8 @@ export async function verifySuspendedSupportRequest(req: Request): Promise<Verif
       audience: 'payvora_suspended_support',
     });
     payload = verifiedPayload;
-  } catch (err: any) {
-    throw new AppError(`Invalid or expired support session: ${err.message}`, 401, 'INVALID_SESSION');
+  } catch {
+    throw new AppError('Invalid or expired support session.', 401, 'INVALID_SESSION');
   }
 
   if (payload.role !== 'suspended_support') {
@@ -132,7 +132,7 @@ export async function verifySuspendedSupportRequest(req: Request): Promise<Verif
   }
 
   const userId = payload.sub;
-  if (!userId) {
+  if (!userId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
     throw new AppError('Invalid token subject', 401, 'INVALID_SESSION');
   }
 

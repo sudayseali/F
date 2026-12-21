@@ -15,11 +15,20 @@ function isValidIpLiteral(ip: string): boolean {
 }
 
 function isPrivateOrLoopbackIp(ip: string): boolean {
-  const lower = ip.toLowerCase();
-  if (lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80:")) {
+  const lower = ip.toLowerCase().trim();
+  if (
+    lower === "::" ||
+    lower === "::1" ||
+    lower === "0:0:0:0:0:0:0:1" ||
+    lower === "0:0:0:0:0:0:0:0" ||
+    lower.startsWith("fc") ||
+    lower.startsWith("fd") ||
+    lower.startsWith("fe80:")
+  ) {
     return true;
   }
-  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(lower);
+  const normalized = lower.startsWith("::ffff:") ? lower.slice(7) : lower;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(normalized);
   if (!m) return false;
   const a = Number(m[1]);
   const b = Number(m[2]);

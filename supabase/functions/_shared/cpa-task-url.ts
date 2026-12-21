@@ -1,6 +1,8 @@
 // supabase/functions/_shared/cpa-task-url.ts
 // Safe URL validation & dynamic SubID/ClickID injection for `auto_cpa_postback` micro-tasks.
 
+import { isPrivateOrLoopbackHost } from "./providers/types.ts";
+
 export interface CpaTaskUrlContext {
   opaqueClickId: string;
   telegramId?: number | null;
@@ -29,6 +31,12 @@ export function buildCpaTaskTrackingUrl(
   const trimmed = rawTargetUrl.trim();
   if (!trimmed) return null;
 
+  // Reject placeholder injection inside the scheme/authority/hostname segment
+  const authorityMatch = trimmed.match(/^https?:\/\/([^/?#]+)/i);
+  if (!authorityMatch || /[\[{}\]]/.test(authorityMatch[1]) || authorityMatch[1].includes("@")) {
+    return null;
+  }
+
   let replaced = trimmed;
   let injectedTrackingParam = false;
 
@@ -44,7 +52,7 @@ export function buildCpaTaskTrackingUrl(
     if (replaced.toLowerCase().includes(token.toLowerCase())) {
       const re = new RegExp(token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
       const val =
-        typeof ctx.telegramId === "number" && ctx.telegramId > 0
+        typeof ctx.telegramId === "number" && Number.isSafeInteger(ctx.telegramId) && ctx.telegramId > 0
           ? String(ctx.telegramId)
           : ctx.opaqueClickId;
       replaced = replaced.replace(re, encodeURIComponent(val));
@@ -71,6 +79,9 @@ export function buildCpaTaskTrackingUrl(
   try {
     const parsed = new URL(replaced);
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+    if (parsed.username || parsed.password || isPrivateOrLoopbackHost(parsed.hostname)) {
       return null;
     }
 

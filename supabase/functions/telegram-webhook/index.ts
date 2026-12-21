@@ -424,6 +424,12 @@ Deno.serve(async (req) => {
     const appUrl = getSafeAppUrl();
 
     if (update.message && update.message.text) {
+      if (update.message.chat?.type && update.message.chat.type !== "private") {
+        return new Response(JSON.stringify({ ok: true, ignored: "non_private_chat" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       const chatId = update.message.chat.id;
       const fromUser = update.message.from;
       const fromUserId = fromUser?.id;

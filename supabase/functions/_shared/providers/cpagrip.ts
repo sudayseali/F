@@ -15,6 +15,7 @@ import {
   type ParsedReversalEvent,
   type ProviderAdapterStatus,
   fetchWithTimeoutRetry,
+  isPrivateOrLoopbackHost,
   sanitizeDestinationUrl,
   normalizeCountryList,
   normalizeDeviceList,
@@ -103,11 +104,9 @@ function extractThumbnail(raw: Record<string, unknown>): string | null {
 
 function isPublicIp(raw: string | undefined): boolean {
   if (!raw) return false;
-  const ip = raw.trim();
-  if (!ip || ip === "unknown" || ip === "::1" || ip === "127.0.0.1") return false;
-  if (/^(10\.|192\.168\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip)) return false;
-  if (/^(fc|fd|fe80):/i.test(ip)) return false;
-  return true;
+  const ip = raw.trim().toLowerCase();
+  if (!ip || ip === "unknown") return false;
+  return !isPrivateOrLoopbackHost(ip);
 }
 
 function parseOfferListFromPayload(data: unknown): {
@@ -148,10 +147,17 @@ function parseOfferListFromPayload(data: unknown): {
 }
 
 function cleanNumericPayout(raw: unknown): unknown {
-  if (typeof raw === "number") return raw;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : NaN;
   if (typeof raw !== "string") return raw;
-  const cleaned = raw.trim().replace(/[^0-9.-]/g, "");
-  return cleaned || raw;
+  const normalized = raw
+    .trim()
+    .replace(/^(?:USD|EUR|GBP|CAD|AUD|\$|€|£)\s*/i, "")
+    .replace(/\s*(?:USD|EUR|GBP|CAD|AUD|\$|€|£)$/i, "")
+    .replace(/(\d),(\d{3}(?:[.,]|$))/g, "$1$2")
+    .trim();
+  if (!/^-?\d+(?:\.\d{1,8})?$/.test(normalized)) return NaN;
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : NaN;
 }
 
 /**
@@ -358,11 +364,12 @@ export class CpaGripAdapter implements OfferProviderAdapter {
     }
 
     if (allowedIps) {
+      const normalizedIp = ctx.clientIp.trim().toLowerCase();
       const allowList = allowedIps
         .split(",")
-        .map((ip) => ip.trim())
+        .map((ip) => ip.trim().toLowerCase())
         .filter(Boolean);
-      if (allowList.length > 0 && !allowList.includes(ctx.clientIp)) {
+      if (allowList.length > 0 && !allowList.includes(normalizedIp)) {
         return {
           configured: true,
           valid: false,
@@ -400,9 +407,13 @@ export class CpaGripAdapter implements OfferProviderAdapter {
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
     const status = (ctx.params.status || "approved").trim().toLowerCase();
-    const rawAmount = parseFloat(ctx.params.payout || ctx.params.amount || "0");
+    const rawPayoutVal = ctx.params.payout ?? ctx.params.amount;
+    const parsedAmount = rawPayoutVal !== undefined && String(rawPayoutVal).trim() !== ""
+      ? Number(cleanNumericPayout(rawPayoutVal))
+      : 0;
+    const rawAmount = Number.isFinite(parsedAmount) ? parsedAmount : NaN;
 
-    if (REVERSAL_STATUSES.has(status) || rawAmount < 0) {
+    if (REVERSAL_STATUSES.has(status) || (Number.isFinite(rawAmount) && rawAmount < 0)) {
       return null;
     }
 
@@ -445,9 +456,13 @@ export class CpaGripAdapter implements OfferProviderAdapter {
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
     const status = (ctx.params.status || "").trim().toLowerCase();
-    const rawAmount = parseFloat(ctx.params.payout || ctx.params.amount || "0");
+    const rawPayoutVal = ctx.params.payout ?? ctx.params.amount;
+    const parsedAmount = rawPayoutVal !== undefined && String(rawPayoutVal).trim() !== ""
+      ? Number(cleanNumericPayout(rawPayoutVal))
+      : 0;
+    const rawAmount = Number.isFinite(parsedAmount) ? parsedAmount : NaN;
 
-    if (!REVERSAL_STATUSES.has(status) && rawAmount >= 0) {
+    if (!REVERSAL_STATUSES.has(status) && (!Number.isFinite(rawAmount) || rawAmount >= 0)) {
       return null;
     }
 

@@ -657,6 +657,11 @@ Deno.serve(async (req: Request) => {
     // 4. SUBMIT MISSING REWARD DISPUTE
     // ========================================================================
     if (action === "submit_dispute") {
+      const disputeLimit = await checkDistributedRateLimit(supabaseAdmin, `offers_dispute_${verifiedUser.id}`, 5, 600);
+      if (!disputeLimit.allowed) {
+        throw new AppError("You have submitted several reward reviews recently. Please wait a few minutes.", 429, "RATE_LIMIT_EXCEEDED");
+      }
+
       const offerId = body.offerId ? String(body.offerId).trim() : null;
       const clickId = body.clickId ? String(body.clickId).trim() : null;
       const reason = sanitizeString(body.reason || "", 500);
@@ -699,11 +704,11 @@ Deno.serve(async (req: Request) => {
       if (clickId) {
         const { data: clk } = await supabaseAdmin
           .from("offer_clicks")
-          .select("id, provider_id")
+          .select("id, offer_id, provider_id")
           .eq("id", clickId)
           .eq("user_id", verifiedUser.id)
           .maybeSingle();
-        if (clk) {
+        if (clk && (!offerId || !clk.offer_id || clk.offer_id === offerId)) {
           resolvedClickId = clk.id;
           providerId = providerId || clk.provider_id;
         }

@@ -87,10 +87,31 @@ function setL1CacheEntry(
 }
 
 export function isPrivateOrUnknownIp(ip: string): boolean {
-  const clean = (ip || "").trim().toLowerCase();
-  if (!clean || clean === "unknown") return true;
-  if (clean === "::1" || clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd")) return true;
-  if (clean === "0.0.0.0" || clean === "127.0.0.1" || clean.startsWith("10.") || clean.startsWith("192.168.") || clean.startsWith("169.254.")) return true;
+  const raw = (ip || "").trim().toLowerCase();
+  if (!raw || raw === "unknown") return true;
+  if (
+    raw === "::" ||
+    raw === "::1" ||
+    raw === "0:0:0:0:0:0:0:0" ||
+    raw === "0:0:0:0:0:0:0:1" ||
+    raw.startsWith("fe80:") ||
+    raw.startsWith("fc") ||
+    raw.startsWith("fd")
+  ) {
+    return true;
+  }
+  const clean = raw.startsWith("::ffff:") ? raw.slice(7) : raw;
+  if (
+    clean === "0.0.0.0" ||
+    clean === "127.0.0.1" ||
+    clean.startsWith("0.") ||
+    clean.startsWith("10.") ||
+    clean.startsWith("127.") ||
+    clean.startsWith("192.168.") ||
+    clean.startsWith("169.254.")
+  ) {
+    return true;
+  }
   if (clean.startsWith("100.")) {
     const second = parseInt(clean.split(".")[1] || "0", 10);
     if (second >= 64 && second <= 127) return true;

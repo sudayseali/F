@@ -45,9 +45,11 @@ export function isOriginAllowed(origin: string | null): boolean {
       .split(',')
       .map((id) => id.trim().toLowerCase())
       .filter((id) => /^[a-z0-9]{10,40}$/.test(id));
-    const matchesScopedPreviewHost = configuredAppIds.some((appId) =>
-      new RegExp(`^ais-(dev|pre)-${appId}-[a-z0-9-]+\\.[a-z0-9-]+\\.run\\.app$`, 'i').test(host)
-    );
+    const matchesScopedPreviewHost =
+      url.protocol === 'https:' &&
+      configuredAppIds.some((appId) =>
+        new RegExp(`^ais-(dev|pre)-${appId}-[a-z0-9-]+\\.[a-z0-9-]+\\.run\\.app$`, 'i').test(host)
+      );
     const matchesLocalHost = isLocalOriginsAllowed() && (host === 'localhost' || host === '127.0.0.1');
     if (matchesLocalHost || matchesScopedPreviewHost) {
       return true;

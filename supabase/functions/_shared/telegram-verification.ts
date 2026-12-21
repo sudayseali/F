@@ -84,10 +84,14 @@ export async function verifyTelegramInitData(
       return { valid: false, error: 'initData is missing "auth_date" parameter', errorCode: 'MISSING_AUTH_DATE' };
     }
 
-    const authDateUnix = parseInt(authDateStr, 10);
+    if (!/^\d{1,12}$/.test(authDateStr)) {
+      return { valid: false, error: 'Invalid "auth_date" timestamp format', errorCode: 'INVALID_AUTH_DATE' };
+    }
+
+    const authDateUnix = Number(authDateStr);
     const currentUnix = Math.floor(Date.now() / 1000);
 
-    if (isNaN(authDateUnix) || authDateUnix <= 0) {
+    if (!Number.isSafeInteger(authDateUnix) || authDateUnix <= 0) {
       return { valid: false, error: 'Invalid "auth_date" timestamp format', errorCode: 'INVALID_AUTH_DATE' };
     }
 
@@ -232,7 +236,7 @@ export async function verifyTelegramInitData(
       return { valid: false, error: 'Malformed user object JSON in initData', errorCode: 'MALFORMED_USER_JSON' };
     }
 
-    if (!userData || typeof userData.id !== 'number' || userData.id <= 0) {
+    if (!userData || typeof userData.id !== 'number' || !Number.isSafeInteger(userData.id) || userData.id <= 0) {
       return { valid: false, error: 'User data missing required positive Telegram ID', errorCode: 'INVALID_TELEGRAM_ID' };
     }
 

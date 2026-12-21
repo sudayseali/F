@@ -92,7 +92,7 @@ function buildTelegramWebAppUrl(actionUrl?: string, lang?: BotLang | null): stri
   let path = "/";
   if (actionUrl && typeof actionUrl === "string") {
     const trimmed = actionUrl.trim();
-    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//") && !trimmed.includes("\\")) {
       path = trimmed;
     }
   }

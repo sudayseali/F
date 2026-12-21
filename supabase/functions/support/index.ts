@@ -47,7 +47,17 @@ Deno.serve(async (req: Request) => {
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
     const isListRequest = req.method === "GET" || body?.action === "list";
 
+    // Distributed anti-spam rate limiting (IP applies to both reads and writes)
+    const ipLimit = await checkDistributedRateLimit(supabaseAdmin, `support_ip_${clientIp}`, 60, 60);
+    if (!ipLimit.allowed) {
+      throw new AppError("Too many requests from this IP. Please wait a minute.", 429, "RATE_LIMIT_EXCEEDED");
+    }
+
     if (isListRequest) {
+      const listUserLimit = await checkDistributedRateLimit(supabaseAdmin, `support_list_${user.id}`, 30, 60);
+      if (!listUserLimit.allowed) {
+        throw new AppError("Too many support ticket refreshes. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
+      }
       const { data: rows, error: listErr } = await supabaseAdmin
         .from("support_messages")
         .select("id, category, subject, message, status, admin_reply, replied_at, created_at, updated_at")
@@ -104,12 +114,7 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Distributed anti-spam rate limiting (IP + per-user window)
-    const ipLimit = await checkDistributedRateLimit(supabaseAdmin, `support_ip_${clientIp}`, 60, 60);
-    if (!ipLimit.allowed) {
-      throw new AppError("Too many requests from this IP. Please wait a minute.", 429, "RATE_LIMIT_EXCEEDED");
-    }
-
+    // Per-user anti-spam write rate limiting
     const userLimit = await checkDistributedRateLimit(supabaseAdmin, `support_user_${user.id}`, 5, 600);
     if (!userLimit.allowed) {
       throw new AppError(

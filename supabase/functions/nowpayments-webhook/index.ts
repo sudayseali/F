@@ -30,7 +30,15 @@ Deno.serve(async (req: Request) => {
     return new Response("Rate limit exceeded", { status: 429 });
   }
 
+  const MAX_WEBHOOK_BODY_BYTES = 128 * 1024;
+  const declaredLen = Number(req.headers.get("content-length") || "0");
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_WEBHOOK_BODY_BYTES) {
+    return new Response("Payload Too Large", { status: 413 });
+  }
   const rawText = await req.text();
+  if (new TextEncoder().encode(rawText).byteLength > MAX_WEBHOOK_BODY_BYTES) {
+    return new Response("Payload Too Large", { status: 413 });
+  }
   const payloadHash = await sha256Hex(rawText || "");
   let payload: Record<string, any>;
   try {
@@ -88,8 +96,9 @@ Deno.serve(async (req: Request) => {
     const orderId = String(payload.order_id || "").trim();
     const providerStatus = String(payload.payment_status || "").trim().toLowerCase();
     const payCurrency = String(payload.pay_currency || "").trim().toLowerCase();
-    const actuallyPaid = Number(payload.actually_paid ?? 0);
-    const txHash = payload.payin_hash ? String(payload.payin_hash).trim() : null;
+    const rawActuallyPaid = Number(payload.actually_paid ?? 0);
+    const actuallyPaid = Number.isFinite(rawActuallyPaid) && rawActuallyPaid >= 0 ? rawActuallyPaid : NaN;
+    const txHash = payload.payin_hash ? String(payload.payin_hash).trim().slice(0, 160) : null;
 
     if (!paymentId && !orderId) {
       return new Response(JSON.stringify({ ok: false, error: "Missing payment_id and order_id" }), {
@@ -173,7 +182,8 @@ Deno.serve(async (req: Request) => {
       await supabaseAdmin
         .from("deposit_invoices")
         .update({ status: "partially_paid", provider_payload: payload, updated_at: new Date().toISOString() })
-        .eq("id", invoice.id);
+        .eq("id", invoice.id)
+        .eq("is_credited", false);
       return new Response(JSON.stringify({ ok: true, held: "network_mismatch" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -183,9 +193,12 @@ Deno.serve(async (req: Request) => {
     // Compute authoritative received USD strictly against stored DB invoice terms
     const expectedUsd = Number(invoice.expected_amount_usd || 0);
     const expectedCrypto = Number(invoice.pay_amount || 0);
+    const outcomeAmt = Number(payload.outcome_amount);
     let receivedUsd = 0;
-    if (String(payload.outcome_currency || "").toLowerCase() === "usd" && Number(payload.outcome_amount) > 0) {
-      receivedUsd = Number(payload.outcome_amount);
+    if (!Number.isFinite(actuallyPaid)) {
+      receivedUsd = NaN;
+    } else if (String(payload.outcome_currency || "").toLowerCase() === "usd" && Number.isFinite(outcomeAmt) && outcomeAmt > 0) {
+      receivedUsd = outcomeAmt;
     } else if (actuallyPaid > 0 && expectedCrypto > 0) {
       receivedUsd = Math.round((expectedUsd * (actuallyPaid / expectedCrypto)) * 10000) / 10000;
     } else if (actuallyPaid > 0 && ["USDT", "USDC"].includes(String(invoice.expected_asset || "").toUpperCase())) {
@@ -256,17 +269,19 @@ Deno.serve(async (req: Request) => {
     }
 
     if (evaluation.action === "hold_review") {
+      const safeReceivedUsd = Number.isFinite(receivedUsd) ? receivedUsd : 0;
       await supabaseAdmin
         .from("deposit_invoices")
         .update({
           status: evaluation.nextStatus,
-          received_amount_usd: receivedUsd,
-          received_amount_crypto: actuallyPaid || null,
+          received_amount_usd: safeReceivedUsd,
+          received_amount_crypto: Number.isFinite(actuallyPaid) && actuallyPaid > 0 ? actuallyPaid : null,
           tx_hash: txHash || invoice.tx_hash,
           provider_payload: payload,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", invoice.id);
+        .eq("id", invoice.id)
+        .eq("is_credited", false);
 
       await supabaseAdmin.from("payment_reconciliation_logs").insert({
         invoice_id: invoice.id,

@@ -84,6 +84,8 @@ export function buildHostedWallLaunchUrl(
         const host = parsed.hostname.toLowerCase();
         if (
           parsed.protocol === "https:" &&
+          !parsed.username &&
+          !parsed.password &&
           ["offerwall.ayet.io", "ayet.io", "www.ayetstudios.com", "ayetstudios.com"].some(
             (d) => host === d || host.endsWith(`.${d}`)
           )
@@ -163,8 +165,8 @@ export function buildHostedWallLaunchUrl(
         ? hostedUrl.replace(/\{user_id\}/g, safeUser)
         : hostedUrl;
       const parsed = new URL(normalized);
-      if (parsed.protocol !== "https:") {
-        return { url: null, reason: "Tapjoy Hosted Wall URL must use https." };
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        return { url: null, reason: "Tapjoy Hosted Wall URL must use https without credentials." };
       }
       return { url: parsed.toString() };
     } catch {
@@ -195,6 +197,9 @@ export function buildHostedWallLaunchUrl(
         .replace(/\{user_id\}/g, safeUser)
         .replace(/\{player_id\}/g, safeUser);
       const parsed = new URL(normalized);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        return { url: null, reason: "MyLead Hosted Wall URL must use https without credentials." };
+      }
       const host = parsed.hostname.toLowerCase();
       const allowedHosts = ["reward-me.eu", "mylead.global", "mylead.eu"];
       if (!allowedHosts.some((d) => host === d || host.endsWith(`.${d}`))) {
@@ -237,8 +242,8 @@ export function buildHostedWallLaunchUrl(
         .replace(/\{user_id\}/g, safeUser)
         .replace(/\{tracking_id\}/g, safeUser);
       const parsed = new URL(normalized);
-      if (parsed.protocol !== "https:") {
-        return { url: null, reason: "CPAGrip wall URL must use HTTPS." };
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        return { url: null, reason: "CPAGrip wall URL must use HTTPS without credentials." };
       }
       const host = parsed.hostname.toLowerCase();
       const extraRaw = (Deno.env.get("CPAGRIP_ALLOWED_DOMAINS") || "").trim();

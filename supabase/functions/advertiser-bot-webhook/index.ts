@@ -83,11 +83,12 @@ Deno.serve(async (req: Request) => {
 
   try {
     const rawMsgText = updateType === "message" && update.message?.text ? String(update.message.text).trim() : "";
-    const startRefMatch = rawMsgText.match(/^\/start(?:@[A-Za-z0-9_]+)?\s+(?:ref_)?(\d{4,20})\b/i);
-    const referrerTgId = startRefMatch ? parseInt(startRefMatch[1], 10) : null;
+    const startRefMatch = rawMsgText.match(/^\/start(?:@[A-Za-z0-9_]+)?\s+(?:ref_)?(\d{4,15})\b/i);
+    const parsedRefTgId = startRefMatch ? Number(startRefMatch[1]) : NaN;
+    const referrerTgId = Number.isSafeInteger(parsedRefTgId) && parsedRefTgId > 0 ? parsedRefTgId : null;
 
     const [{ advertiser, wallet }, config] = await Promise.all([
-      syncAdvertiserAccount(supabaseAdmin, sender, Number.isFinite(referrerTgId) ? referrerTgId : null),
+      syncAdvertiserAccount(supabaseAdmin, sender, referrerTgId),
       loadAdvertiserRuntimeConfig(supabaseAdmin),
     ]);
 

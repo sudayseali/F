@@ -168,6 +168,61 @@ export interface OfferProviderAdapter {
   getProviderStatus(): ProviderAdapterStatus;
 }
 
+export function isPrivateOrLoopbackHost(rawHostname: string): boolean {
+  const cleaned = rawHostname
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+  if (!cleaned) return true;
+  if (
+    cleaned === "localhost" ||
+    cleaned.endsWith(".localhost") ||
+    cleaned.endsWith(".local") ||
+    cleaned.endsWith(".internal") ||
+    cleaned === "metadata.google.internal"
+  ) {
+    return true;
+  }
+
+  let candidate = cleaned;
+  // Unwrap dotted IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1)
+  if (candidate.startsWith("::ffff:")) {
+    const rest = candidate.slice("::ffff:".length);
+    if (rest.includes(".")) {
+      candidate = rest;
+    } else {
+      // Unwrap hex IPv4-mapped IPv6 produced by WHATWG URL (e.g. ::ffff:7f00:1)
+      const hexParts = rest.split(":");
+      if (hexParts.length === 2 && /^[0-9a-f]{1,4}$/.test(hexParts[0]) && /^[0-9a-f]{1,4}$/.test(hexParts[1])) {
+        const hi = parseInt(hexParts[0], 16);
+        const lo = parseInt(hexParts[1], 16);
+        candidate = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      }
+    }
+  }
+
+  if (
+    candidate === "::" ||
+    candidate === "::1" ||
+    candidate === "0:0:0:0:0:0:0:0" ||
+    candidate === "0:0:0:0:0:0:0:1"
+  ) {
+    return true;
+  }
+  if (/^(fc|fd)[0-9a-f]{2}:/.test(candidate) || /^fe[89ab][0-9a-f]:/.test(candidate)) {
+    return true;
+  }
+  if (/^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(candidate)) {
+    return true;
+  }
+  // Reject integer/octal/hex IPv4 forms (e.g., 2130706433, 0x7f000001)
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(candidate)) {
+    return true;
+  }
+  return false;
+}
+
 export function sanitizeDestinationUrl(
   rawUrl: unknown,
   allowedDomains: string[]
@@ -175,11 +230,21 @@ export function sanitizeDestinationUrl(
   if (typeof rawUrl !== "string" || !rawUrl.trim()) return null;
   try {
     const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    if (parsed.username || parsed.password) {
       return null;
     }
     if (allowedDomains.length > 0) {
-      const host = parsed.hostname.toLowerCase();
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return null;
+      }
+    } else if (parsed.protocol !== "https:") {
+      return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (isPrivateOrLoopbackHost(host)) {
+      return null;
+    }
+    if (allowedDomains.length > 0) {
       const matched = allowedDomains.some((d) => {
         const cleanD = d.toLowerCase().trim();
         return host === cleanD || host.endsWith(`.${cleanD}`);

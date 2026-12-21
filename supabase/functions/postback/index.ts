@@ -50,16 +50,21 @@ Deno.serve(async (req) => {
       }
 
       const rawUserId = (ctx.params.user_id || ctx.params.subid || "").trim();
-      const rewardAmount = parseFloat(ctx.params.payout || ctx.params.amount || "0");
+      const rawRewardStr = String(ctx.params.payout || ctx.params.amount || "").trim();
+      const rewardAmount = /^\d+(?:\.\d{1,8})?$/.test(rawRewardStr) ? Number(rawRewardStr) : NaN;
       const safeTxId = (ctx.params.tx_id || ctx.params.trans_id || "").trim();
 
-      if (!rawUserId || safeTxId.length < 2 || !Number.isFinite(rewardAmount) || rewardAmount <= 0 || rewardAmount > 1000) {
+      if (!rawUserId || safeTxId.length < 2 || safeTxId.length > 160 || !Number.isFinite(rewardAmount) || rewardAmount <= 0 || rewardAmount > 1000) {
         return new Response("400 Bad Request - Missing or invalid parameters", { status: 400 });
       }
 
       let targetUserId: string | null = null;
-      if (/^\d+$/.test(rawUserId)) {
-        const { data: u } = await supabaseAdmin.from("users").select("id").eq("telegram_id", parseInt(rawUserId, 10)).maybeSingle();
+      if (/^\d{1,15}$/.test(rawUserId)) {
+        const parsedTgId = Number(rawUserId);
+        if (!Number.isSafeInteger(parsedTgId) || parsedTgId <= 0) {
+          return new Response("400 Bad Request - Invalid user identifier", { status: 400 });
+        }
+        const { data: u } = await supabaseAdmin.from("users").select("id").eq("telegram_id", parsedTgId).maybeSingle();
         if (u) targetUserId = u.id;
       } else if (isValidUuid(rawUserId)) {
         const { data: u } = await supabaseAdmin.from("users").select("id").eq("id", rawUserId).maybeSingle();

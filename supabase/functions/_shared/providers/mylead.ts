@@ -92,11 +92,12 @@ export class MyLeadAdapter implements OfferProviderAdapter {
     }
 
     if (allowedIps) {
+      const normalizedIp = ctx.clientIp.trim().toLowerCase();
       const allowList = allowedIps
         .split(",")
-        .map((ip) => ip.trim())
+        .map((ip) => ip.trim().toLowerCase())
         .filter(Boolean);
-      if (allowList.length > 0 && !allowList.includes(ctx.clientIp)) {
+      if (allowList.length > 0 && !allowList.includes(normalizedIp)) {
         return {
           configured: true,
           valid: false,
@@ -132,9 +133,10 @@ export class MyLeadAdapter implements OfferProviderAdapter {
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
     const status = (ctx.params.status || "approved").trim().toLowerCase();
-    const rawAmount = parseFloat(ctx.params.payout_decimal || ctx.params.payout || "0");
+    const rawStr = String(ctx.params.payout_decimal ?? ctx.params.payout ?? "").trim();
+    const rawAmount = rawStr === "" ? 0 : /^-?\d+(?:\.\d{1,8})?$/.test(rawStr) ? Number(rawStr) : NaN;
 
-    if (REVERSAL_STATUSES.has(status) || rawAmount < 0) {
+    if (REVERSAL_STATUSES.has(status) || (Number.isFinite(rawAmount) && rawAmount < 0)) {
       return null;
     }
 
@@ -168,9 +170,10 @@ export class MyLeadAdapter implements OfferProviderAdapter {
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
     const status = (ctx.params.status || "").trim().toLowerCase();
-    const rawAmount = parseFloat(ctx.params.payout_decimal || ctx.params.payout || "0");
+    const rawStr = String(ctx.params.payout_decimal ?? ctx.params.payout ?? "").trim();
+    const rawAmount = rawStr === "" ? 0 : /^-?\d+(?:\.\d{1,8})?$/.test(rawStr) ? Number(rawStr) : NaN;
 
-    if (!REVERSAL_STATUSES.has(status) && rawAmount >= 0) {
+    if (!REVERSAL_STATUSES.has(status) && (!Number.isFinite(rawAmount) || rawAmount >= 0)) {
       return null;
     }
 

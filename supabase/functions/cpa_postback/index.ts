@@ -13,6 +13,7 @@ import {
   parseOptionalIpAllowlist,
 } from "../_shared/cpa-postback-parser.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
+import { sha256Hex } from "../_shared/crypto.ts";
 import { buildRewardCalculator, loadCommissionConfig } from "../_shared/offers/reward-engine.ts";
 
 Deno.serve(async (req) => {
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
         action: "cpa_invalid_secret",
         targetType: "postback",
         targetId: parsed.explicitTxId || "missing",
-        details: { network, rawUserId, expectedSource: expected.sourceEnv },
+        details: { network, rawUserId: rawUserId.slice(0, 80), expectedSource: expected.sourceEnv },
         ipAddress: clientIp,
       });
       return new Response("403 Forbidden - Invalid CPA Security Secret", { status: 403 });
@@ -108,13 +109,16 @@ Deno.serve(async (req) => {
 
     if (!resolvedTaskClickId && taskIdParam && isValidUuid(taskIdParam)) {
       let lookupUserId: string | null = null;
-      if (/^\d+$/.test(cleanId)) {
-        const { data: uTg } = await supabaseAdmin
-          .from("users")
-          .select("id")
-          .eq("telegram_id", parseInt(cleanId, 10))
-          .maybeSingle();
-        if (uTg) lookupUserId = uTg.id;
+      if (/^\d{1,15}$/.test(cleanId)) {
+        const parsedTgId = Number(cleanId);
+        if (Number.isSafeInteger(parsedTgId) && parsedTgId > 0) {
+          const { data: uTg } = await supabaseAdmin
+            .from("users")
+            .select("id")
+            .eq("telegram_id", parsedTgId)
+            .maybeSingle();
+          if (uTg) lookupUserId = uTg.id;
+        }
       } else if (isValidUuid(cleanId)) {
         lookupUserId = cleanId;
       }
@@ -150,11 +154,10 @@ Deno.serve(async (req) => {
         : "";
     const txId = parsed.explicitTxId || derivedTaskTxId || derivedOfferTxId;
 
-    if (!txId || txId.trim().length < 2) {
-      return new Response("Missing Transaction ID", { status: 400 });
-    }
-
     const safeTxId = txId.trim();
+    if (!safeTxId || safeTxId.length < 2 || safeTxId.length > 160) {
+      return new Response("Invalid Transaction ID", { status: 400 });
+    }
 
     if (resolvedTaskClickId) {
       if (isNaN(payout) || !isFinite(payout) || payout <= 0 || payout > 1000) {
@@ -237,7 +240,7 @@ Deno.serve(async (req) => {
         event_type: "conversion",
         signature_valid: true,
         processing_status: "processed",
-        payload_hash: `${network}:task:${safeTxId}`,
+        payload_hash: await sha256Hex(`${network}:task:${safeTxId}`),
         processed_at: new Date().toISOString(),
       });
       if (taskPbErr && (taskPbErr as any).code !== "23505") {
@@ -289,21 +292,34 @@ Deno.serve(async (req) => {
     if (cleanId.startsWith("pv_")) {
       const { data: clickRow } = await supabaseAdmin
         .from("offer_clicks")
-        .select("id, user_id, offer_id, provider_id")
+        .select("id, user_id, offer_id, provider_id, status, expires_at")
         .eq("opaque_click_id", cleanId)
         .maybeSingle();
       if (clickRow) {
+        if (clickRow.status === "expired") {
+          return new Response("Click expired", { status: 400 });
+        }
+        if (clickRow.expires_at) {
+          const expMs = new Date(clickRow.expires_at).getTime();
+          if (Number.isFinite(expMs) && expMs <= Date.now()) {
+            return new Response("Click expired", { status: 400 });
+          }
+        }
         targetUserId = clickRow.user_id;
         matchedOfferClick = clickRow;
       }
-    } else if (/^\d+$/.test(cleanId)) {
+    } else if (/^\d{1,15}$/.test(cleanId)) {
       if (!allowLegacySubId) {
         return new Response("Direct numeric SubID disabled; use opaque pv_ or pvt_ click ID.", { status: 400 });
+      }
+      const parsedTgId = Number(cleanId);
+      if (!Number.isSafeInteger(parsedTgId) || parsedTgId <= 0) {
+        return new Response("Invalid numeric user identifier", { status: 400 });
       }
       const { data: userByTg } = await supabaseAdmin
         .from("users")
         .select("id")
-        .eq("telegram_id", parseInt(cleanId, 10))
+        .eq("telegram_id", parsedTgId)
         .maybeSingle();
       if (userByTg) targetUserId = userByTg.id;
     } else if (isValidUuid(cleanId)) {
@@ -341,9 +357,13 @@ Deno.serve(async (req) => {
     // 3. Apply decimal-safe Payvora commission split (default 70% user / 30% Payvora)
     const { data: providerRow } = await supabaseAdmin
       .from("offer_providers")
-      .select("commission_override_percent")
+      .select("id, commission_override_percent")
       .eq("provider_key", network)
       .maybeSingle();
+
+    if (matchedOfferClick && providerRow?.id && matchedOfferClick.provider_id && matchedOfferClick.provider_id !== providerRow.id) {
+      return new Response("403 Forbidden - Click provider mismatch", { status: 403 });
+    }
 
     const commissionConfig = await loadCommissionConfig(supabaseAdmin);
     const calc = buildRewardCalculator(
@@ -462,7 +482,7 @@ Deno.serve(async (req) => {
         event_type: "conversion",
         signature_valid: true,
         processing_status: "processed",
-        payload_hash: `${network}:${safeTxId}`,
+        payload_hash: await sha256Hex(`${network}:${safeTxId}`),
         processed_at: new Date().toISOString(),
       });
       if (pbErr && (pbErr as any).code !== "23505") {

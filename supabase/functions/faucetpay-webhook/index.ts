@@ -37,7 +37,15 @@ Deno.serve(async (req: Request) => {
     return new Response("Rate limit exceeded", { status: 429 });
   }
 
+  const MAX_WEBHOOK_BODY_BYTES = 128 * 1024;
+  const declaredLen = Number(req.headers.get("content-length") || "0");
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_WEBHOOK_BODY_BYTES) {
+    return new Response("Payload Too Large", { status: 413 });
+  }
   const rawText = await req.text();
+  if (new TextEncoder().encode(rawText).byteLength > MAX_WEBHOOK_BODY_BYTES) {
+    return new Response("Payload Too Large", { status: 413 });
+  }
   const payloadHash = await sha256Hex(rawText || "");
   const url = new URL(req.url);
 
@@ -46,8 +54,9 @@ Deno.serve(async (req: Request) => {
   if (contentType.includes("application/json")) {
     try {
       const parsed = JSON.parse(rawText);
-      if (parsed && typeof parsed === "object") {
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         for (const [k, v] of Object.entries(parsed)) {
+          if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
           bodyParams[k] = String(v ?? "");
         }
       }
@@ -323,7 +332,8 @@ Deno.serve(async (req: Request) => {
           provider_payload: vp.raw,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", invoice.id);
+        .eq("id", invoice.id)
+        .eq("is_credited", false);
 
       await supabaseAdmin.from("payment_reconciliation_logs").insert({
         invoice_id: invoice.id,

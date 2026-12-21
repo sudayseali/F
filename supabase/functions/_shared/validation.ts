@@ -41,6 +41,15 @@ export function formatUsdAmount(amount: unknown, maxDecimals = 4): string {
   return `${whole}.${minTwo}${extra}`;
 }
 
+function parseStrictDecimalInput(value: unknown): number {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : NaN;
+  if (typeof value !== 'string') return NaN;
+  const trimmed = value.trim();
+  if (!/^-?\d+(?:\.\d{1,8})?$/.test(trimmed)) return NaN;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
 export function parseTaskRewardToUsd(input: {
   reward?: unknown;
   rewardCoins?: unknown;
@@ -54,7 +63,7 @@ export function parseTaskRewardToUsd(input: {
 
   if (hasExplicitCoins || unitIsCoins) {
     const rawCoins = hasExplicitCoins ? explicitCoins : input.reward;
-    const coinVal = typeof rawCoins === 'number' ? rawCoins : parseFloat(String(rawCoins));
+    const coinVal = parseStrictDecimalInput(rawCoins);
     if (!Number.isFinite(coinVal)) {
       throw new AppError('Invalid coin reward amount.', 400, 'INVALID_AMOUNT');
     }
@@ -75,7 +84,7 @@ export function parseTaskRewardToUsd(input: {
 }
 
 export function validatePositiveAmount(amount: any, min = 1.0, max = 10000.0, decimals = 2): number {
-  const num = typeof amount === 'number' ? amount : parseFloat(amount);
+  const num = parseStrictDecimalInput(amount);
   if (isNaN(num) || !isFinite(num)) {
     throw new AppError('Invalid numerical amount.', 400, 'INVALID_AMOUNT');
   }

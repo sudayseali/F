@@ -21,6 +21,9 @@ export interface PostbackProcessResult {
   body: string;
 }
 
+const BLOCKED_POSTBACK_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_POSTBACK_BODY_BYTES = 64 * 1024;
+
 export async function extractPostbackContext(
   req: Request,
   clientIp: string
@@ -29,12 +32,19 @@ export async function extractPostbackContext(
   const params: Record<string, string> = {};
 
   for (const [k, v] of url.searchParams.entries()) {
+    if (BLOCKED_POSTBACK_KEYS.has(k)) continue;
     params[k] = v;
   }
 
   let rawBody = "";
   if (req.method === "POST" || req.method === "PUT") {
-    rawBody = await req.text().catch(() => "");
+    const declaredLen = Number(req.headers.get("content-length") || "0");
+    if (!Number.isFinite(declaredLen) || declaredLen <= MAX_POSTBACK_BODY_BYTES) {
+      rawBody = await req.text().catch(() => "");
+      if (new TextEncoder().encode(rawBody).byteLength > MAX_POSTBACK_BODY_BYTES) {
+        rawBody = "";
+      }
+    }
     const contentType = (req.headers.get("content-type") || "").toLowerCase();
 
     if (rawBody.trim()) {
@@ -43,6 +53,7 @@ export async function extractPostbackContext(
           const parsed = JSON.parse(rawBody);
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
             for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+              if (BLOCKED_POSTBACK_KEYS.has(k)) continue;
               if (v !== undefined && v !== null && typeof v !== "object") {
                 params[k] = String(v);
               }
@@ -54,6 +65,7 @@ export async function extractPostbackContext(
       } else if (contentType.includes("application/x-www-form-urlencoded")) {
         const form = new URLSearchParams(rawBody);
         for (const [k, v] of form.entries()) {
+          if (BLOCKED_POSTBACK_KEYS.has(k)) continue;
           params[k] = v;
         }
       }
@@ -75,7 +87,8 @@ async function resolveUserAndAttribution(
   providerId: string | null,
   rawRef: string,
   opaqueClickId?: string,
-  externalOfferId?: string
+  externalOfferId?: string,
+  allowExpiredClick = false
 ): Promise<{
   userId: string | null;
   offerId: string | null;
@@ -94,6 +107,15 @@ async function resolveUserAndAttribution(
       .maybeSingle();
 
     if (clickRow) {
+      if (providerId && clickRow.provider_id && clickRow.provider_id !== providerId) {
+        return { userId: null, offerId: null, clickId: null, offerTitle: null };
+      }
+      if (!allowExpiredClick && clickRow.expires_at) {
+        const expMs = new Date(clickRow.expires_at).getTime();
+        if (Number.isFinite(expMs) && expMs <= Date.now()) {
+          return { userId: null, offerId: null, clickId: null, offerTitle: null };
+        }
+      }
       let offerTitle: string | null = null;
       if (clickRow.offer_id) {
         const { data: off } = await supabaseAdmin
@@ -114,13 +136,16 @@ async function resolveUserAndAttribution(
 
   // 2. Fallback attribution: Internal UUID or Telegram ID (for Hosted Partner Walls)
   let userId: string | null = null;
-  if (/^\d+$/.test(cleanRef)) {
-    const { data: userByTg } = await supabaseAdmin
-      .from("users")
-      .select("id")
-      .eq("telegram_id", parseInt(cleanRef, 10))
-      .maybeSingle();
-    if (userByTg) userId = userByTg.id;
+  if (/^\d{1,15}$/.test(cleanRef)) {
+    const parsedTgId = Number(cleanRef);
+    if (Number.isSafeInteger(parsedTgId) && parsedTgId > 0) {
+      const { data: userByTg } = await supabaseAdmin
+        .from("users")
+        .select("id")
+        .eq("telegram_id", parsedTgId)
+        .maybeSingle();
+      if (userByTg) userId = userByTg.id;
+    }
   } else if (isValidUuid(cleanRef)) {
     const { data: userByUuid } = await supabaseAdmin
       .from("users")
@@ -265,7 +290,9 @@ export async function processProviderPostback(
       supabaseAdmin,
       providerId,
       reversal.rawUserOrClickRef,
-      reversal.opaqueClickId
+      reversal.opaqueClickId,
+      undefined,
+      true
     );
     if (!attr.userId || !providerId) {
       await recordPostbackLog(supabaseAdmin, {

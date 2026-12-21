@@ -92,8 +92,20 @@ export function getRequiredChannelConfig(
     ? `https://t.me/${channelId.slice(1)}`
     : DEFAULT_CHANNEL_URL;
 
-  const channelUrl = overrideChannelUrl?.trim()
-    ? overrideChannelUrl.trim()
+  let safeOverrideUrl = "";
+  if (overrideChannelUrl?.trim()) {
+    try {
+      const parsed = new URL(overrideChannelUrl.trim());
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password) {
+        safeOverrideUrl = parsed.toString();
+      }
+    } catch {
+      safeOverrideUrl = "";
+    }
+  }
+
+  const channelUrl = safeOverrideUrl
+    ? safeOverrideUrl
     : rawOverride
     ? derivedUrl
     : (readEnvVar("REQUIRED_CHANNEL_URL") || DEFAULT_CHANNEL_URL).trim();

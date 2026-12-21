@@ -22,9 +22,11 @@ function isMissingColumnError(err: any, columnName?: string): boolean {
   if (code === "42703" || code === "PGRST204") {
     return columnName ? msg.toLowerCase().includes(columnName.toLowerCase()) : true;
   }
-  return columnName
-    ? new RegExp(`column .*${columnName}.* does not exist|could not find the '${columnName}' column`, "i").test(msg)
-    : /column .* does not exist|could not find the '.*' column/i.test(msg);
+  if (columnName) {
+    const escapedCol = columnName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`column .*${escapedCol}.* does not exist|could not find the '${escapedCol}' column`, "i").test(msg);
+  }
+  return /column .* does not exist|could not find the '.*' column/i.test(msg);
 }
 
 function buildFallbackCaseId(userId: string): string {
@@ -176,7 +178,9 @@ Deno.serve(async (req: Request) => {
             suspension_notes: null,
             suspension_reviewed_at: new Date().toISOString(),
           })
-          .eq("id", existingUser.id);
+          .eq("id", existingUser.id)
+          .eq("status", "suspended")
+          .eq("suspension_type", "temporary");
         if (!liftErr) {
           existingUser.status = "active";
           existingUser.suspension_type = null;
@@ -410,7 +414,9 @@ Deno.serve(async (req: Request) => {
     const shouldCheckReferral = isNewUser || isUnverifiedChannelUser || isRecentlyCreatedUnattributedWindow;
     if (shouldCheckReferral) {
       try {
-        let referrerTgId = start_param ? parseInt(String(start_param).replace(/^ref_/, ""), 10) : NaN;
+        const rawStartRef = start_param ? String(start_param).replace(/^ref_/, "").trim() : "";
+        let referrerTgId = /^\d{1,15}$/.test(rawStartRef) ? Number(rawStartRef) : NaN;
+        if (!Number.isSafeInteger(referrerTgId) || referrerTgId <= 0) referrerTgId = NaN;
         let usedPendingBotFallback = false;
 
         if (isNaN(referrerTgId) || referrerTgId <= 0) {

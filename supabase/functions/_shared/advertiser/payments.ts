@@ -614,9 +614,14 @@ export function evaluateDepositPolicy(params: {
   if (st === "failed" || st === "cancelled") return { action: "status_only", nextStatus: "failed" };
 
   if (params.expectedAsset && params.receivedAsset) {
-    const exp = params.expectedAsset.toUpperCase();
-    const rec = params.receivedAsset.toUpperCase();
-    if (!rec.startsWith(exp) && rec !== exp) {
+    const exp = params.expectedAsset.trim().toUpperCase();
+    const rec = params.receivedAsset.trim().toUpperCase();
+    const matchesKnownNetworkCode = NOWPAYMENTS_CANDIDATE_NETWORKS.some(
+      (n) => n.asset.toUpperCase() === exp && n.providerCode.toUpperCase() === rec
+    ) || FAUCETPAY_CANDIDATE_ASSETS.some(
+      (n) => n.asset.toUpperCase() === exp && n.providerCode.toUpperCase() === rec
+    );
+    if (rec !== exp && !matchesKnownNetworkCode) {
       return {
         action: "hold_review",
         nextStatus: "partially_paid",
@@ -629,14 +634,42 @@ export function evaluateDepositPolicy(params: {
     }
   }
 
+  if (
+    !Number.isFinite(params.expectedUsd) ||
+    params.expectedUsd <= 0 ||
+    !Number.isFinite(params.receivedUsd) ||
+    params.receivedUsd < 0 ||
+    !Number.isFinite(params.maxDepositUsd) ||
+    params.maxDepositUsd <= 0
+  ) {
+    return {
+      action: "hold_review",
+      nextStatus: "partially_paid",
+      discrepancy: {
+        type: "underpayment",
+        policyAction: "held_invalid_amount",
+        notes: "Reported or expected USD amount was invalid or non-finite.",
+      },
+    };
+  }
+
   const round4 = (n: number) => Math.round(n * 10000) / 10000;
   const expected = round4(params.expectedUsd);
   const received = round4(params.receivedUsd);
-  const tolFraction = Math.max(0, Math.min(0.05, params.underpaymentTolerancePercent / 100));
+  const tolPct = Number.isFinite(params.underpaymentTolerancePercent)
+    ? params.underpaymentTolerancePercent
+    : 0;
+  const tolFraction = Math.max(0, Math.min(0.05, tolPct / 100));
   const minAcceptable = round4(expected * (1 - tolFraction));
   const maxBeforeOverpay = round4(expected * (1 + tolFraction));
 
-  if (st === "partially_paid" || received < minAcceptable || received <= 0) {
+  if (
+    !Number.isFinite(expected) ||
+    !Number.isFinite(received) ||
+    st === "partially_paid" ||
+    received < minAcceptable ||
+    received <= 0
+  ) {
     return {
       action: "hold_review",
       nextStatus: "partially_paid",

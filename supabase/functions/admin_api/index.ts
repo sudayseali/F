@@ -18,6 +18,7 @@ import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from ".
 import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
 import { executeAdvertiserSlaAutoApprove } from "../_shared/advertiser/sla.ts";
 import { normalizeAllowedDevices } from "../_shared/device-targeting.ts";
+import { isPrivateOrLoopbackHost } from "../_shared/providers/types.ts";
 
 function validateOptionalHttpUrl(raw: unknown): string {
   const clean = sanitizeString(raw || "", 300);
@@ -26,6 +27,9 @@ function validateOptionalHttpUrl(raw: unknown): string {
     const parsed = new URL(clean);
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new AppError("Task target URL must use http:// or https://.", 400, "INVALID_TARGET_URL");
+    }
+    if (parsed.username || parsed.password || isPrivateOrLoopbackHost(parsed.hostname)) {
+      throw new AppError("Task target URL must point to a public host without embedded credentials.", 400, "INVALID_TARGET_URL");
     }
     return parsed.toString();
   } catch (err) {
@@ -38,6 +42,10 @@ function validateHostedWallTemplate(raw: string): string | null {
   const clean = sanitizeString(raw, 400);
   if (!clean) return null;
   try {
+    const authorityMatch = clean.match(/^https:\/\/([^/?#]+)/i);
+    if (!authorityMatch || /[\[{}\]]/.test(authorityMatch[1]) || authorityMatch[1].includes("@")) {
+      throw new AppError("Hosted wall URL template host cannot contain placeholders or credentials.", 400, "INVALID_WALL_URL");
+    }
     const testUrl = clean
       .replace(/\{user_id\}/gi, "test_user")
       .replace(/\{player_id\}/gi, "test_user")
@@ -45,6 +53,9 @@ function validateHostedWallTemplate(raw: string): string | null {
     const parsed = new URL(testUrl);
     if (parsed.protocol !== "https:") {
       throw new AppError("Hosted wall URL template must use https://.", 400, "INVALID_WALL_URL");
+    }
+    if (parsed.username || parsed.password || isPrivateOrLoopbackHost(parsed.hostname)) {
+      throw new AppError("Hosted wall URL template must point to a public host without credentials.", 400, "INVALID_WALL_URL");
     }
     return clean;
   } catch (err) {
@@ -247,7 +258,8 @@ Deno.serve(async (req: Request) => {
 
     // Support either path routing (/admin_api/get_users) or action payload ({ action: "get_users" })
     const pathAction = url.pathname.split("/").filter(Boolean).pop();
-    const action = body.action || (pathAction !== "admin_api" && pathAction !== "admin_action" ? pathAction : null);
+    const rawAction = body?.action ?? (pathAction !== "admin_api" && pathAction !== "admin_action" ? pathAction : null);
+    const action = typeof rawAction === "string" ? sanitizeString(rawAction, 64) : null;
 
     if (!action) {
       throw new AppError("Missing administrator action specification.", 400, "MISSING_ACTION");
@@ -1673,8 +1685,9 @@ Deno.serve(async (req: Request) => {
           throw new AppError("Invalid deposit bounds in advertiser_config.", 400, "INVALID_SETTING_VALUE");
         }
 
+        const tolPct = Number(v.underpayment_tolerance_percent ?? 1.0);
+        const expiryMins = Math.floor(Number(v.invoice_expiry_minutes ?? 60));
         nextValue = {
-          ...v,
           platform_fee_percent: Math.round(feePct * 100) / 100,
           advertiser_referral_commission_percent: Math.round(refPct * 100) / 100,
           min_task_reward_usd: Math.round(minReward * 10000) / 10000,
@@ -1683,6 +1696,9 @@ Deno.serve(async (req: Request) => {
           max_task_slots: maxSlots,
           min_deposit_usd: Math.round(minDeposit * 100) / 100,
           max_deposit_usd: Math.round(maxDeposit * 100) / 100,
+          underpayment_tolerance_percent: Number.isFinite(tolPct) ? Math.min(5, Math.max(0, Math.round(tolPct * 100) / 100)) : 1.0,
+          auto_credit_overpayments: v.auto_credit_overpayments === true,
+          invoice_expiry_minutes: Number.isFinite(expiryMins) ? Math.min(1440, Math.max(15, expiryMins)) : 60,
           sla_auto_approve_hours: Number.isFinite(slaHours) ? Math.min(336, Math.max(24, slaHours)) : 72,
           enable_nowpayments_deposit: v.enable_nowpayments_deposit !== false,
           enable_faucetpay_deposit: v.enable_faucetpay_deposit !== false,
@@ -1697,7 +1713,6 @@ Deno.serve(async (req: Request) => {
         const rawBasis = String(rv.commission_basis || "").trim().toLowerCase();
         const basis = rawBasis === "user_reward" ? "user_reward" : "payvora_profit";
         nextValue = {
-          ...rv,
           active: rv.active !== false,
           commission_percent: Math.round(pct * 100) / 100,
           commission_basis: basis,
@@ -1744,10 +1759,16 @@ Deno.serve(async (req: Request) => {
         }
         const riskThresh = Number(av.vpn_risk_threshold ?? 66);
         nextValue = {
-          ...av,
           vpn_detection_enabled: av.vpn_detection_enabled !== false,
           max_daily_withdrawals: maxDaily,
+          block_vpn_on_offers: av.block_vpn_on_offers !== false,
+          block_vpn_on_tasks: av.block_vpn_on_tasks !== false,
+          block_vpn_on_checkin: av.block_vpn_on_checkin !== false,
+          block_vpn_on_withdraw: av.block_vpn_on_withdraw !== false,
+          block_vpn_on_auth: av.block_vpn_on_auth === true,
+          block_hosting_ips: av.block_hosting_ips !== false,
           vpn_risk_threshold: Number.isFinite(riskThresh) ? Math.min(100, Math.max(20, Math.floor(riskThresh))) : 66,
+          strict_fail_closed: av.strict_fail_closed === true,
         };
       } else if (cleanKey === "maintenance_mode") {
         const mv = value as Record<string, unknown>;
@@ -1770,11 +1791,23 @@ Deno.serve(async (req: Request) => {
         if (!Number.isFinite(maxR) || maxR < 10 || maxR > 5000) {
           throw new AppError("max_user_reward_usd must be between $10 and $5000.", 400, "INVALID_SETTING_VALUE");
         }
+        const safeOverrides: Record<string, number> = {};
+        if (ov.provider_user_share_overrides && typeof ov.provider_user_share_overrides === "object" && !Array.isArray(ov.provider_user_share_overrides)) {
+          for (const [k, rawPct] of Object.entries(ov.provider_user_share_overrides as Record<string, unknown>)) {
+            const cleanProviderKey = k.trim().toLowerCase();
+            if (!/^[a-z0-9_-]{1,32}$/.test(cleanProviderKey)) continue;
+            if (cleanProviderKey === "__proto__" || cleanProviderKey === "constructor" || cleanProviderKey === "prototype") continue;
+            const pct = Number(rawPct);
+            if (Number.isFinite(pct) && pct >= 10 && pct <= 100) {
+              safeOverrides[cleanProviderKey] = Math.round(pct * 100) / 100;
+            }
+          }
+        }
         nextValue = {
-          ...ov,
           default_user_share_percent: Math.round(share * 100) / 100,
           min_user_reward_usd: Math.round(minR * 10000) / 10000,
           max_user_reward_usd: Math.round(maxR * 100) / 100,
+          provider_user_share_overrides: safeOverrides,
         };
       }
 

@@ -77,8 +77,29 @@ export function parseOptionalIpAllowlist(envName: string): Set<string> {
   );
 }
 
+const BLOCKED_PARAM_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_POSTBACK_BODY_BYTES = 64 * 1024;
+
+function parseStrictPayoutDecimal(raw: string): number {
+  if (!raw) return 0;
+  // Strip currency markers and thousands commas between digits before strict decimal validation
+  const normalized = raw
+    .trim()
+    .replace(/^(?:USD|EUR|GBP|CAD|AUD|\$|€|£)\s*/i, "")
+    .replace(/\s*(?:USD|EUR|GBP|CAD|AUD|\$|€|£)$/i, "")
+    .replace(/(\d),(\d{3}(?:[.,]|$))/g, "$1$2")
+    .trim();
+  if (!/^-?\d+(?:\.\d{1,8})?$/.test(normalized)) {
+    return NaN;
+  }
+  const num = Number(normalized);
+  return Number.isFinite(num) ? num : NaN;
+}
+
 export async function parseBodyParams(req: Request): Promise<Record<string, string>> {
   if (req.method !== "POST") return {};
+  const declaredLen = Number(req.headers.get("content-length") || "0");
+  if (Number.isFinite(declaredLen) && declaredLen > MAX_POSTBACK_BODY_BYTES) return {};
   const contentType = (req.headers.get("content-type") || "").toLowerCase();
 
   let rawText = "";
@@ -88,6 +109,7 @@ export async function parseBodyParams(req: Request): Promise<Record<string, stri
     return {};
   }
   if (!rawText || !rawText.trim()) return {};
+  if (new TextEncoder().encode(rawText).byteLength > MAX_POSTBACK_BODY_BYTES) return {};
 
   const out: Record<string, string> = {};
 
@@ -96,6 +118,7 @@ export async function parseBodyParams(req: Request): Promise<Record<string, stri
       const parsed = JSON.parse(rawText);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+          if (BLOCKED_PARAM_KEYS.has(k)) continue;
           if (v !== null && v !== undefined && typeof v !== "object") {
             out[k] = String(v);
           }
@@ -111,6 +134,7 @@ export async function parseBodyParams(req: Request): Promise<Record<string, stri
   try {
     const sp = new URLSearchParams(rawText);
     for (const [k, v] of sp.entries()) {
+      if (BLOCKED_PARAM_KEYS.has(k)) continue;
       if (!(k in out)) out[k] = v;
     }
   } catch {
@@ -154,8 +178,7 @@ export function extractCpaPostbackParams(
   const rawSubId = get("subid", "tracking_id", "aff_sub", "click_id", "s1", "user_id");
   const taskIdParam = get("task_id");
   const rawPayoutVal = get("payout", "amount");
-  const cleanPayoutStr = rawPayoutVal ? rawPayoutVal.replace(/[^0-9.-]/g, "") : "";
-  const payout = cleanPayoutStr ? parseFloat(cleanPayoutStr) : 0;
+  const payout = parseStrictPayoutDecimal(rawPayoutVal);
 
   const rawNetwork = get("network");
   const offerId = get("offer_id");
