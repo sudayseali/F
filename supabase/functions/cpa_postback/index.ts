@@ -133,7 +133,13 @@ Deno.serve(async (req) => {
         ? `${network}_${parsed.offerId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}_${resolvedTaskClickId}`
         : resolvedTaskClickId
       : "";
-    const txId = parsed.explicitTxId || derivedTaskTxId;
+    const derivedOfferTxId =
+      !resolvedTaskClickId && cleanId.startsWith("pv_")
+        ? parsed.offerId
+          ? `${network}_${parsed.offerId.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}_${cleanId}`
+          : cleanId
+        : "";
+    const txId = parsed.explicitTxId || derivedTaskTxId || derivedOfferTxId;
 
     if (!txId || txId.trim().length < 2) {
       return new Response("Missing Transaction ID", { status: 400 });
@@ -269,14 +275,18 @@ Deno.serve(async (req) => {
     // 1. Resolve User (defaults to opaque pv_ click token; raw IDs require ALLOW_LEGACY_CPA_SUBID=true)
     const allowLegacySubId = (Deno.env.get("ALLOW_LEGACY_CPA_SUBID") || "").trim().toLowerCase() === "true";
     let targetUserId: string | null = null;
+    let matchedOfferClick: { id: string; user_id: string; offer_id: string | null; provider_id: string | null } | null = null;
 
     if (cleanId.startsWith("pv_")) {
       const { data: clickRow } = await supabaseAdmin
         .from("offer_clicks")
-        .select("user_id")
+        .select("id, user_id, offer_id, provider_id")
         .eq("opaque_click_id", cleanId)
         .maybeSingle();
-      if (clickRow) targetUserId = clickRow.user_id;
+      if (clickRow) {
+        targetUserId = clickRow.user_id;
+        matchedOfferClick = clickRow;
+      }
     } else if (/^\d+$/.test(cleanId)) {
       if (!allowLegacySubId) {
         return new Response("Direct numeric SubID disabled; use opaque pv_ or pvt_ click ID.", { status: 400 });
@@ -356,6 +366,59 @@ Deno.serve(async (req) => {
     }
     if (creditData?.already_processed) {
       return new Response("OK - Already processed", { status: 200 });
+    }
+
+    // 3b. Keep Direct Offers tracking (offer_clicks / offer_user_status / offer_completions) in sync
+    if (matchedOfferClick) {
+      const nowIso = new Date().toISOString();
+      const { error: clickUpdErr } = await supabaseAdmin
+        .from("offer_clicks")
+        .update({ status: "converted", converted_at: nowIso })
+        .eq("id", matchedOfferClick.id);
+      if (clickUpdErr) {
+        console.warn("[CPA_OFFER_CLICK_UPDATE_WARN]", clickUpdErr.message);
+      }
+
+      if (matchedOfferClick.offer_id) {
+        const { error: statusErr } = await supabaseAdmin
+          .from("offer_user_status")
+          .upsert(
+            {
+              user_id: targetUserId,
+              offer_id: matchedOfferClick.offer_id,
+              click_id: matchedOfferClick.id,
+              progress_status: "completed",
+              reward_amount: split.userReward,
+              status_note: `Verified via ${network.toUpperCase()} postback`,
+              completed_at: nowIso,
+              last_updated_at: nowIso,
+            },
+            { onConflict: "user_id,offer_id" }
+          );
+        if (statusErr) {
+          console.warn("[CPA_OFFER_STATUS_UPDATE_WARN]", statusErr.message);
+        }
+
+        if (matchedOfferClick.provider_id) {
+          const { error: compErr } = await supabaseAdmin.from("offer_completions").insert({
+            provider_id: matchedOfferClick.provider_id,
+            offer_id: matchedOfferClick.offer_id,
+            user_id: targetUserId,
+            click_id: matchedOfferClick.id,
+            external_transaction_id: safeTxId,
+            provider_reward: split.providerReward,
+            user_reward: split.userReward,
+            payvora_commission: split.payvoraCommission,
+            commission_percent: split.commissionPercent,
+            currency: split.currency || "USD",
+            status: "credited",
+            credited_at: nowIso,
+          });
+          if (compErr && (compErr as any).code !== "23505") {
+            console.warn("[CPA_OFFER_COMPLETION_INSERT_WARN]", compErr.message);
+          }
+        }
+      }
     }
 
     // 4. Record log & forensic provider_postbacks entry
