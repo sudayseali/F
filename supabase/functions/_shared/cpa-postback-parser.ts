@@ -52,6 +52,12 @@ export function resolveExpectedCpaSecret(network: string): {
     if (perNetworkVal) {
       return { secret: perNetworkVal, sourceEnv: perNetworkEnv, isPerNetwork: true };
     }
+    if (safeNet === "CPAGRIP") {
+      const adapterSecret = readEnv("CPAGRIP_POSTBACK_SECRET");
+      if (adapterSecret) {
+        return { secret: adapterSecret, sourceEnv: "CPAGRIP_POSTBACK_SECRET", isPerNetwork: true };
+      }
+    }
   }
   const sharedVal = readEnv("CPA_SECRET");
   if (sharedVal) {
@@ -148,7 +154,8 @@ export function extractCpaPostbackParams(
   const rawSubId = get("subid", "tracking_id", "aff_sub", "click_id", "s1", "user_id");
   const taskIdParam = get("task_id");
   const rawPayoutVal = get("payout", "amount");
-  const payout = rawPayoutVal ? parseFloat(rawPayoutVal) : 0;
+  const cleanPayoutStr = rawPayoutVal ? rawPayoutVal.replace(/[^0-9.-]/g, "") : "";
+  const payout = cleanPayoutStr ? parseFloat(cleanPayoutStr) : 0;
 
   const rawNetwork = get("network");
   const offerId = get("offer_id");

@@ -45,11 +45,20 @@ Deno.serve(async (req) => {
     const network = parsed.network;
     const providedSecret = parsed.providedSecret;
 
-    // 0a. Optional network IP allowlist (e.g. CPA_ALLOWED_IPS or CPA_ALLOWED_IPS_CPAGRIP)
+    // 0a. Optional network IP allowlist (e.g. CPA_ALLOWED_IPS, CPA_ALLOWED_IPS_CPAGRIP, or CPAGRIP_ALLOWED_IPS)
     const netIpAllowlistEnv = `CPA_ALLOWED_IPS_${network.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`;
     const networkAllowlist = parseOptionalIpAllowlist(netIpAllowlistEnv);
+    const adapterAllowlist =
+      network === "cpagrip" && networkAllowlist.size === 0
+        ? parseOptionalIpAllowlist("CPAGRIP_ALLOWED_IPS")
+        : new Set<string>();
     const globalAllowlist = parseOptionalIpAllowlist("CPA_ALLOWED_IPS");
-    const activeAllowlist = networkAllowlist.size > 0 ? networkAllowlist : globalAllowlist;
+    const activeAllowlist =
+      networkAllowlist.size > 0
+        ? networkAllowlist
+        : adapterAllowlist.size > 0
+        ? adapterAllowlist
+        : globalAllowlist;
     if (activeAllowlist.size > 0 && !activeAllowlist.has(clientIp.trim().toLowerCase())) {
       await logAuditEvent({
         actorType: "offerwall",
