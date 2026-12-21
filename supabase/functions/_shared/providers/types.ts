@@ -248,7 +248,7 @@ export function normalizeDeviceList(raw: unknown): DeviceType[] {
   if (text.includes("desktop") || text.includes("windows") || text.includes("mac") || text.includes("web")) {
     out.add("desktop");
   }
-  if (out.size === 0 || text.includes("all")) return ["all"];
+  if (out.size === 0 || /\ball\b/.test(text)) return ["all"];
   return Array.from(out);
 }
 

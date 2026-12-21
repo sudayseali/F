@@ -5,6 +5,30 @@ import { useI18n } from "../../i18n";
 
 function PartnerBrandBadge({ providerKey, displayName }: { providerKey: string; displayName: string }) {
   switch (providerKey) {
+    case "cpagrip":
+      return (
+        <div
+          aria-label={displayName}
+          className="w-14 h-14 rounded-2xl bg-[#102033] border border-sky-400/25 flex items-center justify-center shrink-0 shadow-inner"
+        >
+          <svg viewBox="0 0 48 48" className="w-10 h-10" fill="none" aria-hidden="true">
+            <rect x="6" y="10" width="36" height="28" rx="8" fill="#0284c7" fillOpacity="0.2" stroke="#38bdf8" strokeWidth="2" />
+            <text
+              x="24"
+              y="28"
+              textAnchor="middle"
+              fill="#e0f2fe"
+              fontSize="12"
+              fontWeight="900"
+              fontFamily="sans-serif"
+              letterSpacing="-0.5"
+            >
+              CG
+            </text>
+          </svg>
+        </div>
+      );
+
     case "mylead":
       return (
         <div

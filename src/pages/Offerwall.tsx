@@ -13,10 +13,12 @@ import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
 import { OfferHistoryView } from "../components/offers/OfferHistoryView";
 import { PartnerWallsSection } from "../components/offers/PartnerWallsSection";
+import { NativeOffersSection } from "../components/offers/NativeOffersSection";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins } from "../lib/utils";
 import { useI18n } from "../i18n";
 import type {
+  MarketplaceOffer,
   OfferDisputeItem,
   OfferHistoryProgressItem,
   OfferUserSummary,
@@ -38,7 +40,7 @@ function isSafeHttpsUrl(rawUrl: string | null | undefined): string | null {
   return null;
 }
 
-const PARTNER_DISPLAY_ORDER = ["mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
+const PARTNER_DISPLAY_ORDER = ["cpagrip", "mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
@@ -49,6 +51,7 @@ export function Offerwall() {
   const [mainTab, setMainTab] = useState<OfferwallTab>("partners");
   const [category, setCategory] = useState(initialCategory);
 
+  const [catalogOffers, setCatalogOffers] = useState<MarketplaceOffer[]>([]);
   const [partnerWalls, setPartnerWalls] = useState<PartnerWallInfo[]>([]);
   const [userSummary, setUserSummary] = useState<OfferUserSummary>({
     startedCount: 0,
@@ -61,6 +64,7 @@ export function Offerwall() {
   const [partnersError, setPartnersError] = useState<string | null>(null);
   const [vpnBlockedReason, setVpnBlockedReason] = useState<string | null>(null);
   const [launchingWallKey, setLaunchingWallKey] = useState<string | null>(null);
+  const [launchingOfferId, setLaunchingOfferId] = useState<string | null>(null);
 
   const [activeWallUrl, setActiveWallUrl] = useState<string | null>(null);
   const [activeWallName, setActiveWallName] = useState("");
@@ -105,6 +109,7 @@ export function Offerwall() {
     setPartnersError(null);
     try {
       const res = await invokeEdgeFunction<{
+        offers?: MarketplaceOffer[];
         partnerWalls?: PartnerWallInfo[];
         userSummary?: OfferUserSummary;
         vpnBlocked?: boolean;
@@ -112,11 +117,15 @@ export function Offerwall() {
       }>("offers_api", {
         action: "list_marketplace",
         includeCpxLive: false,
+        includeCpagripLive: true,
       });
 
       setVpnBlockedReason(
         res?.vpnBlocked ? res.vpnReason || "VPN or Proxy detected. Turn off your VPN to unlock offers." : null
       );
+      if (Array.isArray(res?.offers)) {
+        setCatalogOffers(res.offers);
+      }
       if (Array.isArray(res?.partnerWalls)) {
         setPartnerWalls(res.partnerWalls.filter((w) => w.is_visible !== false));
       }
@@ -195,7 +204,11 @@ export function Offerwall() {
   }, [activeWallUrl, closeWallViewer]);
 
   const orderedWalls = useMemo(() => {
+    const liveNativeProviders = new Set(catalogOffers.map((o) => o.provider_key));
     const filtered = partnerWalls.filter((w) => {
+      if (!w.configured_for_wall && liveNativeProviders.has(w.provider_key)) {
+        return false;
+      }
       if (category === "all") return true;
       const cats = (w.categories || []).map((c) => c.toLowerCase());
       return cats.includes(category);
@@ -213,7 +226,7 @@ export function Offerwall() {
       }
       return a.display_name.localeCompare(b.display_name);
     });
-  }, [partnerWalls, category]);
+  }, [partnerWalls, catalogOffers, category]);
 
   const handleLaunchWall = async (wall: PartnerWallInfo) => {
     tgHaptics.impact("medium");
@@ -255,6 +268,45 @@ export function Offerwall() {
       });
     } finally {
       setLaunchingWallKey(null);
+    }
+  };
+
+  const handleLaunchOffer = async (offer: MarketplaceOffer) => {
+    tgHaptics.impact("medium");
+    if (!user?.uuid) {
+      setModalState({
+        isOpen: true,
+        title: t.gates.authRequired,
+        message: t.offerwall.authReqMsg(APP_CONFIG.telegram.botUsername),
+        type: "error",
+      });
+      return;
+    }
+
+    setLaunchingOfferId(offer.id);
+    try {
+      const res = await invokeEdgeFunction<{ trackingUrl?: string; providerName?: string }>(
+        "offer_click",
+        { offerId: offer.id }
+      );
+      const safeUrl = isSafeHttpsUrl(res?.trackingUrl);
+      if (!safeUrl) {
+        throw new Error(`${offer.provider_name}: ${t.offerwall.tryAgainMsg}`);
+      }
+      openTgLink(safeUrl);
+      loadPartnerWalls();
+    } catch (err: any) {
+      setModalState({
+        isOpen: true,
+        title: offer.provider_name,
+        message:
+          typeof err?.message === "string" && err.message.trim()
+            ? err.message
+            : `${offer.provider_name}: ${t.offerwall.tryAgainMsg}`,
+        type: "info",
+      });
+    } finally {
+      setLaunchingOfferId(null);
     }
   };
 
@@ -401,6 +453,12 @@ export function Offerwall() {
               </button>
             </div>
           )}
+
+          <NativeOffersSection
+            offers={catalogOffers}
+            launchingOfferId={launchingOfferId}
+            onLaunchOffer={handleLaunchOffer}
+          />
 
           <PartnerWallsSection
             walls={orderedWalls}

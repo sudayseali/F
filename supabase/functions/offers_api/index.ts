@@ -300,6 +300,102 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      // Throttled CPAGrip JSON Offer Feed hydration (geo-tagged per country, zero tracking_id stored)
+      const includeCpagripLive = body.includeCpagripLive !== false;
+      const cpagripProv = providerByKey.get("cpagrip");
+      const cpagripAdapter = getProviderAdapter("cpagrip");
+      const cpagripStatus = cpagripAdapter?.getProviderStatus();
+      if (
+        includeCpagripLive &&
+        hasValidCountry &&
+        cpagripProv?.status === "active" &&
+        cpagripProv?.is_visible !== false &&
+        cpagripAdapter &&
+        cpagripStatus?.configuredForApi &&
+        (providerFilter === "all" || providerFilter === "cpagrip")
+      ) {
+        const syncedCpagrip = await singleFlight(`cpagrip_live_sync_${requesterCountry}`, 120_000, async () => {
+          try {
+            const liveFetch = await cpagripAdapter.fetchOffers({
+              country: requesterCountry,
+              userIp: clientIp,
+              userAgent: req.headers.get("user-agent") || "",
+              limit: 25,
+              timeoutMs: 4500,
+            });
+            if (liveFetch.offers.length > 0) {
+              const cfg = await loadCommissionConfig(supabaseAdmin);
+              const calc = buildRewardCalculator(
+                cfg,
+                "cpagrip",
+                cpagripProv.commission_override_percent !== null
+                  ? Number(cpagripProv.commission_override_percent)
+                  : null
+              );
+              const nowIso = new Date().toISOString();
+              const cpagripUpserts: Record<string, unknown>[] = [];
+
+              for (const rawOffer of liveFetch.offers) {
+                const norm = cpagripAdapter.normalizeOffer(rawOffer, calc);
+                if (!norm) continue;
+                const countries =
+                  norm.countries.length > 0 ? norm.countries : [requesterCountry];
+                cpagripUpserts.push({
+                  provider_id: cpagripProv.id,
+                  external_offer_id: norm.external_offer_id,
+                  title: norm.title,
+                  description: norm.description,
+                  instructions: norm.instructions,
+                  steps: norm.steps,
+                  category: norm.category,
+                  image_url: norm.image_url,
+                  thumbnail_url: norm.thumbnail_url,
+                  provider_reward: norm.provider_reward,
+                  user_reward: norm.user_reward,
+                  commission_percent: norm.commission_percent,
+                  currency: norm.currency,
+                  is_estimated_reward: false,
+                  estimated_time: norm.estimated_time,
+                  countries,
+                  excluded_countries: norm.excluded_countries,
+                  device_types: norm.device_types,
+                  new_user_only: norm.new_user_only,
+                  tracking_type: "s2s",
+                  destination_url: norm.destination_url,
+                  is_featured: norm.is_featured,
+                  is_active: true,
+                  synced_at: nowIso,
+                  updated_at: nowIso,
+                });
+              }
+
+              if (cpagripUpserts.length > 0) {
+                await supabaseAdmin
+                  .from("offers")
+                  .upsert(cpagripUpserts, { onConflict: "provider_id,external_offer_id" });
+                const { data: refreshedOffers } = await supabaseAdmin
+                  .from("offers")
+                  .select("*")
+                  .eq("is_active", true)
+                  .order("is_featured", { ascending: false })
+                  .order("user_reward", { ascending: false })
+                  .limit(200);
+                if (refreshedOffers) {
+                  return [...refreshedOffers];
+                }
+              }
+            }
+          } catch (err) {
+            console.warn("[OFFERS_API_CPAGRIP_LIVE_WARN]", err);
+          }
+          return null;
+        });
+
+        if (Array.isArray(syncedCpagrip)) {
+          catalogRows = [...syncedCpagrip];
+        }
+      }
+
       const progressMap = new Map<string, any>();
       let startedCount = 0;
       let pendingCount = 0;

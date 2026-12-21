@@ -9,6 +9,7 @@ import { AdscendAdapter } from "./adscend.ts";
 import { CpxAdapter } from "./cpx.ts";
 import { TapjoyAdapter } from "./tapjoy.ts";
 import { MyLeadAdapter } from "./mylead.ts";
+import { CpaGripAdapter, CPAGRIP_DEFAULT_DOMAINS } from "./cpagrip.ts";
 import { md5Hex } from "../crypto.ts";
 
 const ADAPTER_INSTANCES: OfferProviderAdapter[] = [
@@ -21,6 +22,7 @@ const ADAPTER_INSTANCES: OfferProviderAdapter[] = [
   new CpxAdapter(),
   new TapjoyAdapter(),
   new MyLeadAdapter(),
+  new CpaGripAdapter(),
 ];
 
 const ADAPTER_MAP = new Map<string, OfferProviderAdapter>(
@@ -207,6 +209,55 @@ export function buildHostedWallLaunchUrl(
       return { url: parsed.toString() };
     } catch {
       return { url: null, reason: "Invalid MyLead Hosted Wall URL format." };
+    }
+  }
+
+  if (key === "cpagrip") {
+    const wallUrlEnv = (Deno.env.get("CPAGRIP_WALL_URL") || "").trim();
+    const lockerId = (Deno.env.get("CPAGRIP_LOCKER_ID") || "").trim();
+    const cleanTemplate = (templateOverride || "").trim();
+    const usableTemplate =
+      cleanTemplate && !cleanTemplate.includes("{locker_id}") ? cleanTemplate : "";
+
+    const baseUrl =
+      wallUrlEnv ||
+      (lockerId
+        ? `https://www.cpagrip.com/show.php?l=${encodeURIComponent(lockerId)}`
+        : usableTemplate);
+
+    if (!baseUrl) {
+      return {
+        url: null,
+        reason: "CPAGrip Partner Wall awaits CPAGRIP_LOCKER_ID (or CPAGRIP_WALL_URL) configuration.",
+      };
+    }
+
+    try {
+      const normalized = baseUrl
+        .replace(/\{user_id\}/g, safeUser)
+        .replace(/\{tracking_id\}/g, safeUser);
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== "https:") {
+        return { url: null, reason: "CPAGrip wall URL must use HTTPS." };
+      }
+      const host = parsed.hostname.toLowerCase();
+      const extraRaw = (Deno.env.get("CPAGRIP_ALLOWED_DOMAINS") || "").trim();
+      const extraHosts = extraRaw
+        ? extraRaw
+            .split(",")
+            .map((d) => d.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, ""))
+            .filter((d) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d))
+        : [];
+      const allowedHosts = [...CPAGRIP_DEFAULT_DOMAINS, ...extraHosts];
+      if (!allowedHosts.some((d) => host === d || host.endsWith(`.${d}`))) {
+        return { url: null, reason: "Invalid CPAGrip wall domain." };
+      }
+      if (!parsed.searchParams.has("tracking_id")) {
+        parsed.searchParams.set("tracking_id", userRef);
+      }
+      return { url: parsed.toString() };
+    } catch {
+      return { url: null, reason: "Invalid CPAGrip Hosted Wall URL format." };
     }
   }
 
