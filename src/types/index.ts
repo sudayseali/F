@@ -175,6 +175,7 @@ export interface PartnerWallInfo {
   supports_custom_listing: boolean;
   supports_hosted_wall: boolean;
   configured_for_wall: boolean;
+  configured_for_api?: boolean;
   categories: string[];
   note: string | null;
 }

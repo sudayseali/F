@@ -788,6 +788,7 @@ const en: AppTranslations = {
     partnerFallbackHighlight: "Verified Rewards",
     partnerFallbackRegion: "Global",
     partnerCopy: {
+      cpagrip: { description: "Complete offers, app installs and surveys.", highlight: "Direct Offers", region: "Global" },
       mylead: { description: "Install apps, complete surveys and more.", highlight: "High Rewards", region: "Global Offers" },
       ayet: { description: "Play games, complete tasks and earn rewards.", highlight: "Best Offers", region: "Worldwide" },
       lootably: { description: "Install apps, play games and get rewarded.", highlight: "Top Rewards", region: "Global" },
@@ -1312,6 +1313,7 @@ const so: AppTranslations = {
     partnerFallbackHighlight: "Abaalmarino La Xaqiijiyay",
     partnerFallbackRegion: "Caalami",
     partnerCopy: {
+      cpagrip: { description: "Dhammaystir dalabyo, rakib apps iyo sahanno.", highlight: "Dalabyo Toos ah", region: "Caalami" },
       mylead: { description: "Rakib apps, buuxi sahanno iyo wax ka badan.", highlight: "Abaalmarin Sare", region: "Dalabyo Caalami ah" },
       ayet: { description: "Ciyaar ciyaaro, qabo hawlo oo kasbo.", highlight: "Dalabyada Ugu Fiican", region: "Adduunka Oo Dhan" },
       lootably: { description: "Rakib apps, ciyaar ciyaaro oo hel lacag.", highlight: "Abaalmarino Sare", region: "Caalami" },
@@ -1823,6 +1825,7 @@ const ar: AppTranslations = {
     partnerFallbackHighlight: "مكافآت موثوقة",
     partnerFallbackRegion: "عالمي",
     partnerCopy: {
+      cpagrip: { description: "أكمل العروض وتثبيت التطبيقات والاستطلاعات.", highlight: "عروض مباشرة", region: "عالمي" },
       mylead: { description: "ثبّت تطبيقات وأجب على استطلاعات.", highlight: "عوائد عالية", region: "عروض عالمية" },
       ayet: { description: "العب ألعاباً وأنجز مهاماً لتربح.", highlight: "أفضل العروض", region: "عالمي" },
       lootably: { description: "تطبيقات وألعاب بمكافآت فورية.", highlight: "مكافآت ممتازة", region: "عالمي" },

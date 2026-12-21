@@ -205,7 +205,7 @@ export function PartnerWallsSection({
         const isLive = wall.status === "active" && wall.configured_for_wall;
         const isLaunching = launchingProvider === wall.provider_key;
         const copy = t.offerwall.partnerCopy[wall.provider_key] || {
-          description: wall.note || t.offerwall.partnerFallbackDesc,
+          description: t.offerwall.partnerFallbackDesc,
           highlight: t.offerwall.partnerFallbackHighlight,
           region: t.offerwall.partnerFallbackRegion,
         };

@@ -206,7 +206,12 @@ export function Offerwall() {
   const orderedWalls = useMemo(() => {
     const liveNativeProviders = new Set(catalogOffers.map((o) => o.provider_key));
     const filtered = partnerWalls.filter((w) => {
-      if (!w.configured_for_wall && liveNativeProviders.has(w.provider_key)) {
+      if (
+        !w.configured_for_wall &&
+        (liveNativeProviders.has(w.provider_key) ||
+          w.configured_for_api ||
+          w.provider_key === "cpagrip")
+      ) {
         return false;
       }
       if (category === "all") return true;

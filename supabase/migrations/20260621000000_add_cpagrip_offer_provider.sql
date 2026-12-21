@@ -39,7 +39,7 @@ VALUES (
     ],
     '{
       "categories": ["apps", "games", "surveys", "registration"],
-      "note": "CPAGrip JSON Offer Feed API renders offers natively inside Payvora with 70/30 reward split and verified S2S postbacks."
+      "note": "CPAGrip direct offers and S2S postbacks."
     }'::jsonb
 )
 ON CONFLICT (provider_key) DO NOTHING;

@@ -407,7 +407,7 @@ export class CpaGripAdapter implements OfferProviderAdapter {
       supportsHostedWall: hasWall,
       supportsReversal: true,
       missingSecrets: missing,
-      note: "CPAGrip JSON Offer Feed API (native Payvora cards) + optional hosted wall & S2S postbacks.",
+      note: "CPAGrip direct offers and S2S postbacks.",
     };
   }
 }

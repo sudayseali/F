@@ -204,10 +204,8 @@ Deno.serve(async (req: Request) => {
       const cpxProv = providerByKey.get("cpx");
       const cpxAdapter = getProviderAdapter("cpx");
       const cpxStatus = cpxAdapter?.getProviderStatus();
-      const requesterCountry = (req.headers.get("cf-ipcountry") || "")
-        .trim()
-        .toUpperCase();
-      const hasValidCountry = /^[A-Z]{2}$/.test(requesterCountry) && requesterCountry !== "XX";
+      const requesterCountry = userCountry || "";
+      const hasValidCountry = /^[A-Z]{2}$/.test(requesterCountry);
 
       if (
         includeCpxLive &&
@@ -384,6 +382,12 @@ Deno.serve(async (req: Request) => {
                   return [...refreshedOffers];
                 }
               }
+            } else {
+              console.warn("[OFFERS_API_CPAGRIP_EMPTY]", {
+                country: requesterCountry,
+                rateLimited: Boolean(liveFetch.rateLimited),
+                note: liveFetch.note || null,
+              });
             }
           } catch (err) {
             console.warn("[OFFERS_API_CPAGRIP_LIVE_WARN]", err);
@@ -465,8 +469,9 @@ Deno.serve(async (req: Request) => {
             supports_custom_listing: Boolean(p.custom_listing_enabled || st?.supportsCustomListing),
             supports_hosted_wall: Boolean(st?.supportsHostedWall || p.hosted_wall_url_template),
             configured_for_wall: Boolean(st?.supportsHostedWall),
+            configured_for_api: Boolean(st?.configuredForApi),
             categories: Array.isArray(p.metadata?.categories) ? p.metadata.categories : [],
-            note: p.metadata?.note || st?.note || null,
+            note: null,
           };
         });
 
