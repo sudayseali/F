@@ -2,7 +2,7 @@ import {
   ArrowLeft, ExternalLink, RotateCw,
   Layers, History, AlertCircle, Star
 } from "lucide-react";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { useTelegram } from "../contexts/TelegramContext";
@@ -41,6 +41,61 @@ function isSafeHttpsUrl(rawUrl: string | null | undefined): string | null {
 }
 
 const PARTNER_DISPLAY_ORDER = ["cpagrip", "mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
+
+interface OfferwallCacheSnapshot {
+  offers: MarketplaceOffer[];
+  partnerWalls: PartnerWallInfo[];
+  userSummary: OfferUserSummary;
+  updatedAt: number;
+  lastCpagripSyncAt: number;
+}
+
+const OFFERWALL_CACHE_PREFIX = "payvora_offerwall_cache_v1_";
+const OFFERWALL_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
+const CPAGRIP_LIVE_COOLDOWN_MS = 60 * 1000;
+const offerwallMemoryCache = new Map<string, OfferwallCacheSnapshot>();
+
+function readOfferwallCache(userUuid: string): OfferwallCacheSnapshot | null {
+  const mem = offerwallMemoryCache.get(userUuid);
+  if (mem && Date.now() - mem.updatedAt < OFFERWALL_CACHE_MAX_AGE_MS) {
+    return mem;
+  }
+  try {
+    const raw = sessionStorage.getItem(`${OFFERWALL_CACHE_PREFIX}${userUuid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OfferwallCacheSnapshot>;
+    if (
+      !parsed ||
+      typeof parsed.updatedAt !== "number" ||
+      Date.now() - parsed.updatedAt >= OFFERWALL_CACHE_MAX_AGE_MS ||
+      !Array.isArray(parsed.offers) ||
+      !Array.isArray(parsed.partnerWalls) ||
+      !parsed.userSummary
+    ) {
+      return null;
+    }
+    const snap: OfferwallCacheSnapshot = {
+      offers: parsed.offers,
+      partnerWalls: parsed.partnerWalls,
+      userSummary: parsed.userSummary,
+      updatedAt: parsed.updatedAt,
+      lastCpagripSyncAt: typeof parsed.lastCpagripSyncAt === "number" ? parsed.lastCpagripSyncAt : 0,
+    };
+    offerwallMemoryCache.set(userUuid, snap);
+    return snap;
+  } catch {
+    return null;
+  }
+}
+
+function writeOfferwallCache(userUuid: string, snap: OfferwallCacheSnapshot): void {
+  offerwallMemoryCache.set(userUuid, snap);
+  try {
+    sessionStorage.setItem(`${OFFERWALL_CACHE_PREFIX}${userUuid}`, JSON.stringify(snap));
+  } catch {
+    // Ignore storage quota or restricted WebView errors; memory cache still works.
+  }
+}
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
@@ -92,6 +147,14 @@ export function Offerwall() {
     type: "info" | "error" | "success";
   }>({ isOpen: false, title: "", message: "", type: "info" });
 
+  const activeUserRef = useRef<string | null>(user?.uuid ?? null);
+  const requestSeqRef = useRef(0);
+  const cacheSnapshotRef = useRef<OfferwallCacheSnapshot | null>(null);
+
+  useEffect(() => {
+    activeUserRef.current = user?.uuid ?? null;
+  }, [user?.uuid]);
+
   useEffect(() => {
     const paramCat = searchParams.get("category")?.toLowerCase();
     if (paramCat) {
@@ -100,13 +163,22 @@ export function Offerwall() {
     }
   }, [searchParams]);
 
-  const loadPartnerWalls = useCallback(async () => {
-    if (!user?.uuid) {
+  const loadPartnerWalls = useCallback(async (opts?: { silent?: boolean; includeCpagripLive?: boolean }) => {
+    const userUuid = user?.uuid;
+    if (!userUuid) {
       setLoadingPartners(false);
       return;
     }
-    setLoadingPartners(true);
-    setPartnersError(null);
+
+    const silent = Boolean(opts?.silent);
+    const includeCpagripLive = Boolean(opts?.includeCpagripLive);
+    const seq = ++requestSeqRef.current;
+
+    if (!silent) {
+      setLoadingPartners(true);
+      setPartnersError(null);
+    }
+
     try {
       const res = await invokeEdgeFunction<{
         offers?: MarketplaceOffer[];
@@ -117,25 +189,61 @@ export function Offerwall() {
       }>("offers_api", {
         action: "list_marketplace",
         includeCpxLive: false,
-        includeCpagripLive: true,
+        includeCpagripLive,
       });
+
+      if (activeUserRef.current !== userUuid || seq !== requestSeqRef.current) {
+        return;
+      }
 
       setVpnBlockedReason(
         res?.vpnBlocked ? res.vpnReason || "VPN or Proxy detected. Turn off your VPN to unlock offers." : null
       );
+      setPartnersError(null);
+
+      const prev = cacheSnapshotRef.current;
+      const nextOffers = Array.isArray(res?.offers) ? res.offers : prev?.offers ?? [];
+      const nextWalls = Array.isArray(res?.partnerWalls)
+        ? res.partnerWalls.filter((w) => w.is_visible !== false)
+        : prev?.partnerWalls ?? [];
+      const nextSummary = res?.userSummary ?? prev?.userSummary ?? {
+        startedCount: 0,
+        pendingCount: 0,
+        completedCount: 0,
+        totalEarned: 0,
+      };
+
       if (Array.isArray(res?.offers)) {
-        setCatalogOffers(res.offers);
+        setCatalogOffers(nextOffers);
       }
       if (Array.isArray(res?.partnerWalls)) {
-        setPartnerWalls(res.partnerWalls.filter((w) => w.is_visible !== false));
+        setPartnerWalls(nextWalls);
       }
       if (res?.userSummary) {
-        setUserSummary(res.userSummary);
+        setUserSummary(nextSummary);
       }
+
+      const now = Date.now();
+      const nextSnap: OfferwallCacheSnapshot = {
+        offers: nextOffers,
+        partnerWalls: nextWalls,
+        userSummary: nextSummary,
+        updatedAt: now,
+        lastCpagripSyncAt: includeCpagripLive ? now : prev?.lastCpagripSyncAt ?? 0,
+      };
+      cacheSnapshotRef.current = nextSnap;
+      writeOfferwallCache(userUuid, nextSnap);
     } catch (err: any) {
-      setPartnersError(err?.message || t.offerwall.tryAgainMsg);
+      if (activeUserRef.current !== userUuid || seq !== requestSeqRef.current) {
+        return;
+      }
+      if (!silent) {
+        setPartnersError(err?.message || t.offerwall.tryAgainMsg);
+      }
     } finally {
-      setLoadingPartners(false);
+      if (activeUserRef.current === userUuid && seq === requestSeqRef.current && !silent) {
+        setLoadingPartners(false);
+      }
     }
   }, [user?.uuid, t.offerwall.tryAgainMsg]);
 
@@ -165,8 +273,40 @@ export function Offerwall() {
   }, [user?.uuid, t.offerwall.historyUnavailTitle, t.offerwall.historyUnavailMsg]);
 
   useEffect(() => {
-    loadPartnerWalls();
-  }, [loadPartnerWalls]);
+    const userUuid = user?.uuid;
+    if (!userUuid) {
+      cacheSnapshotRef.current = null;
+      setLoadingPartners(false);
+      return;
+    }
+
+    const cached = readOfferwallCache(userUuid);
+    let cancelled = false;
+
+    if (cached) {
+      cacheSnapshotRef.current = cached;
+      setCatalogOffers(cached.offers);
+      setPartnerWalls(cached.partnerWalls);
+      setUserSummary(cached.userSummary);
+      setPartnersError(null);
+      setLoadingPartners(false);
+    } else {
+      cacheSnapshotRef.current = null;
+    }
+
+    void (async () => {
+      await loadPartnerWalls({ silent: Boolean(cached), includeCpagripLive: false });
+      if (cancelled || activeUserRef.current !== userUuid) return;
+      const lastSync = cacheSnapshotRef.current?.lastCpagripSyncAt ?? 0;
+      if (Date.now() - lastSync >= CPAGRIP_LIVE_COOLDOWN_MS) {
+        await loadPartnerWalls({ silent: true, includeCpagripLive: true });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uuid, loadPartnerWalls]);
 
   useEffect(() => {
     if (mainTab === "history") {
@@ -181,7 +321,7 @@ export function Offerwall() {
     setIframeLoading(true);
     setIframeSlowHint(false);
     refreshUser?.();
-    loadPartnerWalls();
+    void loadPartnerWalls({ silent: true, includeCpagripLive: false });
   }, [refreshUser, loadPartnerWalls]);
 
   useEffect(() => {
@@ -299,7 +439,30 @@ export function Offerwall() {
         throw new Error(`${offer.provider_name}: ${t.offerwall.tryAgainMsg}`);
       }
       openTgLink(safeUrl);
-      loadPartnerWalls();
+      const shouldIncrementStarted =
+        offer.progress_status === "available" || offer.progress_status === "failed";
+      if (shouldIncrementStarted) {
+        const updatedOffers = catalogOffers.map((item) =>
+          item.id === offer.id ? { ...item, progress_status: "started" as const } : item
+        );
+        const updatedSummary: OfferUserSummary = {
+          ...userSummary,
+          startedCount: userSummary.startedCount + 1,
+        };
+        setCatalogOffers(updatedOffers);
+        setUserSummary(updatedSummary);
+        if (user?.uuid) {
+          const snap: OfferwallCacheSnapshot = {
+            offers: updatedOffers,
+            partnerWalls,
+            userSummary: updatedSummary,
+            updatedAt: Date.now(),
+            lastCpagripSyncAt: cacheSnapshotRef.current?.lastCpagripSyncAt ?? 0,
+          };
+          cacheSnapshotRef.current = snap;
+          writeOfferwallCache(user.uuid, snap);
+        }
+      }
     } catch (err: any) {
       setModalState({
         isOpen: true,
@@ -381,7 +544,7 @@ export function Offerwall() {
           </div>
           <button
             type="button"
-            onClick={loadPartnerWalls}
+            onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
             className="px-3.5 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
           >
             {t.common.retry}
@@ -451,7 +614,7 @@ export function Offerwall() {
               </div>
               <button
                 type="button"
-                onClick={loadPartnerWalls}
+                onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
                 className="px-3.5 min-h-[44px] rounded-xl bg-white/10 text-xs font-bold text-white shrink-0 whitespace-nowrap"
               >
                 {t.common.retry}

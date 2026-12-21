@@ -163,7 +163,7 @@ function cleanNumericPayout(raw: unknown): unknown {
 /**
  * CPAGrip Hybrid Adapter (Native JSON Offer Feed API + Optional Hosted Wall + S2S Postback)
  *
- * JSON Feed:    https://www.cpagrip.com/common/offer_feed_json.php?user_id={user_id}&pubkey={api_key}
+ * JSON Feed:    https://www.cpagrip.com/common/offer_feed_json.php?user_id={user_id}&key={api_key}
  * Postback URL: https://<project>.supabase.co/functions/v1/postback?provider=cpagrip&password={password}&tracking_id={tracking_id}&offer_id={offer_id}&payout={payout}
  */
 export class CpaGripAdapter implements OfferProviderAdapter {
@@ -208,25 +208,22 @@ export class CpaGripAdapter implements OfferProviderAdapter {
     }
 
     const clampedLimit = Math.min(50, Math.max(1, Number(ctx.limit || 25)));
-    const buildFeedUrl = (authParam: "pubkey" | "key") => {
-      const url = new URL("https://www.cpagrip.com/common/offer_feed_json.php");
-      url.searchParams.set("user_id", userId);
-      url.searchParams.set(authParam, apiKey);
-      if (ctx.country && /^[A-Z]{2}$/i.test(ctx.country.trim())) {
-        url.searchParams.set("country", ctx.country.trim().toUpperCase());
-      }
-      if (isPublicIp(ctx.userIp)) {
-        url.searchParams.set("ip", ctx.userIp!.trim());
-      }
-      if (ctx.userAgent) {
-        url.searchParams.set("ua", ctx.userAgent.slice(0, 240));
-      }
-      url.searchParams.set("limit", String(clampedLimit));
-      return url.toString();
-    };
+    const url = new URL("https://www.cpagrip.com/common/offer_feed_json.php");
+    url.searchParams.set("user_id", userId);
+    url.searchParams.set("key", apiKey);
+    if (ctx.country && /^[A-Z]{2}$/i.test(ctx.country.trim())) {
+      url.searchParams.set("country", ctx.country.trim().toUpperCase());
+    }
+    if (isPublicIp(ctx.userIp)) {
+      url.searchParams.set("ip", ctx.userIp!.trim());
+    }
+    if (ctx.userAgent) {
+      url.searchParams.set("ua", ctx.userAgent.slice(0, 240));
+    }
+    url.searchParams.set("limit", String(clampedLimit));
 
     const timeoutMs = ctx.timeoutMs || 10000;
-    const res = await fetchWithTimeoutRetry(buildFeedUrl("pubkey"), { method: "GET" }, timeoutMs);
+    const res = await fetchWithTimeoutRetry(url.toString(), { method: "GET" }, timeoutMs);
     if (res.status === 429) {
       return { offers: [], hasMore: false, rateLimited: true, note: "CPAGrip API rate limit reached" };
     }
@@ -241,29 +238,9 @@ export class CpaGripAdapter implements OfferProviderAdapter {
     } catch {
       parsedJson = null;
     }
-    let parsed = parseOfferListFromPayload(parsedJson);
+    const parsed = parseOfferListFromPayload(parsedJson);
 
-    // Some CPAGrip feed URLs authenticate with `key=` instead of `pubkey=`
     if (parsed.list.length === 0) {
-      try {
-        const retryRes = await fetchWithTimeoutRetry(buildFeedUrl("key"), { method: "GET" }, timeoutMs, 1);
-        if (retryRes.ok) {
-          const retryText = await retryRes.text().catch(() => "");
-          let retryJson: unknown = null;
-          try {
-            retryJson = retryText ? JSON.parse(retryText) : null;
-          } catch {
-            retryJson = null;
-          }
-          const retryParsed = parseOfferListFromPayload(retryJson);
-          if (retryParsed.list.length > 0) {
-            return { offers: retryParsed.list, hasMore: false };
-          }
-          parsed = retryParsed.apiError ? retryParsed : parsed;
-        }
-      } catch {
-        // Keep primary diagnostic note below
-      }
       const diag = [
         `http=${res.status}`,
         `keys=${parsed.topKeys.join(",") || "none"}`,
