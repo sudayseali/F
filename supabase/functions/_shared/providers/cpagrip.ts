@@ -101,6 +101,59 @@ function extractThumbnail(raw: Record<string, unknown>): string | null {
   }
 }
 
+function isPublicIp(raw: string | undefined): boolean {
+  if (!raw) return false;
+  const ip = raw.trim();
+  if (!ip || ip === "unknown" || ip === "::1" || ip === "127.0.0.1") return false;
+  if (/^(10\.|192\.168\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip)) return false;
+  if (/^(fc|fd|fe80):/i.test(ip)) return false;
+  return true;
+}
+
+function parseOfferListFromPayload(data: unknown): {
+  list: Record<string, unknown>[];
+  topKeys: string[];
+  apiError: string | null;
+} {
+  if (!data || typeof data !== "object") {
+    return { list: [], topKeys: [], apiError: null };
+  }
+  if (Array.isArray(data)) {
+    const items = data.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"));
+    return { list: items, topKeys: ["[array]"], apiError: null };
+  }
+  const obj = data as Record<string, unknown>;
+  const topKeys = Object.keys(obj).slice(0, 12);
+  const apiError =
+    typeof obj.error === "string"
+      ? obj.error.slice(0, 140)
+      : typeof obj.message === "string" && !Array.isArray(obj.offers)
+      ? obj.message.slice(0, 140)
+      : null;
+
+  if (Array.isArray(obj.offers)) {
+    return {
+      list: obj.offers.filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object")),
+      topKeys,
+      apiError,
+    };
+  }
+  if (obj.offers && typeof obj.offers === "object") {
+    const vals = Object.values(obj.offers as Record<string, unknown>).filter(
+      (x): x is Record<string, unknown> => Boolean(x && typeof x === "object")
+    );
+    return { list: vals, topKeys, apiError };
+  }
+  return { list: [], topKeys, apiError };
+}
+
+function cleanNumericPayout(raw: unknown): unknown {
+  if (typeof raw === "number") return raw;
+  if (typeof raw !== "string") return raw;
+  const cleaned = raw.trim().replace(/[^0-9.-]/g, "");
+  return cleaned || raw;
+}
+
 /**
  * CPAGrip Hybrid Adapter (Native JSON Offer Feed API + Optional Hosted Wall + S2S Postback)
  *
@@ -148,23 +201,26 @@ export class CpaGripAdapter implements OfferProviderAdapter {
       };
     }
 
-    const url = new URL("https://www.cpagrip.com/common/offer_feed_json.php");
-    url.searchParams.set("user_id", userId);
-    url.searchParams.set("pubkey", apiKey);
-
-    if (ctx.country && /^[A-Z]{2}$/i.test(ctx.country.trim())) {
-      url.searchParams.set("country", ctx.country.trim().toUpperCase());
-    }
-    if (ctx.userIp && ctx.userIp !== "unknown") {
-      url.searchParams.set("ip", ctx.userIp);
-    }
-    if (ctx.userAgent) {
-      url.searchParams.set("ua", ctx.userAgent.slice(0, 240));
-    }
     const clampedLimit = Math.min(50, Math.max(1, Number(ctx.limit || 25)));
-    url.searchParams.set("limit", String(clampedLimit));
+    const buildFeedUrl = (authParam: "pubkey" | "key") => {
+      const url = new URL("https://www.cpagrip.com/common/offer_feed_json.php");
+      url.searchParams.set("user_id", userId);
+      url.searchParams.set(authParam, apiKey);
+      if (ctx.country && /^[A-Z]{2}$/i.test(ctx.country.trim())) {
+        url.searchParams.set("country", ctx.country.trim().toUpperCase());
+      }
+      if (isPublicIp(ctx.userIp)) {
+        url.searchParams.set("ip", ctx.userIp!.trim());
+      }
+      if (ctx.userAgent) {
+        url.searchParams.set("ua", ctx.userAgent.slice(0, 240));
+      }
+      url.searchParams.set("limit", String(clampedLimit));
+      return url.toString();
+    };
 
-    const res = await fetchWithTimeoutRetry(url.toString(), { method: "GET" }, ctx.timeoutMs || 10000);
+    const timeoutMs = ctx.timeoutMs || 10000;
+    const res = await fetchWithTimeoutRetry(buildFeedUrl("pubkey"), { method: "GET" }, timeoutMs);
     if (res.status === 429) {
       return { offers: [], hasMore: false, rateLimited: true, note: "CPAGrip API rate limit reached" };
     }
@@ -172,22 +228,56 @@ export class CpaGripAdapter implements OfferProviderAdapter {
       throw new Error(`CPAGrip API HTTP ${res.status}`);
     }
 
-    const data = await res.json().catch(() => null);
-    const list: Record<string, unknown>[] = Array.isArray(data?.offers)
-      ? data.offers
-      : Array.isArray(data)
-      ? data
-      : [];
+    const rawText = await res.text().catch(() => "");
+    let parsedJson: unknown = null;
+    try {
+      parsedJson = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      parsedJson = null;
+    }
+    let parsed = parseOfferListFromPayload(parsedJson);
 
-    return { offers: list, hasMore: false };
+    // Some CPAGrip feed URLs authenticate with `key=` instead of `pubkey=`
+    if (parsed.list.length === 0) {
+      try {
+        const retryRes = await fetchWithTimeoutRetry(buildFeedUrl("key"), { method: "GET" }, timeoutMs, 1);
+        if (retryRes.ok) {
+          const retryText = await retryRes.text().catch(() => "");
+          let retryJson: unknown = null;
+          try {
+            retryJson = retryText ? JSON.parse(retryText) : null;
+          } catch {
+            retryJson = null;
+          }
+          const retryParsed = parseOfferListFromPayload(retryJson);
+          if (retryParsed.list.length > 0) {
+            return { offers: retryParsed.list, hasMore: false };
+          }
+          parsed = retryParsed.apiError ? retryParsed : parsed;
+        }
+      } catch {
+        // Keep primary diagnostic note below
+      }
+      const diag = [
+        `http=${res.status}`,
+        `keys=${parsed.topKeys.join(",") || "none"}`,
+        parsed.apiError ? `err=${parsed.apiError}` : "",
+        !parsedJson && rawText ? `nonJsonLen=${rawText.length}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return { offers: [], hasMore: false, note: `CPAGrip empty feed (${diag})` };
+    }
+
+    return { offers: parsed.list, hasMore: false };
   }
 
   normalizeOffer(raw: Record<string, unknown>, calc: RewardCalculator): NormalizedOffer | null {
     const extId = String(raw.offer_id ?? raw.offerid ?? raw.id ?? "").trim();
-    const title = String(raw.title ?? raw.name ?? "").trim();
+    const title = String(raw.title ?? raw.offer_title ?? raw.name ?? "").trim();
     if (!extId || !title) return null;
 
-    const split = calc(raw.payout ?? raw.amount, {
+    const split = calc(cleanNumericPayout(raw.payout ?? raw.amount), {
       currency: "USD",
       providerKey: this.providerKey,
     });
@@ -203,7 +293,7 @@ export class CpaGripAdapter implements OfferProviderAdapter {
     const desc = String(raw.description ?? raw.desc ?? "").trim() || title;
     const instructions = String(raw.instructions ?? raw.requirements ?? desc).trim();
     const thumb = extractThumbnail(raw);
-    const deviceHint = `${String(raw.device ?? "")} ${String(raw.os ?? "")} ${String(raw.type ?? "")} ${title}`;
+    const deviceHint = `${String(raw.device ?? raw.device_targeting ?? "")} ${String(raw.os ?? "")} ${String(raw.type ?? "")} ${title}`;
 
     return {
       external_offer_id: extId,
@@ -220,7 +310,7 @@ export class CpaGripAdapter implements OfferProviderAdapter {
       currency: split.currency,
       is_estimated_reward: false,
       estimated_time: null,
-      countries: normalizeCountryList(raw.accepted_countries ?? raw.countries),
+      countries: normalizeCountryList(raw.accepted_countries ?? raw.countries ?? raw.country),
       excluded_countries: [],
       device_types: normalizeDeviceList(deviceHint),
       new_user_only: true,

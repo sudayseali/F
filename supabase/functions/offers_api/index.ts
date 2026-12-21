@@ -303,23 +303,38 @@ Deno.serve(async (req: Request) => {
       const cpagripProv = providerByKey.get("cpagrip");
       const cpagripAdapter = getProviderAdapter("cpagrip");
       const cpagripStatus = cpagripAdapter?.getProviderStatus();
-      if (
+      const canRunCpagripLive =
         includeCpagripLive &&
         hasValidCountry &&
         cpagripProv?.status === "active" &&
         cpagripProv?.is_visible !== false &&
-        cpagripAdapter &&
-        cpagripStatus?.configuredForApi &&
-        (providerFilter === "all" || providerFilter === "cpagrip")
-      ) {
-        const syncedCpagrip = await singleFlight(`cpagrip_live_sync_${requesterCountry}`, 120_000, async () => {
+        cpagripProv?.api_enabled !== false &&
+        Boolean(cpagripAdapter) &&
+        Boolean(cpagripStatus?.configuredForApi) &&
+        (providerFilter === "all" || providerFilter === "cpagrip");
+
+      if (includeCpagripLive && !canRunCpagripLive && (providerFilter === "all" || providerFilter === "cpagrip")) {
+        console.warn("[OFFERS_API_CPAGRIP_SKIPPED]", {
+          hasValidCountry,
+          country: requesterCountry || null,
+          providerFound: Boolean(cpagripProv),
+          providerStatus: cpagripProv?.status || null,
+          isVisible: cpagripProv?.is_visible ?? null,
+          apiEnabled: cpagripProv?.api_enabled ?? null,
+          configuredForApi: Boolean(cpagripStatus?.configuredForApi),
+          missingSecrets: cpagripStatus?.missingSecrets || [],
+        });
+      }
+
+      if (canRunCpagripLive && cpagripAdapter) {
+        const syncedCpagrip = await singleFlight(`cpagrip_live_sync_${requesterCountry}`, 15_000, async () => {
           try {
             const liveFetch = await cpagripAdapter.fetchOffers({
               country: requesterCountry,
               userIp: clientIp,
               userAgent: req.headers.get("user-agent") || "",
               limit: 25,
-              timeoutMs: 4500,
+              timeoutMs: 5500,
             });
             if (liveFetch.offers.length > 0) {
               const cfg = await loadCommissionConfig(supabaseAdmin);
@@ -332,10 +347,23 @@ Deno.serve(async (req: Request) => {
               );
               const nowIso = new Date().toISOString();
               const cpagripUpserts: Record<string, unknown>[] = [];
+              const rejectedHosts = new Set<string>();
 
               for (const rawOffer of liveFetch.offers) {
                 const norm = cpagripAdapter.normalizeOffer(rawOffer, calc);
-                if (!norm) continue;
+                if (!norm) {
+                  const candidateLink = String(
+                    rawOffer.offerlink ?? rawOffer.offer_link ?? rawOffer.tracking_url ?? rawOffer.link ?? rawOffer.url ?? ""
+                  ).trim();
+                  if (candidateLink) {
+                    try {
+                      rejectedHosts.add(new URL(candidateLink).hostname.toLowerCase());
+                    } catch {
+                      rejectedHosts.add("invalid_url");
+                    }
+                  }
+                  continue;
+                }
                 const countries =
                   norm.countries.length > 0 ? norm.countries : [requesterCountry];
                 cpagripUpserts.push({
@@ -367,19 +395,37 @@ Deno.serve(async (req: Request) => {
                 });
               }
 
-              if (cpagripUpserts.length > 0) {
-                await supabaseAdmin
+              if (cpagripUpserts.length === 0) {
+                const sample = liveFetch.offers[0] || {};
+                console.warn("[OFFERS_API_CPAGRIP_DROPPED]", {
+                  country: requesterCountry,
+                  fetchedCount: liveFetch.offers.length,
+                  sampleKeys: Object.keys(sample).slice(0, 14),
+                  rejectedHosts: Array.from(rejectedHosts).slice(0, 8),
+                  samplePayout: String(sample.payout ?? sample.amount ?? ""),
+                  sampleIdPresent: Boolean(sample.offer_id ?? sample.offerid ?? sample.id),
+                });
+              } else {
+                const { error: upsertErr } = await supabaseAdmin
                   .from("offers")
                   .upsert(cpagripUpserts, { onConflict: "provider_id,external_offer_id" });
-                const { data: refreshedOffers } = await supabaseAdmin
-                  .from("offers")
-                  .select("*")
-                  .eq("is_active", true)
-                  .order("is_featured", { ascending: false })
-                  .order("user_reward", { ascending: false })
-                  .limit(200);
-                if (refreshedOffers) {
-                  return [...refreshedOffers];
+                if (upsertErr) {
+                  console.error("[OFFERS_API_CPAGRIP_UPSERT_ERR]", {
+                    code: upsertErr.code || null,
+                    message: upsertErr.message || "upsert failed",
+                    count: cpagripUpserts.length,
+                  });
+                } else {
+                  const { data: refreshedOffers } = await supabaseAdmin
+                    .from("offers")
+                    .select("*")
+                    .eq("is_active", true)
+                    .order("is_featured", { ascending: false })
+                    .order("user_reward", { ascending: false })
+                    .limit(200);
+                  if (refreshedOffers) {
+                    return [...refreshedOffers];
+                  }
                 }
               }
             } else {
