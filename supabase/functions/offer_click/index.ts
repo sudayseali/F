@@ -7,7 +7,8 @@ import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { isValidUuid } from "../_shared/validation.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
-import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
+import { enforceVpnPolicy, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
+import { enforceOfferCooldownPolicy, runAutoCountryHoppingCheck } from "../_shared/fraud-engine.ts";
 import {
   buildHostedWallLaunchUrl,
   getProviderAdapter,
@@ -69,6 +70,11 @@ Deno.serve(async (req: Request) => {
       : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
       ? cfCountry
       : undefined;
+
+    const antiFraudCfg = await loadAntiFraudConfig(supabaseAdmin);
+    await enforceOfferCooldownPolicy(supabaseAdmin, verifiedUser.id, antiFraudCfg);
+    await runAutoCountryHoppingCheck(supabaseAdmin, verifiedUser.id, country, antiFraudCfg);
+
     const device = detectDevice(req, typeof body.device === "string" ? body.device : undefined);
     const authoritativeDevice = resolveAuthoritativeDevice(req);
     if (authoritativeDevice) {

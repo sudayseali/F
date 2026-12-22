@@ -8,6 +8,8 @@ import { getProviderAdapter } from "../providers/registry.ts";
 import type { PostbackRequestContext } from "../providers/types.ts";
 import { buildRewardCalculator, loadCommissionConfig } from "./reward-engine.ts";
 import { isValidUuid, formatCoinsAmount } from "../validation.ts";
+import { loadAntiFraudConfig } from "../vpn-check.ts";
+import { runPostbackReversalGuards } from "../fraud-engine.ts";
 
 export interface PostbackProcessOptions {
   req: Request;
@@ -309,7 +311,7 @@ export async function processProviderPostback(
     // Look up original completion so partial/full reversal uses exact user reward ratio
     const { data: origComp } = await supabaseAdmin
       .from("offer_completions")
-      .select("provider_reward, user_reward")
+      .select("offer_id, provider_reward, user_reward")
       .eq("provider_id", providerId)
       .eq("external_transaction_id", reversal.externalTransactionId)
       .maybeSingle();
@@ -394,6 +396,15 @@ export async function processProviderPostback(
           deducted: revRes.deducted,
           deficit: revRes.unrecovered_deficit,
         },
+      });
+
+      const fraudCfg = await loadAntiFraudConfig(supabaseAdmin);
+      await runPostbackReversalGuards(supabaseAdmin, {
+        offerId: attr.offerId || origComp?.offer_id || null,
+        userId: attr.userId,
+        providerName: adapter.displayName,
+        externalTxId: reversal.externalTransactionId,
+        cfg: fraudCfg,
       });
     }
 

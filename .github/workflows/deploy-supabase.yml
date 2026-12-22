@@ -66,6 +66,7 @@ jobs:
           [ -n "${{ secrets.JWT_SECRET }}" ] && echo "JWT_SECRET=${{ secrets.JWT_SECRET }}" >> .env.func
           [ -n "${{ secrets.SUPABASE_JWT_SECRET }}" ] && echo "SUPABASE_JWT_SECRET=${{ secrets.SUPABASE_JWT_SECRET }}" >> .env.func
           [ -n "${{ secrets.TELEGRAM_BOT_TOKEN }}" ] && echo "TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}" >> .env.func
+          [ -n "${{ secrets.ADMIN_ALERT_CHAT_IDS }}" ] && echo "ADMIN_ALERT_CHAT_IDS=${{ secrets.ADMIN_ALERT_CHAT_IDS }}" >> .env.func
           [ -n "${{ secrets.FRONTEND_URL }}" ] && echo "FRONTEND_URL=${{ secrets.FRONTEND_URL }}" >> .env.func
           [ -n "${{ secrets.ALLOWED_ORIGINS }}" ] && echo "ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}" >> .env.func
           [ -n "${{ secrets.CPX_APP_ID }}" ] && echo "CPX_APP_ID=${{ secrets.CPX_APP_ID }}" >> .env.func

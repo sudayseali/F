@@ -10,7 +10,8 @@ import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts
 import { sanitizeString, isValidUuid, formatCoinsAmount } from "../_shared/validation.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts";
-import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
+import { enforceVpnPolicy, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
+import { enforceOfferCooldownPolicy, runAutoCountryHoppingCheck } from "../_shared/fraud-engine.ts";
 import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_shared/channel-check.ts";
 import { verifyAndHashUploadedProof, isValidSha256Hex, isValidUserProofPath } from "../_shared/proof-hash.ts";
 import { notifyAdvertiserOfSubmission } from "../_shared/advertiser/notifications.ts";
@@ -176,6 +177,19 @@ Deno.serve(async (req: Request) => {
         runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_country_blocked");
       }
       throw new AppError("This task is not available in your country.", 403, "COUNTRY_NOT_ELIGIBLE");
+    }
+
+    try {
+      const fraudCfg = await loadAntiFraudConfig(supabaseAdmin);
+      await enforceOfferCooldownPolicy(supabaseAdmin, userId, fraudCfg);
+      if (effectiveUserCountry) {
+        await runAutoCountryHoppingCheck(supabaseAdmin, userId, effectiveUserCountry, fraudCfg);
+      }
+    } catch (fraudErr: unknown) {
+      if (candidateProofPath) {
+        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_fraud_blocked");
+      }
+      throw fraudErr;
     }
 
     const effectiveDevice = detectServerDevice(req);

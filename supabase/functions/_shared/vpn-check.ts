@@ -4,6 +4,7 @@
 
 import { sha256Hex } from "./crypto.ts";
 import { AppError } from "./errors.ts";
+import { notifyAdminsTelegram } from "./fraud-engine.ts";
 
 export type VpnEnforcementContext =
   | "offer_click"
@@ -24,6 +25,25 @@ export interface AntiFraudConfig {
   block_hosting_ips: boolean;
   vpn_risk_threshold: number;
   strict_fail_closed: boolean;
+  auto_escalate_vpn_enabled: boolean;
+  vpn_cooldown_strikes_24h: number;
+  vpn_cooldown_minutes: number;
+  vpn_auto_suspend_strikes_24h: number;
+  vpn_auto_suspend_mode: "under_review" | "temporary_24h";
+  country_hopping_detection_enabled: boolean;
+  country_hopping_block_enabled: boolean;
+  country_hopping_window_hours: number;
+  country_hopping_distinct_24h_limit: number;
+  risk_scoring_enabled: boolean;
+  auto_hold_high_risk_withdrawals: boolean;
+  high_risk_threshold: number;
+  auto_pause_high_reversal_offers: boolean;
+  offer_reversal_min_conversions: number;
+  offer_reversal_rate_threshold_percent: number;
+  auto_flag_chargeback_users: boolean;
+  user_reversal_review_threshold: number;
+  telegram_admin_alerts_enabled: boolean;
+  telegram_alert_chat_ids: string[];
 }
 
 export const DEFAULT_ANTI_FRAUD_CONFIG: AntiFraudConfig = {
@@ -37,6 +57,25 @@ export const DEFAULT_ANTI_FRAUD_CONFIG: AntiFraudConfig = {
   block_hosting_ips: true,
   vpn_risk_threshold: 66,
   strict_fail_closed: false,
+  auto_escalate_vpn_enabled: true,
+  vpn_cooldown_strikes_24h: 3,
+  vpn_cooldown_minutes: 120,
+  vpn_auto_suspend_strikes_24h: 5,
+  vpn_auto_suspend_mode: "under_review",
+  country_hopping_detection_enabled: true,
+  country_hopping_block_enabled: false,
+  country_hopping_window_hours: 2,
+  country_hopping_distinct_24h_limit: 3,
+  risk_scoring_enabled: true,
+  auto_hold_high_risk_withdrawals: true,
+  high_risk_threshold: 60,
+  auto_pause_high_reversal_offers: true,
+  offer_reversal_min_conversions: 5,
+  offer_reversal_rate_threshold_percent: 40,
+  auto_flag_chargeback_users: true,
+  user_reversal_review_threshold: 2,
+  telegram_admin_alerts_enabled: true,
+  telegram_alert_chat_ids: [],
 };
 
 export interface VpnReputationResult {
@@ -153,10 +192,17 @@ export async function loadAntiFraudConfig(supabaseAdmin: any, forceRefresh = fal
     }
 
     const raw = (data?.value && typeof data.value === "object" ? data.value : {}) as Record<string, unknown>;
+    const clampInt = (val: unknown, fallback: number, min: number, max: number) => {
+      const n = parseInt(String(val ?? ""), 10);
+      return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+    };
     const rawThreshold = raw.vpn_risk_threshold !== undefined ? Number(raw.vpn_risk_threshold) : 66;
+    const rawChatIds = Array.isArray(raw.telegram_alert_chat_ids)
+      ? raw.telegram_alert_chat_ids.map((c) => String(c || "").trim()).filter((c) => /^-?\d{5,20}$/.test(c))
+      : [];
     const merged: AntiFraudConfig = {
       vpn_detection_enabled: raw.vpn_detection_enabled !== false,
-      max_daily_withdrawals: Number.isFinite(Number(raw.max_daily_withdrawals)) ? Number(raw.max_daily_withdrawals) : 3,
+      max_daily_withdrawals: clampInt(raw.max_daily_withdrawals, 3, 1, 50),
       block_vpn_on_offers: raw.block_vpn_on_offers !== false,
       block_vpn_on_tasks: raw.block_vpn_on_tasks !== false,
       block_vpn_on_checkin: raw.block_vpn_on_checkin !== false,
@@ -165,6 +211,25 @@ export async function loadAntiFraudConfig(supabaseAdmin: any, forceRefresh = fal
       block_hosting_ips: raw.block_hosting_ips !== false,
       vpn_risk_threshold: Math.min(100, Math.max(20, Number.isFinite(rawThreshold) ? rawThreshold : 66)),
       strict_fail_closed: raw.strict_fail_closed === true,
+      auto_escalate_vpn_enabled: raw.auto_escalate_vpn_enabled !== false,
+      vpn_cooldown_strikes_24h: clampInt(raw.vpn_cooldown_strikes_24h, 3, 2, 20),
+      vpn_cooldown_minutes: clampInt(raw.vpn_cooldown_minutes, 120, 15, 1440),
+      vpn_auto_suspend_strikes_24h: clampInt(raw.vpn_auto_suspend_strikes_24h, 5, 3, 50),
+      vpn_auto_suspend_mode: raw.vpn_auto_suspend_mode === "temporary_24h" ? "temporary_24h" : "under_review",
+      country_hopping_detection_enabled: raw.country_hopping_detection_enabled !== false,
+      country_hopping_block_enabled: raw.country_hopping_block_enabled === true,
+      country_hopping_window_hours: clampInt(raw.country_hopping_window_hours, 2, 1, 24),
+      country_hopping_distinct_24h_limit: clampInt(raw.country_hopping_distinct_24h_limit, 3, 2, 10),
+      risk_scoring_enabled: raw.risk_scoring_enabled !== false,
+      auto_hold_high_risk_withdrawals: raw.auto_hold_high_risk_withdrawals !== false,
+      high_risk_threshold: clampInt(raw.high_risk_threshold, 60, 20, 95),
+      auto_pause_high_reversal_offers: raw.auto_pause_high_reversal_offers !== false,
+      offer_reversal_min_conversions: clampInt(raw.offer_reversal_min_conversions, 5, 3, 50),
+      offer_reversal_rate_threshold_percent: clampInt(raw.offer_reversal_rate_threshold_percent, 40, 15, 90),
+      auto_flag_chargeback_users: raw.auto_flag_chargeback_users !== false,
+      user_reversal_review_threshold: clampInt(raw.user_reversal_review_threshold, 2, 1, 10),
+      telegram_admin_alerts_enabled: raw.telegram_admin_alerts_enabled !== false,
+      telegram_alert_chat_ids: Array.from(new Set(rawChatIds)).slice(0, 10),
     };
     CONFIG_CACHE = { value: merged, expiresAt: Date.now() + 60_000 };
     return merged;
@@ -577,6 +642,50 @@ export async function enforceVpnPolicy(
         context,
         message: errObj?.message ?? String(logErr),
       });
+    }
+
+    if (userId && typeof supabaseAdmin?.rpc === "function") {
+      try {
+        const cfg = await loadAntiFraudConfig(supabaseAdmin);
+        const { data: escRes, error: escErr } = await supabaseAdmin.rpc("record_vpn_strike_and_evaluate", {
+          p_user_id: userId,
+          p_ip_hash: result.ipHash,
+          p_context: context,
+          p_risk_score: Math.round(Number(result.riskScore || 0)),
+          p_is_tor: Boolean(result.isTor),
+          p_reason: result.reason || "VPN/Proxy detected",
+          p_auto_escalate: cfg.auto_escalate_vpn_enabled,
+          p_cooldown_strikes: cfg.vpn_cooldown_strikes_24h,
+          p_cooldown_minutes: cfg.vpn_cooldown_minutes,
+          p_suspend_strikes: cfg.vpn_auto_suspend_strikes_24h,
+          p_suspend_mode: cfg.vpn_auto_suspend_mode,
+        });
+
+        if (!escErr && escRes?.action_taken === "auto_suspended") {
+          const userLabel = escRes.username
+            ? `@${escRes.username}`
+            : `TG:${escRes.telegram_id || userId.slice(0, 8)}`;
+          await notifyAdminsTelegram(cfg, {
+            severity: "critical",
+            title: "Account Auto-Escalated (Repeated VPN)",
+            lines: [
+              `User: ${userLabel}`,
+              `Case ID: #${escRes.case_id || "PV"}`,
+              `24h VPN Strikes: ${escRes.strikes_24h}`,
+              `Status Set: ${escRes.status} (${escRes.suspension_type})`,
+              `Context: ${context}`,
+            ],
+          });
+          throw new AppError(
+            "Repeated VPN or Proxy usage was detected. Your account has been placed under security review.",
+            403,
+            "VPN_DETECTED"
+          );
+        }
+      } catch (escEx: unknown) {
+        if (escEx instanceof AppError) throw escEx;
+        // Graceful fallback when running against mock DBs or before migration push
+      }
     }
 
     throw new AppError(

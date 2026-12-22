@@ -8,9 +8,11 @@ import { validatePositiveAmount, validatePayoutAddress, formatUsdAmount } from "
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { sendUserAlert } from "../_shared/alerts.ts";
-import { enforceVpnPolicy } from "../_shared/vpn-check.ts";
+import { enforceVpnPolicy, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { getCachedSettings } from "../_shared/settings-cache.ts";
+import { runInBackground } from "../_shared/background.ts";
+import { evaluateWithdrawalFraudRisk } from "../_shared/fraud-engine.ts";
 
 Deno.serve(async (req: Request) => {
   const cors = handleCors(req);
@@ -42,6 +44,25 @@ Deno.serve(async (req: Request) => {
     }
 
     await enforceVpnPolicy(supabaseAdmin, req, clientIp, "withdraw", authenticatedUserId);
+
+    // Enforce optional per-user withdrawal freeze (with graceful missing-column fallback)
+    try {
+      const { data: wdFlagRow, error: wdFlagErr } = await supabaseAdmin
+        .from("users")
+        .select("withdrawals_frozen, withdrawals_frozen_reason, fraud_whitelisted")
+        .eq("id", authenticatedUserId)
+        .maybeSingle();
+      if (!wdFlagErr && wdFlagRow?.withdrawals_frozen === true && wdFlagRow?.fraud_whitelisted !== true) {
+        throw new AppError(
+          wdFlagRow.withdrawals_frozen_reason ||
+            "Withdrawals on your account are temporarily held for security review. Please contact support.",
+          403,
+          "WITHDRAWALS_FROZEN"
+        );
+      }
+    } catch (flagEx: unknown) {
+      if (flagEx instanceof AppError) throw flagEx;
+    }
 
     const body = await req.json().catch(() => ({}));
     const { amount, wallet_address, method, user_uuid, idempotency_key } = body;
@@ -188,6 +209,18 @@ Deno.serve(async (req: Request) => {
       ctaLabel: "💰 View Wallet",
       metadata: { withdrawal_id: dbResult.withdrawal_id, method, amount: cleanAmount },
     });
+
+    runInBackground(async () => {
+      const fullFraudCfg = await loadAntiFraudConfig(supabaseAdmin);
+      await evaluateWithdrawalFraudRisk(
+        supabaseAdmin,
+        authenticatedUserId,
+        String(dbResult.withdrawal_id),
+        cleanAmount,
+        String(method),
+        fullFraudCfg
+      );
+    }, "evaluate_withdrawal_risk");
 
     return successResponse({
       message: "Withdrawal request submitted successfully and queued for review.",

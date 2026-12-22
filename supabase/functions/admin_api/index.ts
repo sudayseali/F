@@ -12,7 +12,8 @@ import { AdminRole, hasPermission } from "../_shared/permissions.ts";
 import { sendUserAlert, notifyReferrerOfCommission, broadcastNewTaskAlert } from "../_shared/alerts.ts";
 import { getAllProviderStatuses } from "../_shared/providers/registry.ts";
 import { syncAllEnabledProviders, syncProviderOffers } from "../_shared/offers/sync-engine.ts";
-import { getVpnSecretsStatus, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
+import { clearVpnCheckCaches, getVpnSecretsStatus, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
+import { notifyAdminsTelegram, resolveAdminAlertChatIds } from "../_shared/fraud-engine.ts";
 import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_shared/channel-check.ts";
 import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from "../_shared/advertiser/bot-ui.ts";
 import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
@@ -552,6 +553,28 @@ Deno.serve(async (req: Request) => {
         offer_title: c.offer_title ?? c.offer?.title ?? null,
       }));
 
+      let riskProfile: Record<string, unknown> | null = null;
+      let recentFraudEvents: any[] = [];
+      try {
+        const [riskRes, eventsRes] = await Promise.all([
+          supabaseAdmin.rpc("get_admin_users_risk_batch", { p_user_ids: [userId] }),
+          supabaseAdmin
+            .from("user_fraud_events")
+            .select("id, event_type, context, country_code, prev_country_code, risk_score, details, created_at")
+            .eq("user_id", userId)
+            .order("created_at", { ascending: false })
+            .limit(15),
+        ]);
+        if (!riskRes.error && Array.isArray(riskRes.data) && riskRes.data.length > 0) {
+          riskProfile = riskRes.data[0];
+        }
+        if (!eventsRes.error && Array.isArray(eventsRes.data)) {
+          recentFraudEvents = eventsRes.data;
+        }
+      } catch {
+        // Non-fatal pre-migration fallback
+      }
+
       return successResponse({
         user: normalizedUser,
         transactions: normalizedTransactions,
@@ -563,6 +586,8 @@ Deno.serve(async (req: Request) => {
         adminNotes,
         vpnBlocks7dCount: Number(vpnBlocks7dCount || 0),
         submissionStats: subStats,
+        riskProfile,
+        recentFraudEvents,
       }, 200, req);
     }
 
@@ -896,9 +921,40 @@ Deno.serve(async (req: Request) => {
         }
       }
 
+      const riskByUserId = new Map<string, any>();
+      if (uniqueUserIds.length > 0) {
+        try {
+          const { data: riskRows, error: riskErr } = await supabaseAdmin.rpc("get_admin_users_risk_batch", {
+            p_user_ids: uniqueUserIds,
+          });
+          if (!riskErr && Array.isArray(riskRows)) {
+            for (const rr of riskRows) {
+              if (rr?.user_id) riskByUserId.set(String(rr.user_id), rr);
+            }
+          }
+        } catch {
+          // Pre-migration fallback
+        }
+      }
+
       const normalizedWithdrawals = wdList.map((w: any) => {
         const normAddr = String(w.wallet_address || "").trim().toLowerCase();
         const sharedUsers = normAddr ? walletUserMap.get(normAddr)?.size || 1 : 0;
+        const vpnBlocks = w.user_id ? vpnBlockCountMap.get(w.user_id) || 0 : 0;
+        const liveRisk = w.user_id ? riskByUserId.get(String(w.user_id)) : null;
+        const computedScore = liveRisk
+          ? Number(liveRisk.risk_score || 0)
+          : typeof w.risk_score === "number"
+          ? w.risk_score
+          : Math.min(100, vpnBlocks * 15 + (sharedUsers >= 2 ? 30 : 0));
+        const computedLevel = liveRisk?.risk_level || (
+          computedScore >= 80 ? "critical" : computedScore >= 60 ? "high" : computedScore >= 30 ? "medium" : "low"
+        );
+        const computedReasons = Array.isArray(liveRisk?.risk_reasons)
+          ? liveRisk.risk_reasons
+          : Array.isArray(w.risk_flags)
+          ? w.risk_flags
+          : [];
         return {
           ...w,
           destination_address: w.destination_address ?? w.wallet_address ?? null,
@@ -906,8 +962,12 @@ Deno.serve(async (req: Request) => {
           username: w.username ?? w.user?.username ?? null,
           first_name: w.first_name ?? w.user?.first_name ?? null,
           telegram_id: w.telegram_id ?? w.user?.telegram_id ?? null,
-          shared_wallet_user_count: sharedUsers,
-          recent_vpn_blocks: w.user_id ? vpnBlockCountMap.get(w.user_id) || 0 : 0,
+          shared_wallet_user_count: liveRisk?.shared_wallet_count ?? sharedUsers,
+          recent_vpn_blocks: liveRisk?.vpn_strikes_7d ?? vpnBlocks,
+          risk_score: computedScore,
+          risk_level: computedLevel,
+          risk_reasons: computedReasons,
+          fraud_whitelisted: Boolean(liveRisk?.fraud_whitelisted),
           user: w.user
             ? {
                 ...w.user,
@@ -2555,7 +2615,7 @@ Deno.serve(async (req: Request) => {
         await Promise.all([
           supabaseAdmin.from("offer_clicks").select("*", { count: "exact", head: true }),
           supabaseAdmin.from("offers").select("*", { count: "exact", head: true }).eq("is_active", true),
-          supabaseAdmin.from("offer_completions").select("provider_reward, user_reward, payvora_commission, status, reversed_amount"),
+          supabaseAdmin.from("offer_completions").select("offer_id, provider_reward, user_reward, payvora_commission, status, reversed_amount"),
           supabaseAdmin.from("offer_disputes").select("*", { count: "exact", head: true }).in("status", ["open", "investigating"]),
         ]);
 
@@ -2564,15 +2624,53 @@ Deno.serve(async (req: Request) => {
       let totalNetMargin = 0;
       let totalReversedCount = 0;
       const allComps = completions || [];
+      const offerAgg = new Map<string, { total: number; reversed: number }>();
 
       for (const c of allComps) {
         totalProviderPayout += Number(c.provider_reward || 0);
         totalUserRewards += Number(c.user_reward || 0);
         totalNetMargin += Number(c.payvora_commission || 0);
-        if (c.status === "reversed" || c.status === "partially_reversed") {
+        const isRev = c.status === "reversed" || c.status === "partially_reversed";
+        if (isRev) {
           totalReversedCount++;
         }
+        if (c.offer_id) {
+          const entry = offerAgg.get(c.offer_id) || { total: 0, reversed: 0 };
+          entry.total++;
+          if (isRev) entry.reversed++;
+          offerAgg.set(c.offer_id, entry);
+        }
       }
+
+      const riskyOfferIds = Array.from(offerAgg.entries())
+        .filter(([, v]) => v.reversed > 0)
+        .sort((a, b) => b[1].reversed - a[1].reversed)
+        .slice(0, 15)
+        .map(([id]) => id);
+
+      const offerMetaMap = new Map<string, { title: string; is_active: boolean }>();
+      if (riskyOfferIds.length > 0) {
+        const { data: offMeta } = await supabaseAdmin
+          .from("offers")
+          .select("id, title, is_active")
+          .in("id", riskyOfferIds);
+        for (const om of offMeta || []) {
+          offerMetaMap.set(om.id, { title: om.title, is_active: Boolean(om.is_active) });
+        }
+      }
+
+      const topReversedOffers = riskyOfferIds.map((id) => {
+        const agg = offerAgg.get(id)!;
+        const meta = offerMetaMap.get(id);
+        return {
+          offer_id: id,
+          title: meta?.title || id,
+          is_active: meta?.is_active ?? true,
+          total_conversions: agg.total,
+          reversed_count: agg.reversed,
+          reversal_rate_percent: agg.total > 0 ? Math.round((agg.reversed / agg.total) * 10000) / 100 : 0,
+        };
+      });
 
       return successResponse({
         analytics: {
@@ -2585,6 +2683,7 @@ Deno.serve(async (req: Request) => {
           totalNetMargin: Math.round(totalNetMargin * 100) / 100,
           openDisputes: openDisputes || 0,
         },
+        topReversedOffers,
       }, 200, req);
     }
 
@@ -2640,7 +2739,12 @@ Deno.serve(async (req: Request) => {
 
       return successResponse({
         config,
-        secretsStatus: getVpnSecretsStatus(),
+        secretsStatus: {
+          ...getVpnSecretsStatus(),
+          telegramBotConfigured: Boolean((Deno.env.get("TELEGRAM_BOT_TOKEN") || "").trim()),
+          envAlertChatIdsConfigured: Boolean((Deno.env.get("ADMIN_ALERT_CHAT_IDS") || "").trim()),
+          resolvedAlertRecipientsCount: resolveAdminAlertChatIds(config).length,
+        },
         recentVpnBlocks,
       }, 200, req);
     }
@@ -2649,15 +2753,28 @@ Deno.serve(async (req: Request) => {
       const admin = await verifyAdminRequest(req, "manage_settings");
       const current = await loadAntiFraudConfig(supabaseAdmin, true);
 
+      const clampInt = (val: unknown, fallback: number, min: number, max: number) => {
+        if (val === undefined || val === null) return fallback;
+        const n = parseInt(String(val), 10);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+      };
+
+      const sanitizedChatIds = Array.isArray(body.telegram_alert_chat_ids)
+        ? Array.from(
+            new Set(
+              body.telegram_alert_chat_ids
+                .map((c: unknown) => String(c || "").trim())
+                .filter((c: string) => /^-?\d{5,20}$/.test(c))
+            )
+          ).slice(0, 10)
+        : current.telegram_alert_chat_ids;
+
       const updated = {
         vpn_detection_enabled:
           typeof body.vpn_detection_enabled === "boolean"
             ? body.vpn_detection_enabled
             : current.vpn_detection_enabled,
-        max_daily_withdrawals:
-          body.max_daily_withdrawals !== undefined
-            ? Math.min(20, Math.max(1, parseInt(String(body.max_daily_withdrawals), 10) || 3))
-            : current.max_daily_withdrawals,
+        max_daily_withdrawals: clampInt(body.max_daily_withdrawals, current.max_daily_withdrawals, 1, 50),
         block_vpn_on_offers:
           typeof body.block_vpn_on_offers === "boolean" ? body.block_vpn_on_offers : current.block_vpn_on_offers,
         block_vpn_on_tasks:
@@ -2670,12 +2787,85 @@ Deno.serve(async (req: Request) => {
           typeof body.block_vpn_on_auth === "boolean" ? body.block_vpn_on_auth : current.block_vpn_on_auth,
         block_hosting_ips:
           typeof body.block_hosting_ips === "boolean" ? body.block_hosting_ips : current.block_hosting_ips,
-        vpn_risk_threshold:
-          body.vpn_risk_threshold !== undefined
-            ? Math.min(100, Math.max(20, parseInt(String(body.vpn_risk_threshold), 10) || 66))
-            : current.vpn_risk_threshold,
+        vpn_risk_threshold: clampInt(body.vpn_risk_threshold, current.vpn_risk_threshold, 20, 100),
         strict_fail_closed:
           typeof body.strict_fail_closed === "boolean" ? body.strict_fail_closed : current.strict_fail_closed,
+        auto_escalate_vpn_enabled:
+          typeof body.auto_escalate_vpn_enabled === "boolean"
+            ? body.auto_escalate_vpn_enabled
+            : current.auto_escalate_vpn_enabled,
+        vpn_cooldown_strikes_24h: clampInt(body.vpn_cooldown_strikes_24h, current.vpn_cooldown_strikes_24h, 2, 20),
+        vpn_cooldown_minutes: clampInt(body.vpn_cooldown_minutes, current.vpn_cooldown_minutes, 15, 1440),
+        vpn_auto_suspend_strikes_24h: clampInt(
+          body.vpn_auto_suspend_strikes_24h,
+          current.vpn_auto_suspend_strikes_24h,
+          3,
+          50
+        ),
+        vpn_auto_suspend_mode:
+          body.vpn_auto_suspend_mode === "temporary_24h"
+            ? "temporary_24h"
+            : body.vpn_auto_suspend_mode === "under_review"
+            ? "under_review"
+            : current.vpn_auto_suspend_mode,
+        country_hopping_detection_enabled:
+          typeof body.country_hopping_detection_enabled === "boolean"
+            ? body.country_hopping_detection_enabled
+            : current.country_hopping_detection_enabled,
+        country_hopping_block_enabled:
+          typeof body.country_hopping_block_enabled === "boolean"
+            ? body.country_hopping_block_enabled
+            : current.country_hopping_block_enabled,
+        country_hopping_window_hours: clampInt(
+          body.country_hopping_window_hours,
+          current.country_hopping_window_hours,
+          1,
+          24
+        ),
+        country_hopping_distinct_24h_limit: clampInt(
+          body.country_hopping_distinct_24h_limit,
+          current.country_hopping_distinct_24h_limit,
+          2,
+          10
+        ),
+        risk_scoring_enabled:
+          typeof body.risk_scoring_enabled === "boolean" ? body.risk_scoring_enabled : current.risk_scoring_enabled,
+        auto_hold_high_risk_withdrawals:
+          typeof body.auto_hold_high_risk_withdrawals === "boolean"
+            ? body.auto_hold_high_risk_withdrawals
+            : current.auto_hold_high_risk_withdrawals,
+        high_risk_threshold: clampInt(body.high_risk_threshold, current.high_risk_threshold, 20, 95),
+        auto_pause_high_reversal_offers:
+          typeof body.auto_pause_high_reversal_offers === "boolean"
+            ? body.auto_pause_high_reversal_offers
+            : current.auto_pause_high_reversal_offers,
+        offer_reversal_min_conversions: clampInt(
+          body.offer_reversal_min_conversions,
+          current.offer_reversal_min_conversions,
+          3,
+          50
+        ),
+        offer_reversal_rate_threshold_percent: clampInt(
+          body.offer_reversal_rate_threshold_percent,
+          current.offer_reversal_rate_threshold_percent,
+          15,
+          90
+        ),
+        auto_flag_chargeback_users:
+          typeof body.auto_flag_chargeback_users === "boolean"
+            ? body.auto_flag_chargeback_users
+            : current.auto_flag_chargeback_users,
+        user_reversal_review_threshold: clampInt(
+          body.user_reversal_review_threshold,
+          current.user_reversal_review_threshold,
+          1,
+          10
+        ),
+        telegram_admin_alerts_enabled:
+          typeof body.telegram_admin_alerts_enabled === "boolean"
+            ? body.telegram_admin_alerts_enabled
+            : current.telegram_admin_alerts_enabled,
+        telegram_alert_chat_ids: sanitizedChatIds,
       };
 
       const { error: cfgErr } = await supabaseAdmin
@@ -2684,12 +2874,14 @@ Deno.serve(async (req: Request) => {
           {
             key: "anti_fraud_config",
             value: updated,
-            description: "Multi-layer VPN, Proxy, and anti-fraud controls",
+            description: "Multi-layer VPN, Proxy, auto-escalation, and anti-fraud controls",
             updated_at: new Date().toISOString(),
           },
           { onConflict: "key" }
         );
       if (cfgErr) throw cfgErr;
+
+      clearVpnCheckCaches();
 
       await logAuditEvent({
         actorId: admin.id,
@@ -2703,7 +2895,12 @@ Deno.serve(async (req: Request) => {
 
       return successResponse({
         config: updated,
-        secretsStatus: getVpnSecretsStatus(),
+        secretsStatus: {
+          ...getVpnSecretsStatus(),
+          telegramBotConfigured: Boolean((Deno.env.get("TELEGRAM_BOT_TOKEN") || "").trim()),
+          envAlertChatIdsConfigured: Boolean((Deno.env.get("ADMIN_ALERT_CHAT_IDS") || "").trim()),
+          resolvedAlertRecipientsCount: resolveAdminAlertChatIds(updated).length,
+        },
       }, 200, req);
     }
 
@@ -3742,6 +3939,208 @@ Deno.serve(async (req: Request) => {
       });
 
       return successResponse({ cleared: true, deletedCount: deletedAll?.length || 0 }, 200, req);
+    }
+
+    if (action === "get_fraud_risk_queue") {
+      await verifyAdminRequest(req, "manage_users");
+      const limit = Math.min(100, Math.max(5, parseInt(String(body.limit ?? url.searchParams.get("limit") ?? "50"), 10) || 50));
+      const minScore = Math.min(100, Math.max(0, parseInt(String(body.minScore ?? url.searchParams.get("minScore") ?? "15"), 10) || 15));
+      const includeWhitelisted = Boolean(body.includeWhitelisted ?? (url.searchParams.get("includeWhitelisted") === "true"));
+      const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+
+      const [queueRes, vpn24hRes, autoRev24hRes, cooldownsRes, frozenRes] = await Promise.all([
+        supabaseAdmin.rpc("get_admin_user_risk_queue", {
+          p_limit: limit,
+          p_min_score: minScore,
+          p_include_whitelisted: includeWhitelisted,
+        }),
+        supabaseAdmin
+          .from("audit_logs")
+          .select("id", { count: "exact", head: true })
+          .eq("action", "vpn_access_blocked")
+          .gte("created_at", since24hIso),
+        supabaseAdmin
+          .from("audit_logs")
+          .select("id", { count: "exact", head: true })
+          .eq("action", "vpn_auto_escalated_review")
+          .gte("created_at", since24hIso),
+        supabaseAdmin
+          .from("users")
+          .select("id", { count: "exact", head: true })
+          .gt("offer_cooldown_until", new Date().toISOString()),
+        supabaseAdmin
+          .from("users")
+          .select("id", { count: "exact", head: true })
+          .eq("withdrawals_frozen", true),
+      ]);
+
+      if (queueRes.error) throw queueRes.error;
+      const items = Array.isArray(queueRes.data) ? queueRes.data : [];
+      const highRiskCount = items.filter((u: any) => Number(u.risk_score || 0) >= 60).length;
+
+      return successResponse(
+        {
+          users: items,
+          summary: {
+            vpnBlocks24h: Number(vpn24hRes.count || 0),
+            autoEscalated24h: Number(autoRev24hRes.count || 0),
+            activeCooldowns: Number(cooldownsRes.count || 0),
+            frozenWithdrawalsUsers: Number(frozenRes.count || 0),
+            highRiskUsersCount: highRiskCount,
+          },
+        },
+        200,
+        req
+      );
+    }
+
+    if (action === "whitelist_user_fraud") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const userId = String(body.userId || "").trim();
+      if (!isValidUuid(userId)) {
+        throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
+      }
+      const whitelisted = body.whitelisted !== false;
+      const note = sanitizeString(body.note || (whitelisted ? "Marked safe by admin" : "Removed from fraud whitelist"), 250);
+
+      const updatePayload: Record<string, unknown> = {
+        fraud_whitelisted: whitelisted,
+        fraud_whitelisted_at: whitelisted ? new Date().toISOString() : null,
+        fraud_whitelisted_by: whitelisted ? admin.id : null,
+        fraud_whitelist_note: whitelisted ? note : null,
+      };
+      if (whitelisted) {
+        updatePayload.offer_cooldown_until = null;
+        updatePayload.offer_cooldown_reason = null;
+        updatePayload.withdrawals_frozen = false;
+        updatePayload.withdrawals_frozen_reason = null;
+      }
+
+      const { data: updatedUser, error } = await supabaseAdmin
+        .from("users")
+        .update(updatePayload)
+        .eq("id", userId)
+        .select("id, username, fraud_whitelisted, offer_cooldown_until, withdrawals_frozen")
+        .maybeSingle();
+      if (error) throw error;
+      if (!updatedUser) throw new AppError("User not found.", 404, "USER_NOT_FOUND");
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: whitelisted ? "user_fraud_whitelisted" : "user_fraud_whitelist_removed",
+        targetType: "user",
+        targetId: userId,
+        details: { whitelisted, note },
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ user: updatedUser }, 200, req);
+    }
+
+    if (action === "set_user_withdrawals_frozen") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const userId = String(body.userId || "").trim();
+      if (!isValidUuid(userId)) {
+        throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
+      }
+      const frozen = body.frozen !== false;
+      const reason = sanitizeString(
+        body.reason || (frozen ? "Withdrawals held for security review" : "Withdrawals unfrozen by admin"),
+        250
+      );
+
+      const { data: updatedUser, error } = await supabaseAdmin
+        .from("users")
+        .update({
+          withdrawals_frozen: frozen,
+          withdrawals_frozen_reason: frozen ? reason : null,
+        })
+        .eq("id", userId)
+        .select("id, username, withdrawals_frozen, withdrawals_frozen_reason")
+        .maybeSingle();
+      if (error) throw error;
+      if (!updatedUser) throw new AppError("User not found.", 404, "USER_NOT_FOUND");
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: frozen ? "user_withdrawals_frozen" : "user_withdrawals_unfrozen",
+        targetType: "user",
+        targetId: userId,
+        details: { frozen, reason },
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ user: updatedUser }, 200, req);
+    }
+
+    if (action === "clear_user_cooldown") {
+      const admin = await verifyAdminRequest(req, "manage_users");
+      const userId = String(body.userId || "").trim();
+      if (!isValidUuid(userId)) {
+        throw new AppError("Valid userId is required.", 400, "INVALID_USER_ID");
+      }
+
+      const { data: updatedUser, error } = await supabaseAdmin
+        .from("users")
+        .update({
+          offer_cooldown_until: null,
+          offer_cooldown_reason: null,
+        })
+        .eq("id", userId)
+        .select("id, username, offer_cooldown_until")
+        .maybeSingle();
+      if (error) throw error;
+      if (!updatedUser) throw new AppError("User not found.", 404, "USER_NOT_FOUND");
+
+      await logAuditEvent({
+        actorId: admin.id,
+        actorType: "admin",
+        action: "user_offer_cooldown_cleared",
+        targetType: "user",
+        targetId: userId,
+        details: {},
+        ipAddress: clientIp,
+      });
+
+      return successResponse({ user: updatedUser }, 200, req);
+    }
+
+    if (action === "test_telegram_admin_alert") {
+      const admin = await verifyAdminRequest(req, "manage_settings");
+      const cfg = await loadAntiFraudConfig(supabaseAdmin, true);
+      const chatIds = resolveAdminAlertChatIds(cfg);
+      if (chatIds.length === 0) {
+        throw new AppError(
+          "No Telegram admin chat IDs configured. Add chat IDs in Anti-Fraud Settings or set ADMIN_ALERT_CHAT_IDS secret.",
+          400,
+          "NO_ALERT_CHAT_IDS"
+        );
+      }
+
+      const res = await notifyAdminsTelegram(
+        { ...cfg, telegram_admin_alerts_enabled: true },
+        {
+          severity: "info",
+          title: "Test Alert from Payvora Admin",
+          lines: [
+            `Triggered by: ${admin.email}`,
+            `Recipients: ${chatIds.length}`,
+            `Timestamp: ${new Date().toISOString()}`,
+          ],
+        }
+      );
+
+      return successResponse(
+        {
+          sent: res.sent,
+          configured: res.configured,
+          recipientCount: chatIds.length,
+        },
+        200,
+        req
+      );
     }
 
     if (action === "send_admin_broadcast") {

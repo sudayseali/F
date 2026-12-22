@@ -1437,6 +1437,391 @@ async function runOffersEngineTests() {
   }
 
   // --------------------------------------------------------------------------
+  // TEST 18..22: Anti-Fraud Automation Modules, Toggles & Guards
+  // --------------------------------------------------------------------------
+  {
+    const {
+      loadAntiFraudConfig,
+      clearVpnCheckCaches,
+      enforceVpnPolicy,
+      DEFAULT_ANTI_FRAUD_CONFIG,
+    } = await import("../supabase/functions/_shared/vpn-check.ts");
+    const {
+      resolveAdminAlertChatIds,
+      notifyAdminsTelegram,
+      enforceOfferCooldownPolicy,
+      runAutoCountryHoppingCheck,
+      evaluateWithdrawalFraudRisk,
+      runPostbackReversalGuards,
+    } = await import("../supabase/functions/_shared/fraud-engine.ts");
+
+    const originalFetch = globalThis.fetch;
+    const savedBotToken = TEST_ENV.TELEGRAM_BOT_TOKEN;
+    const savedAlertChats = TEST_ENV.ADMIN_ALERT_CHAT_IDS;
+    const savedPcKey = TEST_ENV.PROXYCHECK_KEY;
+
+    // OFFER-18: New AntiFraudConfig toggles load properly & respect OFF states
+    {
+      clearVpnCheckCaches();
+      const customCfg = {
+        ...DEFAULT_ANTI_FRAUD_CONFIG,
+        auto_escalate_vpn_enabled: false,
+        country_hopping_detection_enabled: false,
+        country_hopping_block_enabled: false,
+        risk_scoring_enabled: false,
+        auto_hold_high_risk_withdrawals: false,
+        auto_pause_high_reversal_offers: false,
+        auto_flag_chargeback_users: false,
+        telegram_admin_alerts_enabled: false,
+        telegram_alert_chat_ids: ["123456789", "invalid-id", "-1001234567890", "123456789"],
+      };
+      const mockDb = {
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { value: customCfg }, error: null }),
+            }),
+          }),
+        }),
+      };
+
+      const loaded = await loadAntiFraudConfig(mockDb as any, true);
+      TEST_ENV.ADMIN_ALERT_CHAT_IDS = "999888777";
+      const chatIds = resolveAdminAlertChatIds(loaded);
+      TEST_ENV.TELEGRAM_BOT_TOKEN = "123:test_bot_token";
+      const suppressedAlert = await notifyAdminsTelegram(loaded, {
+        severity: "info",
+        title: "Should Be Suppressed",
+        lines: ["test"],
+      });
+
+      const passed =
+        loaded.auto_escalate_vpn_enabled === false &&
+        loaded.country_hopping_detection_enabled === false &&
+        loaded.risk_scoring_enabled === false &&
+        loaded.auto_pause_high_reversal_offers === false &&
+        loaded.telegram_admin_alerts_enabled === false &&
+        loaded.telegram_alert_chat_ids.length === 2 &&
+        chatIds.length === 3 &&
+        chatIds.includes("999888777") &&
+        suppressedAlert.sent === 0 &&
+        suppressedAlert.configured === false;
+
+      recordTest(
+        "OFFER-18",
+        "AntiFraudConfig new toggles clamp/sanitize chat IDs and respect OFF switch for alerts",
+        "Anti-Fraud Controls",
+        passed,
+        "2 sanitized DB chat IDs + env chat ID merged, alert suppressed when disabled",
+        `dbChats=${loaded.telegram_alert_chat_ids.length}, merged=${chatIds.length}, sentWhenOff=${suppressedAlert.sent}`
+      );
+    }
+
+    // OFFER-19: VPN auto-escalation RPC & HTML-escaped Telegram alert
+    {
+      clearVpnCheckCaches();
+      TEST_ENV.PROXYCHECK_KEY = "test_proxycheck_key";
+      TEST_ENV.TELEGRAM_BOT_TOKEN = "123:test_bot_token";
+      TEST_ENV.ADMIN_ALERT_CHAT_IDS = "555666777";
+
+      const rpcCalls: Array<{ name: string; args: any }> = [];
+      const tgBodies: string[] = [];
+
+      const mockDb = {
+        from: (table: string) => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () =>
+                table === "app_settings"
+                  ? {
+                      data: {
+                        value: {
+                          ...DEFAULT_ANTI_FRAUD_CONFIG,
+                          auto_escalate_vpn_enabled: true,
+                          vpn_auto_suspend_strikes_24h: 5,
+                          telegram_admin_alerts_enabled: true,
+                        },
+                      },
+                      error: null,
+                    }
+                  : { data: null, error: null },
+              gt: () => ({
+                maybeSingle: async () => ({
+                  data: {
+                    is_vpn: true,
+                    is_proxy: false,
+                    is_tor: false,
+                    is_hosting: false,
+                    risk_score: 95,
+                    country_code: "DE",
+                    asn: "AS20473",
+                    reason: "VPN detected",
+                  },
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+          insert: async () => ({ error: null }),
+        }),
+        rpc: async (name: string, args: any) => {
+          rpcCalls.push({ name, args });
+          return {
+            data: {
+              action_taken: "auto_suspended",
+              strikes_24h: 5,
+              status: "under_review",
+              suspension_type: "under_review",
+              case_id: "PV-ABC12",
+              username: "bad<script>user",
+              telegram_id: 777111,
+            },
+            error: null,
+          };
+        },
+      };
+
+      globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+        if (init?.body) tgBodies.push(String(init.body));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+
+      let errMsg = "";
+      let errCode = "";
+      try {
+        await enforceVpnPolicy(mockDb as any, new Request("https://x.test"), "185.220.101.4", "offer_click", "u-escalate");
+      } catch (e: any) {
+        errMsg = e?.message || "";
+        errCode = e?.code || "";
+      }
+
+      const tgPayload = tgBodies[0] ? JSON.parse(tgBodies[0]) : null;
+      const passed =
+        rpcCalls.length === 1 &&
+        rpcCalls[0].name === "record_vpn_strike_and_evaluate" &&
+        rpcCalls[0].args.p_auto_escalate === true &&
+        errCode === "VPN_DETECTED" &&
+        errMsg.includes("security review") &&
+        Boolean(tgPayload?.text?.includes("@bad&lt;script&gt;user")) &&
+        !tgPayload?.text?.includes("<script>");
+
+      recordTest(
+        "OFFER-19",
+        "VPN auto-escalation invokes strike RPC, updates denial message & HTML-escapes Telegram alerts",
+        "VPN Escalation",
+        passed,
+        "RPC called, review message returned, Telegram HTML safely escaped",
+        `rpc=${rpcCalls[0]?.name}, code=${errCode}, escaped=${Boolean(tgPayload?.text?.includes("&lt;script&gt;"))}`
+      );
+    }
+
+    // OFFER-20: Offer Cooldown blocks normal user, bypasses whitelisted user & OFF toggles
+    {
+      const futureIso = new Date(Date.now() + 45 * 60_000).toISOString();
+      const buildCooldownDb = (whitelisted: boolean) => ({
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  offer_cooldown_until: futureIso,
+                  offer_cooldown_reason: "VPN strikes",
+                  fraud_whitelisted: whitelisted,
+                },
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      });
+
+      let blockedCode = "";
+      try {
+        await enforceOfferCooldownPolicy(buildCooldownDb(false), "u-1", DEFAULT_ANTI_FRAUD_CONFIG);
+      } catch (e: any) {
+        blockedCode = e?.code || "";
+      }
+
+      let whitelistedAllowed = true;
+      try {
+        await enforceOfferCooldownPolicy(buildCooldownDb(true), "u-2", DEFAULT_ANTI_FRAUD_CONFIG);
+      } catch {
+        whitelistedAllowed = false;
+      }
+
+      let disabledAllowed = true;
+      try {
+        await enforceOfferCooldownPolicy(buildCooldownDb(false), "u-1", {
+          ...DEFAULT_ANTI_FRAUD_CONFIG,
+          auto_escalate_vpn_enabled: false,
+          country_hopping_block_enabled: false,
+        });
+      } catch {
+        disabledAllowed = false;
+      }
+
+      const passed = blockedCode === "OFFER_COOLDOWN_ACTIVE" && whitelistedAllowed && disabledAllowed;
+      recordTest(
+        "OFFER-20",
+        "Offer cooldown blocks active cooldown accounts while respecting fraud_whitelisted & OFF toggles",
+        "Cooldown Guard",
+        passed,
+        "blockedCode=OFFER_COOLDOWN_ACTIVE, whitelisted=allowed, toggleOff=allowed",
+        `blocked=${blockedCode}, whitelistOk=${whitelistedAllowed}, offOk=${disabledAllowed}`
+      );
+    }
+
+    // OFFER-21: Country-Hopping guard soft-flags vs hard-blocks vs disabled toggle
+    {
+      TEST_ENV.TELEGRAM_BOT_TOKEN = "123:test_bot_token";
+      TEST_ENV.ADMIN_ALERT_CHAT_IDS = "555666777";
+      let tgSent = 0;
+      globalThis.fetch = (async () => {
+        tgSent++;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+
+      let rpcCount = 0;
+      const mockHopDb = {
+        rpc: async (_fn: string, args: any) => {
+          rpcCount++;
+          return {
+            data: {
+              hopping_detected: true,
+              blocked: args.p_block_enabled === true,
+              from_country: "SO",
+              to_country: "US",
+              minutes_apart: 8,
+              distinct_countries_24h: 3,
+              username: "hopper",
+            },
+            error: null,
+          };
+        },
+      };
+
+      // Disabled -> zero RPC calls
+      await runAutoCountryHoppingCheck(mockHopDb, "u-h", "US", {
+        ...DEFAULT_ANTI_FRAUD_CONFIG,
+        country_hopping_detection_enabled: false,
+      });
+
+      // Soft detect only -> 1 RPC call, alert sent, NO error thrown
+      let softThrew = false;
+      try {
+        await runAutoCountryHoppingCheck(mockHopDb, "u-h", "US", {
+          ...DEFAULT_ANTI_FRAUD_CONFIG,
+          country_hopping_detection_enabled: true,
+          country_hopping_block_enabled: false,
+        });
+      } catch {
+        softThrew = true;
+      }
+
+      // Hard block -> throws COUNTRY_HOPPING_BLOCKED
+      let hardBlockCode = "";
+      try {
+        await runAutoCountryHoppingCheck(mockHopDb, "u-h", "US", {
+          ...DEFAULT_ANTI_FRAUD_CONFIG,
+          country_hopping_detection_enabled: true,
+          country_hopping_block_enabled: true,
+        });
+      } catch (e: any) {
+        hardBlockCode = e?.code || "";
+      }
+
+      const passed = rpcCount === 2 && !softThrew && hardBlockCode === "COUNTRY_HOPPING_BLOCKED" && tgSent === 2;
+      recordTest(
+        "OFFER-21",
+        "Country-Hopping guard supports OFF bypass, soft detection alerts, and optional hard block",
+        "Geo Guard",
+        passed,
+        "rpcCount=2, softThrew=false, hardBlock=COUNTRY_HOPPING_BLOCKED",
+        `rpc=${rpcCount}, softThrew=${softThrew}, hard=${hardBlockCode}, alerts=${tgSent}`
+      );
+    }
+
+    // OFFER-22: Postback Reversal Kill-Switch + Chargeback Hold + Withdrawal Risk Annotator
+    {
+      TEST_ENV.TELEGRAM_BOT_TOKEN = "123:test_bot_token";
+      TEST_ENV.ADMIN_ALERT_CHAT_IDS = "555666777";
+      let tgCount = 0;
+      globalThis.fetch = (async () => {
+        tgCount++;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+
+      let wdUpdated: any = null;
+      const insertedEvents: any[] = [];
+      const mockGuardDb = {
+        rpc: async (fn: string) => {
+          if (fn === "evaluate_offer_reversal_kill_switch") {
+            return {
+              data: { paused: true, offer_title: "Bad Survey", reversed_count: 4, total_conversions: 5, rate_percent: 80 },
+              error: null,
+            };
+          }
+          if (fn === "evaluate_user_chargeback_guard") {
+            return {
+              data: { triggered: true, frozen_now: true, reversal_count: 2, username: "cb_user" },
+              error: null,
+            };
+          }
+          if (fn === "get_admin_users_risk_batch") {
+            return {
+              data: [{ user_id: "u-cb", risk_score: 85, risk_reasons: ["3 VPN blocks (7d)", "2 offer chargebacks (30d)"], fraud_whitelisted: false, username: "cb_user" }],
+              error: null,
+            };
+          }
+          return { data: null, error: null };
+        },
+        from: (table: string) => ({
+          update: (payload: any) => ({
+            eq: async () => {
+              if (table === "withdrawals") wdUpdated = payload;
+              return { error: null };
+            },
+          }),
+          insert: async (payload: any) => {
+            if (table === "user_fraud_events") insertedEvents.push(payload);
+            return { error: null };
+          },
+        }),
+      };
+
+      await runPostbackReversalGuards(mockGuardDb, {
+        offerId: "off-1",
+        userId: "u-cb",
+        providerName: "Torox",
+        externalTxId: "tx_rev_9",
+        cfg: DEFAULT_ANTI_FRAUD_CONFIG,
+      });
+
+      await evaluateWithdrawalFraudRisk(mockGuardDb, "u-cb", "wd-1", 25, "usdt", DEFAULT_ANTI_FRAUD_CONFIG);
+
+      const passed =
+        tgCount === 3 &&
+        wdUpdated?.risk_score === 85 &&
+        wdUpdated?.is_high_risk === true &&
+        insertedEvents.some((e) => e.event_type === "withdrawal_high_risk");
+
+      recordTest(
+        "OFFER-22",
+        "Offer kill-switch, repeat chargeback freeze, and withdrawal high-risk annotation trigger & alert",
+        "Reversal & Payout Guard",
+        passed,
+        "3 Telegram alerts sent, withdrawal marked high risk (85), event logged",
+        `alerts=${tgCount}, score=${wdUpdated?.risk_score}, highRisk=${wdUpdated?.is_high_risk}`
+      );
+    }
+
+    globalThis.fetch = originalFetch;
+    TEST_ENV.TELEGRAM_BOT_TOKEN = savedBotToken;
+    TEST_ENV.ADMIN_ALERT_CHAT_IDS = savedAlertChats;
+    TEST_ENV.PROXYCHECK_KEY = savedPcKey;
+  }
+
+  // --------------------------------------------------------------------------
   // Summary
   // --------------------------------------------------------------------------
   console.log("\n========================================================");
