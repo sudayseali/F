@@ -2651,6 +2651,47 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 48 (REMED-48): Fix admin_users RLS Recursion, Trigger Perms, Wallet & admin_api Schema Mismatches
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const migSql = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260623000000_fix_admin_users_rls_recursion_and_trigger_perms.sql"),
+      "utf8"
+    );
+    const walletSrc = fs.readFileSync(path.join(process.cwd(), "src/pages/Wallet.tsx"), "utf8");
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+
+    const helperNonRecursive =
+      migSql.includes("CREATE OR REPLACE FUNCTION public.is_active_super_admin()") &&
+      migSql.includes("SECURITY DEFINER") &&
+      migSql.includes("SET search_path = public, pg_temp") &&
+      migSql.includes("OR public.is_active_super_admin()") &&
+      !migSql.includes("SELECT 1 FROM public.admin_users a\n        WHERE a.auth_user_id = auth.uid() AND a.role = 'super_admin' AND a.status = 'active'\n    )\n);");
+
+    const triggerRevoked =
+      migSql.includes("REVOKE EXECUTE ON FUNCTION public.sync_task_pending_completions() FROM PUBLIC, anon, authenticated");
+
+    const walletUsesAdminNote =
+      !walletSrc.includes("rejection_reason") &&
+      walletSrc.includes("id, amount, method, wallet_address, status, tx_hash, admin_note, requested_at, processed_at") &&
+      walletSrc.includes('linkedWithdrawal?.status === "rejected" && linkedWithdrawal?.admin_note');
+
+    const adminJoinsProvider =
+      !adminApiSrc.includes('.select("id, provider_key, offer_id, user_reward, status, created_at, offer:offers(title)")') &&
+      adminApiSrc.includes('.select("id, offer_id, user_reward, status, created_at, offer:offers(title), provider:offer_providers(provider_key, display_name)")');
+
+    const passed = helperNonRecursive && triggerRevoked && walletUsesAdminNote && adminJoinsProvider;
+    recordTest(
+      "REMED-48",
+      "Fix admin_users RLS recursion (42P17), revoke trigger RPC exec, align Wallet.admin_note & admin_api offer_providers join",
+      "Production Audit Fixes",
+      passed,
+      "Non-recursive policy helper, revoked trigger exec, zero nonexistent column queries",
+      `RlsHelper=${helperNonRecursive}, TriggerRevoked=${triggerRevoked}, WalletNote=${walletUsesAdminNote}, ProviderJoin=${adminJoinsProvider}`
+    );
+  }
+
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";

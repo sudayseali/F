@@ -24,7 +24,7 @@ interface WithdrawalMeta {
   wallet_address: string;
   status: string;
   tx_hash?: string | null;
-  rejection_reason?: string | null;
+  admin_note?: string | null;
   requested_at?: string;
   processed_at?: string | null;
 }
@@ -102,7 +102,7 @@ export function Wallet() {
           .order("created_at", { ascending: false }),
         supabase
           .from("withdrawals")
-          .select("id, amount, method, wallet_address, status, tx_hash, rejection_reason, requested_at, processed_at")
+          .select("id, amount, method, wallet_address, status, tx_hash, admin_note, requested_at, processed_at")
           .eq("user_id", user.uuid)
           .order("requested_at", { ascending: false }),
       ]);
@@ -616,10 +616,10 @@ export function Wallet() {
                       </div>
                     )}
 
-                    {linkedWithdrawal?.rejection_reason && (
+                    {linkedWithdrawal?.status === "rejected" && linkedWithdrawal?.admin_note && (
                       <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 text-[11px] text-rose-200 select-text">
                         <span className="font-bold">{t.common.reasonPrefix} </span>
-                        {linkedWithdrawal.rejection_reason}
+                        {linkedWithdrawal.admin_note}
                       </div>
                     )}
                   </div>

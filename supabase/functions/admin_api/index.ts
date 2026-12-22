@@ -431,7 +431,7 @@ Deno.serve(async (req: Request) => {
           .limit(20),
         supabaseAdmin
           .from("offer_completions")
-          .select("id, provider_key, offer_id, user_reward, status, created_at, offer:offers(title)")
+          .select("id, offer_id, user_reward, status, created_at, offer:offers(title), provider:offer_providers(provider_key, display_name)")
           .eq("user_id", userId)
           .order("created_at", { ascending: false })
           .limit(20),
@@ -509,6 +509,8 @@ Deno.serve(async (req: Request) => {
       }));
       const normalizedOfferCompletions = (offerCompletions || []).map((c: any) => ({
         ...c,
+        provider_key: c.provider_key ?? c.provider?.provider_key ?? null,
+        provider_name: c.provider_name ?? c.provider?.display_name ?? null,
         offer_title: c.offer_title ?? c.offer?.title ?? null,
       }));
 
