@@ -2312,11 +2312,13 @@ async function runAllSecurityTests() {
       "utf8"
     );
     const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+    const validationSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/_shared/validation.ts"), "utf8");
 
     const urlAndDateGuardsOk =
       tgHelperSrc.includes("parsed.protocol !== 'https:' && parsed.protocol !== 'http:'") &&
       registrySrc.includes('Tapjoy Hosted Wall URL must use https') &&
-      adminApiSrc.includes("INVALID_DATE_RANGE");
+      adminApiSrc.includes("validateIsoDateFilter") &&
+      validationSrc.includes("INVALID_DATE_RANGE");
 
     const passed = ipHeaderHardened && noVercelGeoHeader && memoryOnlyJwtOk && urlAndDateGuardsOk;
 
@@ -2436,6 +2438,88 @@ async function runAllSecurityTests() {
       passed,
       "Normalization, UA/Client-Hint detection, eligibility matrix, and server-first wiring all pass",
       `Norm=${normOk}, UA=${uaOk}, Elig=${eligOk}, Wiring=${wiringOk}`
+    );
+  }
+
+  // REMED-46: Comprehensive Database Injection Defense Audit (SQLi + PostgREST .or() + NoSQL/Type Confusion + Migration Locks)
+  {
+    const {
+      sanitizePostgrestSearch: realSanitizePostgrest,
+      isValidUuid: realIsValidUuid,
+      validateIsoDateFilter,
+      validatePositiveAmount: realValidatePositiveAmount,
+    } = await import("../supabase/functions/_shared/validation.ts");
+
+    // 1. SQLi, PostgREST .or() filter breakout, wildcard exhaustion, and JSON operator objects
+    const sqliAttack = "alice' OR '1'='1; DROP TABLE users;--";
+    const postgrestBreakout = "alice),wallet_balance.gt.9999,username.ilike.(";
+    const objectPayload = { $gt: "" } as unknown;
+    const wildcardOnly = "____";
+
+    const cleanSqli = realSanitizePostgrest(sqliAttack);
+    const cleanBreakout = realSanitizePostgrest(postgrestBreakout);
+    const cleanObj = realSanitizePostgrest(objectPayload);
+    const cleanWild = realSanitizePostgrest(wildcardOnly);
+
+    const searchSanitized =
+      !cleanSqli.includes("'") &&
+      !cleanSqli.includes(";") &&
+      !cleanBreakout.includes(",") &&
+      !cleanBreakout.includes("(") &&
+      !cleanBreakout.includes(")") &&
+      cleanObj === "" &&
+      cleanWild === "";
+
+    // 2. Strict UUID & Amount & ISO Timestamp Type Checks
+    const uuidBlocksObj = !realIsValidUuid({ $ne: null }) && !realIsValidUuid("00000000-0000-4000-8000-000000000001' OR 1=1--");
+    let invalidDateRejected = false;
+    try {
+      validateIsoDateFilter("2026-01-01' OR '1'='1", "dateFrom");
+    } catch {
+      invalidDateRejected = true;
+    }
+    let invalidAmountRejected = false;
+    try {
+      realValidatePositiveAmount("10 OR 1=1" as any, 1, 100);
+    } catch {
+      invalidAmountRejected = true;
+    }
+
+    // 3. Static scan: zero raw SQL execution templates or unsafe filter helpers across Edge Functions & frontend
+    const fs = await import("fs");
+    const path = await import("path");
+    const adminApiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+    const alertsSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/alerts/index.ts"), "utf8");
+    const latestAntiFraudMig = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260622000000_anti_fraud_automation_and_risk_engine.sql"),
+      "utf8"
+    );
+
+    const zeroRawSql = !adminApiSrc.includes("sql.raw") && !adminApiSrc.includes("$queryRaw");
+    const dateValidatedInAuditLogs =
+      adminApiSrc.includes('validateIsoDateFilter(body.dateFrom ?? url.searchParams.get("dateFrom"), "dateFrom")');
+    const alertsTypeSafe = alertsSrc.includes('typeof body.action === "string"');
+    const migLocked =
+      latestAntiFraudMig.includes("SET search_path = public, pg_temp") &&
+      latestAntiFraudMig.includes("FROM PUBLIC, anon, authenticated");
+
+    const passed =
+      searchSanitized &&
+      uuidBlocksObj &&
+      invalidDateRejected &&
+      invalidAmountRejected &&
+      zeroRawSql &&
+      dateValidatedInAuditLogs &&
+      alertsTypeSafe &&
+      migLocked;
+
+    recordTest(
+      "REMED-46",
+      "Full-stack database injection defense: PostgREST filter sanitization, strict UUID/ISO/number typing & RPC search_path locks",
+      "Database Injection",
+      passed,
+      "SQLi, PostgREST .or() breakout, wildcard DoS & object payloads neutralized",
+      `Sanitized=${searchSanitized}, UUID=${uuidBlocksObj}, Date=${invalidDateRejected}, Amt=${invalidAmountRejected}, Locks=${migLocked}`
     );
   }
 

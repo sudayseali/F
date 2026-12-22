@@ -34,10 +34,10 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = await req.json().catch(() => ({}));
-    const action = body.action || "list";
+    const action = typeof body.action === "string" ? body.action.trim() : body.action === undefined ? "list" : "";
 
     if (action === "list") {
-      const category = body.category;
+      const category = typeof body.category === "string" ? body.category.trim().toLowerCase() : "";
       let query = supabaseAdmin
         .from("user_notifications")
         .select("*")

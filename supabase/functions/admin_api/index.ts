@@ -7,7 +7,7 @@ import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { verifyAdminRequest } from "../_shared/admin-auth.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
-import { validatePositiveAmount, parseTaskRewardToUsd, usdToCoins, formatUsdAmount, formatCoinsAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid } from "../_shared/validation.ts";
+import { validatePositiveAmount, parseTaskRewardToUsd, usdToCoins, formatUsdAmount, formatCoinsAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid, validateIsoDateFilter } from "../_shared/validation.ts";
 import { AdminRole, hasPermission } from "../_shared/permissions.ts";
 import { sendUserAlert, notifyReferrerOfCommission, broadcastNewTaskAlert } from "../_shared/alerts.ts";
 import { getAllProviderStatuses } from "../_shared/providers/registry.ts";
@@ -1910,8 +1910,8 @@ Deno.serve(async (req: Request) => {
       const targetTypeFilter = sanitizeString(body.targetType || url.searchParams.get("targetType") || "", 64);
       const targetIdFilter = sanitizeString(body.targetId || url.searchParams.get("targetId") || "", 128);
       const ipAddressFilter = sanitizeString(body.ipAddress || url.searchParams.get("ipAddress") || "", 64);
-      const dateFrom = body.dateFrom || url.searchParams.get("dateFrom");
-      const dateTo = body.dateTo || url.searchParams.get("dateTo");
+      const dateFrom = validateIsoDateFilter(body.dateFrom ?? url.searchParams.get("dateFrom"), "dateFrom");
+      const dateTo = validateIsoDateFilter(body.dateTo ?? url.searchParams.get("dateTo"), "dateTo");
       const cleanSearch = sanitizePostgrestSearch(body.search || url.searchParams.get("search") || "");
 
       let query = supabaseAdmin
@@ -1919,10 +1919,11 @@ Deno.serve(async (req: Request) => {
         .select("*", { count: "exact" });
 
       if (actionFilter && actionFilter !== "all") {
-        query = query.ilike("action", `%${sanitizePostgrestSearch(actionFilter)}%`);
+        const cleanAction = sanitizePostgrestSearch(actionFilter);
+        if (cleanAction) query = query.ilike("action", `%${cleanAction}%`);
       }
-      if (actorIdFilter && isValidUuid(String(actorIdFilter))) {
-        query = query.eq("actor_id", actorIdFilter);
+      if (actorIdFilter && isValidUuid(actorIdFilter)) {
+        query = query.eq("actor_id", String(actorIdFilter).trim());
       }
       if (actorTypeFilter && actorTypeFilter !== "all") {
         query = query.eq("actor_type", actorTypeFilter);
@@ -1931,15 +1932,17 @@ Deno.serve(async (req: Request) => {
         query = query.eq("target_type", targetTypeFilter);
       }
       if (targetIdFilter) {
-        query = query.ilike("target_id", `%${sanitizePostgrestSearch(targetIdFilter)}%`);
+        const cleanTargetId = sanitizePostgrestSearch(targetIdFilter);
+        if (cleanTargetId) query = query.ilike("target_id", `%${cleanTargetId}%`);
       }
       if (ipAddressFilter) {
-        query = query.ilike("ip_address", `%${sanitizePostgrestSearch(ipAddressFilter)}%`);
+        const cleanIp = sanitizePostgrestSearch(ipAddressFilter);
+        if (cleanIp) query = query.ilike("ip_address", `%${cleanIp}%`);
       }
-      if (dateFrom && typeof dateFrom === "string") {
+      if (dateFrom) {
         query = query.gte("created_at", dateFrom);
       }
-      if (dateTo && typeof dateTo === "string") {
+      if (dateTo) {
         query = query.lte("created_at", dateTo);
       }
       if (cleanSearch) {
@@ -5126,21 +5129,8 @@ Deno.serve(async (req: Request) => {
       const rawLimit = parseInt(String(body.limit || url.searchParams.get("limit") || "250"), 10);
       const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, rawLimit)) : 250;
       const statusFilter = sanitizeString(body.status || url.searchParams.get("status") || "all", 24).toLowerCase();
-      const rawDateFrom = typeof (body.dateFrom || url.searchParams.get("dateFrom")) === "string"
-        ? String(body.dateFrom || url.searchParams.get("dateFrom")).trim()
-        : "";
-      const rawDateTo = typeof (body.dateTo || url.searchParams.get("dateTo")) === "string"
-        ? String(body.dateTo || url.searchParams.get("dateTo")).trim()
-        : "";
-      const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?)?$/;
-      if (rawDateFrom && (!ISO_DATE_RE.test(rawDateFrom) || Number.isNaN(Date.parse(rawDateFrom)))) {
-        throw new AppError("Invalid dateFrom filter format.", 400, "INVALID_DATE_RANGE");
-      }
-      if (rawDateTo && (!ISO_DATE_RE.test(rawDateTo) || Number.isNaN(Date.parse(rawDateTo)))) {
-        throw new AppError("Invalid dateTo filter format.", 400, "INVALID_DATE_RANGE");
-      }
-      const dateFrom = rawDateFrom;
-      const dateTo = rawDateTo;
+      const dateFrom = validateIsoDateFilter(body.dateFrom ?? url.searchParams.get("dateFrom"), "dateFrom");
+      const dateTo = validateIsoDateFilter(body.dateTo ?? url.searchParams.get("dateTo"), "dateTo");
 
       let rows: any[] = [];
       let intelligence: any = null;

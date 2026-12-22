@@ -155,16 +155,35 @@ export function sanitizeString(val: any, maxLength = 500): string {
   return str.replace(/<[^>]*>?/gm, '').slice(0, maxLength);
 }
 
-export function sanitizePostgrestSearch(val: any, maxLength = 64): string {
-  if (val === null || val === undefined) return '';
-  // Allow only safe identifier/name characters so PostgREST .or() filter syntax cannot be injected
-  return String(val)
+export function sanitizePostgrestSearch(val: unknown, maxLength = 64): string {
+  if (typeof val !== 'string' && typeof val !== 'number') return '';
+  // Allow only safe identifier/name characters so PostgREST .or() filter syntax & operator payloads cannot be injected
+  const cleaned = String(val)
     .trim()
     .replace(/[^a-zA-Z0-9 _@.-]/g, '')
     .slice(0, maxLength);
+  // Reject wildcard/punctuation-only queries (e.g. "___" or "...") that trigger broad ILIKE scans
+  if (!cleaned || /^[ _.-]+$/.test(cleaned)) return '';
+  return cleaned;
 }
 
-export function isValidUuid(str: string): boolean {
+export function isValidUuid(str: unknown): boolean {
+  if (typeof str !== 'string') return false;
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  return uuidRegex.test(str);
+  return uuidRegex.test(str.trim());
+}
+
+const ISO_DATE_FILTER_RE = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?)?$/;
+
+export function validateIsoDateFilter(val: unknown, fieldName = 'date'): string {
+  if (val === undefined || val === null || val === '') return '';
+  if (typeof val !== 'string') {
+    throw new AppError(`Invalid ${fieldName} filter format.`, 400, 'INVALID_DATE_RANGE');
+  }
+  const trimmed = val.trim();
+  if (!trimmed) return '';
+  if (!ISO_DATE_FILTER_RE.test(trimmed) || Number.isNaN(Date.parse(trimmed))) {
+    throw new AppError(`Invalid ${fieldName} filter format.`, 400, 'INVALID_DATE_RANGE');
+  }
+  return trimmed;
 }
