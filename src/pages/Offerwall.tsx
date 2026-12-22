@@ -253,6 +253,7 @@ export function Offerwall() {
       return () => tgBackButton.hide(closeWallViewer);
     }
     tgBackButton.hide();
+    return undefined;
   }, [activeWallUrl, closeWallViewer]);
 
   const orderedWalls = useMemo(() => {

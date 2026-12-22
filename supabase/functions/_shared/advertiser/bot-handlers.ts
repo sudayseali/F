@@ -107,7 +107,7 @@ async function writeAdvertiserAuditLog(
 function parseTaskRewardInput(
   rawInput: string,
   t: AdvBotTexts
-): { ok: boolean; usd?: number; error?: string } {
+): { ok: true; usd: number } | { ok: false; error: string } {
   const cleaned = rawInput.trim().toLowerCase();
   if (!cleaned) return { ok: false, error: t.errRewardEmpty };
 
@@ -133,7 +133,7 @@ function parseTaskRewardInput(
 function validateTaskUrlInput(
   raw: string,
   t: AdvBotTexts
-): { ok: boolean; url?: string; error?: string } {
+): { ok: true; url: string } | { ok: false; error: string } {
   const clean = sanitizeString(raw, 300);
   if (!clean) return { ok: false, error: t.errUrlEmpty };
   try {
@@ -1720,7 +1720,7 @@ export async function handleAdvertiserMessage(
 
   if (session.state === "task_enter_url") {
     const urlRes = validateTaskUrlInput(text, t);
-    if (!urlRes.ok) {
+    if ("error" in urlRes) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
         text: `❌ ${escapeHtml(urlRes.error)}`,
@@ -1743,7 +1743,7 @@ export async function handleAdvertiserMessage(
 
   if (session.state === "task_enter_reward") {
     const parsed = parseTaskRewardInput(text, t);
-    if (!parsed.ok) {
+    if ("error" in parsed) {
       await sendLoggedAdvertiserMessage(supabaseAdmin, {
         telegramId: chatId,
         text: `❌ ${escapeHtml(parsed.error)}`,

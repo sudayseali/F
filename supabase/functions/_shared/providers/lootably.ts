@@ -155,7 +155,6 @@ export class LootablyAdapter implements OfferProviderAdapter {
 
     const userId = ctx.params.userID || "";
     const ip = ctx.params.ip || "";
-    const reward = ctx.params.reward || ctx.params.revenue || "";
     const hash = ctx.params.hash || "";
 
     if (!hash || !userId) {

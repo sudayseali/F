@@ -19,7 +19,6 @@ export function Dashboard() {
   const { t } = useI18n();
   const balance = user?.balance || 0;
   const dailyPts = runtimeConfig.dailyCheckInPoints;
-  const dailyUsd = runtimeConfig.dailyCheckInUsd;
   const dailyEnabled = runtimeConfig.dailyCheckInEnabled;
   const referralPct = runtimeConfig.referralBonusPercent;
 

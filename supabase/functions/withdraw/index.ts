@@ -118,10 +118,11 @@ Deno.serve(async (req: Request) => {
     const cleanAmount = validatePositiveAmount(amount, minWithdrawal, 5000.00, 4);
 
     // 3. Validate payment method and address format
-    if (!method || !allowedMethods.includes(String(method).toLowerCase())) {
+    const cleanMethod = typeof method === "string" ? method.trim().toLowerCase() : "";
+    if (!cleanMethod || !allowedMethods.includes(cleanMethod)) {
       throw new AppError("This payment method is currently unavailable.", 400, "INVALID_METHOD");
     }
-    const cleanAddress = validatePayoutAddress(method, wallet_address);
+    const cleanAddress = validatePayoutAddress(cleanMethod, wallet_address);
 
     // 4. Prevent Duplicate Requests: Check for existing pending withdrawal & daily cap
     const since24hIso = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
@@ -165,7 +166,7 @@ Deno.serve(async (req: Request) => {
     const { data: dbResult, error: rpcError } = await supabaseAdmin.rpc("request_withdrawal", {
       user_id_param: authenticatedUserId,
       amount_param: cleanAmount,
-      method: method,
+      method: cleanMethod,
       wallet_address: cleanAddress,
       p_idempotency_key: safeIdempotencyKey,
     });
@@ -187,12 +188,12 @@ Deno.serve(async (req: Request) => {
       action: "withdrawal_requested",
       targetType: "withdrawal",
       targetId: dbResult.withdrawal_id,
-      details: { amount: cleanAmount, method, wallet_address: cleanAddress, idempotencyKey: safeIdempotencyKey },
+      details: { amount: cleanAmount, method: cleanMethod, wallet_address: cleanAddress, idempotencyKey: safeIdempotencyKey },
       ipAddress: clientIp,
     });
 
     const methodLabel =
-      method === "usdt" ? "USDT (TRC20)" : method === "usdt_bep20" ? "USDT (BEP20)" : "TRX (TRC20)";
+      cleanMethod === "usdt" ? "USDT (TRC20)" : cleanMethod === "usdt_bep20" ? "USDT (BEP20)" : "TRX (TRC20)";
     const maskedAddr =
       cleanAddress.length > 12
         ? `${cleanAddress.slice(0, 6)}...${cleanAddress.slice(-4)}`
@@ -207,7 +208,7 @@ Deno.serve(async (req: Request) => {
       amount: cleanAmount,
       actionUrl: "/wallet",
       ctaLabel: "💰 View Wallet",
-      metadata: { withdrawal_id: dbResult.withdrawal_id, method, amount: cleanAmount },
+      metadata: { withdrawal_id: dbResult.withdrawal_id, method: cleanMethod, amount: cleanAmount },
     });
 
     runInBackground(async () => {
@@ -217,7 +218,7 @@ Deno.serve(async (req: Request) => {
         authenticatedUserId,
         String(dbResult.withdrawal_id),
         cleanAmount,
-        String(method),
+        cleanMethod,
         fullFraudCfg
       );
     }, "evaluate_withdrawal_risk");

@@ -539,7 +539,10 @@ Deno.serve(async (req: Request) => {
       throw proofErr;
     }
 
-    const clientHashNorm = isValidSha256Hex(proof_hash) ? String(proof_hash).trim().toLowerCase() : null;
+    const clientHashNorm =
+      typeof proof_hash === "string" && isValidSha256Hex(proof_hash)
+        ? proof_hash.trim().toLowerCase()
+        : null;
     const hashTamperDetected = Boolean(clientHashNorm && clientHashNorm !== verifiedProof.sha256Hex);
 
     // 5. Atomic task slot check, duplicate user/hash prevention & submission creation/resubmission under FOR UPDATE lock

@@ -1956,7 +1956,7 @@ Deno.serve(async (req: Request) => {
 
       if (error) throw error;
 
-      const adminLookup = new Map<string, { email: string; role: string; full_name?: string }>();
+      const adminLookup = new Map<string, { id: string; email: string; role: string; full_name?: string }>();
       for (const a of adminRows || []) {
         if (a.id) adminLookup.set(a.id, a);
         if (a.auth_user_id) adminLookup.set(a.auth_user_id, a);
@@ -2762,9 +2762,9 @@ Deno.serve(async (req: Request) => {
         return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
       };
 
-      const sanitizedChatIds = Array.isArray(body.telegram_alert_chat_ids)
+      const sanitizedChatIds: string[] = Array.isArray(body.telegram_alert_chat_ids)
         ? Array.from(
-            new Set(
+            new Set<string>(
               body.telegram_alert_chat_ids
                 .map((c: unknown) => String(c || "").trim())
                 .filter((c: string) => /^-?\d{5,20}$/.test(c))
@@ -3842,7 +3842,9 @@ Deno.serve(async (req: Request) => {
     if (action === "suspend_fraud_cluster") {
       const admin = await verifyAdminRequest(req, "manage_users");
       const rawIds = Array.isArray(body.userIds) ? body.userIds : [];
-      const validIds = Array.from(new Set(rawIds.map((id: unknown) => String(id || "")).filter((id: string) => isValidUuid(id)))).slice(0, 50);
+      const validIds: string[] = Array.from(
+        new Set<string>(rawIds.map((id: unknown) => String(id || "")).filter((id: string) => isValidUuid(id)))
+      ).slice(0, 50);
 
       if (validIds.length === 0) {
         throw new AppError("Provide at least one valid userId in userIds.", 400, "INVALID_USER_IDS");
@@ -4440,9 +4442,7 @@ Deno.serve(async (req: Request) => {
       const updatedValue: Record<string, unknown> = {
         platform_fee_percent: 5.0,
         advertiser_referral_commission_percent: 10.0,
-        min_task_reward_usd: 0.05,
         max_task_reward_usd: 50.0,
-        min_task_slots: 10,
         max_task_slots: 10000,
         underpayment_tolerance_percent: 1.0,
         auto_credit_overpayments: true,
@@ -4779,8 +4779,8 @@ Deno.serve(async (req: Request) => {
     if (action === "batch_reject_submissions") {
       const admin = await verifyAdminRequest(req, "review_submissions");
       const rawIds = Array.isArray(body.submissionIds) ? body.submissionIds : [];
-      const uniqueIds = Array.from(
-        new Set(rawIds.map((id: unknown) => String(id || "").trim()).filter((id: string) => isValidUuid(id)))
+      const uniqueIds: string[] = Array.from(
+        new Set<string>(rawIds.map((id: unknown) => String(id || "").trim()).filter((id: string) => isValidUuid(id)))
       );
 
       if (uniqueIds.length === 0) {
