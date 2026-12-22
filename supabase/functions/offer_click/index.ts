@@ -22,6 +22,7 @@ import {
   resolveAuthoritativeDevice,
 } from "../_shared/device-targeting.ts";
 import { runInBackground } from "../_shared/background.ts";
+import { isValidCountryIso2 } from "../_shared/country-targeting.ts";
 
 function detectDevice(req: Request, requestedDevice?: string): DeviceType {
   // Server headers (Sec-CH-UA-Platform / User-Agent) are authoritative to prevent client spoofing.
@@ -65,9 +66,12 @@ Deno.serve(async (req: Request) => {
     const providerKey = body.providerKey ? String(body.providerKey).toLowerCase().trim() : null;
     const ipIntelCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
     const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
-    const country = /^[A-Z]{2}$/.test(ipIntelCountry)
+    const isSuspiciousIp = Boolean(
+      vpnCheck.isVpn || vpnCheck.isProxy || vpnCheck.isTor || vpnCheck.isHosting
+    );
+    const country = isValidCountryIso2(ipIntelCountry)
       ? ipIntelCountry
-      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      : isValidCountryIso2(cfCountry)
       ? cfCountry
       : undefined;
 
@@ -77,23 +81,29 @@ Deno.serve(async (req: Request) => {
 
     const device = detectDevice(req, typeof body.device === "string" ? body.device : undefined);
     const authoritativeDevice = resolveAuthoritativeDevice(req);
-    if (authoritativeDevice) {
+    const cleanCountryForProfile = !isSuspiciousIp && isValidCountryIso2(country) ? country : null;
+    if (authoritativeDevice || cleanCountryForProfile) {
       runInBackground(async () => {
         try {
+          const profileUpdate: Record<string, string> = {};
+          if (authoritativeDevice) {
+            profileUpdate.last_device = authoritativeDevice;
+            profileUpdate.last_device_updated_at = new Date().toISOString();
+          }
+          if (cleanCountryForProfile) {
+            profileUpdate.last_country_code = cleanCountryForProfile;
+          }
           const { error: devErr } = await supabaseAdmin
             .from("users")
-            .update({
-              last_device: authoritativeDevice,
-              last_device_updated_at: new Date().toISOString(),
-            })
+            .update(profileUpdate)
             .eq("id", verifiedUser.id);
           if (devErr && devErr.code !== "42703" && devErr.code !== "PGRST204") {
-            console.warn("[OFFER_CLICK_DEVICE_UPDATE_WARN]", devErr.message);
+            console.warn("[OFFER_CLICK_PROFILE_UPDATE_WARN]", devErr.message);
           }
         } catch {
           // Non-blocking freshness update
         }
-      }, "refresh_offer_click_device");
+      }, "refresh_offer_click_device_country");
     }
 
     // ========================================================================

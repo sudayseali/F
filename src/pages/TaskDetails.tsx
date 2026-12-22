@@ -18,6 +18,7 @@ import {
   formatAllowedDevicesText,
   formatDeviceLabel,
   getTaskDeviceBadges,
+  isCountryEligibleForTask,
   isDeviceEligibleForTask,
   MAX_TASK_RESUBMISSION_ATTEMPTS,
 } from "../lib/taskLifecycle";
@@ -46,6 +47,7 @@ interface TaskRecord {
   verification_type?: "manual_screenshot" | "auto_telegram_join" | "auto_cpa_postback" | string;
   verification_chat_id?: string | null;
   cpa_network?: string | null;
+  allowed_countries?: string[] | null;
   allowed_devices?: string[] | null;
   status: string;
 }
@@ -76,7 +78,7 @@ function isSafeHttpUrl(url: string | null | undefined): string | null {
 export function TaskDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, refreshUser } = useTelegram();
+  const { user, refreshUser, location } = useTelegram();
   const { t, lang } = useI18n();
 
   const [task, setTask] = useState<TaskRecord | null>(null);
@@ -136,7 +138,7 @@ export function TaskDetails() {
         } else {
           const { data: fallbackData, error: taskErr } = await supabase
             .from("tasks")
-            .select("id, title, description, category, reward, max_completions, current_completions, target_url, job_length, proof_instructions, verification_type, verification_chat_id, allowed_devices, status")
+            .select("id, title, description, category, reward, max_completions, current_completions, target_url, job_length, proof_instructions, verification_type, verification_chat_id, allowed_countries, allowed_devices, status")
             .eq("id", id)
             .maybeSingle();
 
@@ -336,6 +338,10 @@ export function TaskDetails() {
       setError(t.taskDetails.errInactive);
       return;
     }
+    if (!countryEligible) {
+      setError("This task is not available in your country.");
+      return;
+    }
     if (!deviceEligible) {
       setError(`This task is only available on ${deviceRequirementText} devices.`);
       return;
@@ -464,6 +470,10 @@ export function TaskDetails() {
       setError(t.taskDetails.errInactive);
       return;
     }
+    if (!countryEligible) {
+      setError("This task is not available in your country.");
+      return;
+    }
     if (!deviceEligible) {
       setError(`This task is only available on ${deviceRequirementText} devices.`);
       return;
@@ -520,6 +530,15 @@ export function TaskDetails() {
     }
     if (!task || task.status !== "active") {
       setError(t.taskDetails.errInactive);
+      return;
+    }
+
+    if (!countryEligible) {
+      setError("This task is not available in your country.");
+      return;
+    }
+    if (!deviceEligible) {
+      setError(`This task is only available on ${deviceRequirementText} devices.`);
       return;
     }
 
@@ -597,6 +616,7 @@ export function TaskDetails() {
       : Math.max(0, maxSlots - approvedSlots - pendingSlots);
   const isAutoTelegramJoin = task.verification_type === "auto_telegram_join";
   const isAutoCpaPostback = task.verification_type === "auto_cpa_postback";
+  const countryEligible = isCountryEligibleForTask(task.allowed_countries, location?.countryCode);
   const deviceBadges = getTaskDeviceBadges(task.allowed_devices);
   const deviceEligible = isDeviceEligibleForTask(task.allowed_devices, detectClientDevice());
   const deviceRequirementText = formatAllowedDevicesText(task.allowed_devices);
@@ -934,6 +954,13 @@ export function TaskDetails() {
                     </div>
                   )}
 
+                  {!countryEligible && (
+                    <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2.5 text-[11px] text-rose-200 flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                      <span>This task is not available in your country.</span>
+                    </div>
+                  )}
+
                   {!deviceEligible && (
                     <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
                       <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
@@ -945,7 +972,7 @@ export function TaskDetails() {
 
                   <button
                     type="button"
-                    disabled={status === "submitting" || !deviceEligible}
+                    disabled={status === "submitting" || !deviceEligible || !countryEligible}
                     onClick={handleAutoVerify}
                     className="w-full py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
                   >
@@ -984,6 +1011,13 @@ export function TaskDetails() {
                     </div>
                   )}
 
+                  {!countryEligible && (
+                    <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2.5 text-[11px] text-rose-200 flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                      <span>This task is not available in your country.</span>
+                    </div>
+                  )}
+
                   {!deviceEligible && (
                     <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
                       <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
@@ -1001,7 +1035,7 @@ export function TaskDetails() {
 
                   <button
                     type="button"
-                    disabled={launchingCpa || !deviceEligible}
+                    disabled={launchingCpa || !deviceEligible || !countryEligible}
                     onClick={handleLaunchCpaTask}
                     className="w-full min-h-[44px] py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
                   >
@@ -1047,6 +1081,13 @@ export function TaskDetails() {
                     </div>
                   )}
 
+                  {!countryEligible && (
+                    <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2.5 text-[11px] text-rose-200 flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                      <span>This task is not available in your country.</span>
+                    </div>
+                  )}
+
                   {!deviceEligible && (
                     <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
                       <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
@@ -1063,7 +1104,7 @@ export function TaskDetails() {
                     <input
                       type="text"
                       required
-                      disabled={!deviceEligible}
+                      disabled={!deviceEligible || !countryEligible}
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="@username"
@@ -1081,7 +1122,7 @@ export function TaskDetails() {
                       className="hidden"
                       id="screenshot-upload"
                       ref={fileInputRef}
-                      disabled={!deviceEligible}
+                      disabled={!deviceEligible || !countryEligible}
                       onChange={handleFileChange}
                     />
 
@@ -1137,7 +1178,7 @@ export function TaskDetails() {
 
                   <button
                     type="submit"
-                    disabled={status === "submitting" || !deviceEligible}
+                    disabled={status === "submitting" || !deviceEligible || !countryEligible}
                     className="w-full py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5 mt-2"
                   >
                     {status === "submitting" ? (

@@ -6,6 +6,7 @@ import { type BotLang, isSupportedBotLang } from "./bot-i18n.ts";
 import { getCachedSetting } from "./settings-cache.ts";
 import {
   formatAllowedCountriesLabel,
+  isValidCountryIso2,
   resolveAllowedCountryCodes,
 } from "./country-targeting.ts";
 import {
@@ -388,7 +389,7 @@ export async function broadcastNewTaskAlert(
     allowedCountries?: string[] | null;
     allowedDevices?: string[] | null;
   }
-): Promise<{ notified: number; skippedReason?: string }> {
+): Promise<{ notified: number; eligibleCount?: number; telegramDelivered?: number; skippedReason?: string }> {
   try {
     const targetCountryCodes = resolveAllowedCountryCodes(task.allowedCountries);
     const isCountryRestricted = targetCountryCodes !== null;
@@ -430,7 +431,9 @@ export async function broadcastNewTaskAlert(
         .select(cols)
         .eq("status", "active");
       if (isCountryRestricted) {
-        q = q.in("last_country_code", targetCountryCodes);
+        q = q
+          .not("last_country_code", "is", null)
+          .in("last_country_code", targetCountryCodes);
       }
       if (isDeviceRestricted) {
         q = q
@@ -486,7 +489,7 @@ export async function broadcastNewTaskAlert(
       if (!normalizeAlertPrefs(u.alert_prefs).task) return false;
       if (targetCodeSet) {
         const userCc = String(u.last_country_code || "").trim().toUpperCase();
-        if (!/^[A-Z]{2}$/.test(userCc) || !targetCodeSet.has(userCc)) {
+        if (!isValidCountryIso2(userCc) || !targetCodeSet.has(userCc)) {
           return false;
         }
       }
@@ -591,9 +594,13 @@ export async function broadcastNewTaskAlert(
         .in("id", deliveredNotifIds);
     }
 
-    return { notified: deliveredNotifIds.length || eligible.length };
+    return {
+      notified: pushTargets.length > 0 ? deliveredNotifIds.length : eligible.length,
+      eligibleCount: eligible.length,
+      telegramDelivered: deliveredNotifIds.length,
+    };
   } catch (err: any) {
     console.warn("[BROADCAST_TASK_ALERT_WARN]", err?.message || err);
-    return { notified: 0 };
+    return { notified: 0, eligibleCount: 0, telegramDelivered: 0 };
   }
 }

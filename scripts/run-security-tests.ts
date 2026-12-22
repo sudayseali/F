@@ -2523,6 +2523,135 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 47 (REMED-47): Strict Country Targeting & Broadcast Isolation (Never Notify Wrong Countries)
+  {
+    const {
+      parseStrictAllowedCountries,
+      resolveAllowedCountryCodes,
+      isValidCountryIso2,
+    } = await import("../supabase/functions/_shared/country-targeting.ts");
+    const { broadcastNewTaskAlert } = await import("../supabase/functions/_shared/alerts.ts");
+
+    const singleSo = parseStrictAllowedCountries(["so"]);
+    const fullName = parseStrictAllowedCountries(["Somalia", "UK"]);
+    const continent = parseStrictAllowedCountries(["Africa"]);
+    const intlOnly = parseStrictAllowedCountries(["International"]);
+    const mixedRejected = parseStrictAllowedCountries(["International", "SO"]);
+    const invalidNameRejected = parseStrictAllowedCountries(["Somaliaa"]);
+    const pseudoXxRejected = parseStrictAllowedCountries(["XX"]);
+    const pseudoT1Rejected = parseStrictAllowedCountries(["T1"]);
+
+    const strictParsingOk =
+      singleSo.ok && singleSo.countries.length === 1 && singleSo.countries[0] === "SO" &&
+      fullName.ok && fullName.countries.includes("SO") && fullName.countries.includes("GB") &&
+      continent.ok && continent.countries.includes("SO") && continent.countries.includes("KE") && !continent.countries.includes("US") &&
+      intlOnly.ok && intlOnly.countries.length === 1 && intlOnly.countries[0] === "International" &&
+      !mixedRejected.ok &&
+      !invalidNameRejected.ok &&
+      !pseudoXxRejected.ok &&
+      !pseudoT1Rejected.ok &&
+      !isValidCountryIso2("XX") &&
+      !isValidCountryIso2("T1") &&
+      isValidCountryIso2("SO");
+
+    const mixedResolved = resolveAllowedCountryCodes(["International", "SO"]);
+    const mixedStaysRestricted = Array.isArray(mixedResolved) && mixedResolved.length === 1 && mixedResolved[0] === "SO";
+
+    // Mock broadcastNewTaskAlert against users across SO, KE, US, null, and invalid XX
+    const allUsers = [
+      { id: "u-so", telegram_id: 1001, alert_prefs: { task: true, telegram_push: false }, last_country_code: "SO", status: "active" },
+      { id: "u-ke", telegram_id: 1002, alert_prefs: { task: true, telegram_push: false }, last_country_code: "KE", status: "active" },
+      { id: "u-us", telegram_id: 1003, alert_prefs: { task: true, telegram_push: false }, last_country_code: "US", status: "active" },
+      { id: "u-null", telegram_id: 1004, alert_prefs: { task: true, telegram_push: false }, last_country_code: null, status: "active" },
+      { id: "u-xx", telegram_id: 1005, alert_prefs: { task: true, telegram_push: false }, last_country_code: "XX", status: "active" },
+    ];
+    let insertedUserIds: string[] = [];
+    let querySawNotNull = false;
+    let queryInValues: string[] = [];
+    const mockDb = {
+      from(table: string) {
+        if (table === "users") {
+          let rows = [...allUsers];
+          const builder: any = {
+            select() { return builder; },
+            eq(col: string, val: any) { rows = rows.filter((r: any) => r[col] === val); return builder; },
+            not(col: string, op: string, val: any) {
+              if (col === "last_country_code" && op === "is" && val === null) {
+                querySawNotNull = true;
+                rows = rows.filter((r: any) => r[col] !== null && r[col] !== undefined);
+              }
+              return builder;
+            },
+            in(col: string, vals: any[]) {
+              if (col === "last_country_code") queryInValues = vals;
+              rows = rows.filter((r: any) => vals.includes(r[col]));
+              return builder;
+            },
+            gte() { return builder; },
+            order() { return builder; },
+            limit() { return Promise.resolve({ data: rows, error: null }); },
+          };
+          return builder;
+        }
+        if (table === "user_notifications") {
+          return {
+            insert(payload: any[]) {
+              insertedUserIds = payload.map((p) => p.user_id);
+              return {
+                select() {
+                  return Promise.resolve({
+                    data: payload.map((p, idx) => ({ id: `n-${idx}`, user_id: p.user_id })),
+                    error: null,
+                  });
+                },
+              };
+            },
+            update() {
+              return { in() { return Promise.resolve({ error: null }); } };
+            },
+          };
+        }
+        return {};
+      },
+    };
+
+    const broadcastRes = await broadcastNewTaskAlert(mockDb, {
+      id: "task-so-1",
+      title: "Somalia Only Task",
+      reward: 0.05,
+      allowedCountries: ["SO"],
+    });
+    const broadcastScopedOk =
+      querySawNotNull &&
+      queryInValues.length === 1 &&
+      queryInValues[0] === "SO" &&
+      insertedUserIds.length === 1 &&
+      insertedUserIds[0] === "u-so" &&
+      broadcastRes.notified === 1;
+
+    const fs = await import("fs");
+    const path = await import("path");
+    const authSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/auth/index.ts"), "utf8");
+    const submitSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/submit_task/index.ts"), "utf8");
+    const clickSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/offer_click/index.ts"), "utf8");
+
+    const vpnCountryIsolationOk =
+      authSrc.includes("const resolvedCountryCode = isSuspiciousIp ? null : detectedCountryCode;") &&
+      submitSrc.includes("profileUpdate.last_country_code = cleanCountryForProfile;") &&
+      clickSrc.includes("profileUpdate.last_country_code = cleanCountryForProfile;");
+
+    const passed = strictParsingOk && mixedStaysRestricted && broadcastScopedOk && vpnCountryIsolationOk;
+    recordTest(
+      "REMED-47",
+      "Strict country targeting: reject invalid/mixed country arrays, isolate task broadcasts to target ISO-2 only, block VPN exit country pollution",
+      "Task Targeting",
+      passed,
+      "Only users matching target country receive task notifications; invalid/mixed arrays rejected; VPN IPs never overwrite last_country_code",
+      `Strict=${strictParsingOk}, Mixed=${mixedStaysRestricted}, Scoped=${broadcastScopedOk}, VpnIso=${vpnCountryIsolationOk}`
+    );
+  }
+
+
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
   const supabaseUrl = (process.env.VITE_SUPABASE_URL || "").replace(/\/$/, "");

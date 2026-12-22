@@ -14,6 +14,7 @@ import { isSupportedBotLang, resolveBotLanguage } from "../_shared/bot-i18n.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { getCachedSetting, getCachedSettings } from "../_shared/settings-cache.ts";
 import { resolveAuthoritativeDevice } from "../_shared/device-targeting.ts";
+import { isValidCountryIso2 } from "../_shared/country-targeting.ts";
 
 function isMissingColumnError(err: any, columnName?: string): boolean {
   if (!err || typeof err !== "object") return false;
@@ -577,13 +578,18 @@ Deno.serve(async (req: Request) => {
 
     // 6. Optional Auth-Level VPN Gate & Risk Signal
     const vpnCheck = await enforceVpnPolicy(supabaseAdmin, req, clientIp, "auth", userRow.id);
+    const isSuspiciousIp = Boolean(
+      vpnCheck.isVpn || vpnCheck.isProxy || vpnCheck.isTor || vpnCheck.isHosting
+    );
     const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
     const rawIpCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
-    const resolvedCountryCode = /^[A-Z]{2}$/.test(rawIpCountry)
+    const detectedCountryCode = isValidCountryIso2(rawIpCountry)
       ? rawIpCountry
-      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      : isValidCountryIso2(cfCountry)
       ? cfCountry
       : null;
+    // Never pollute last_country_code or client geo cache with a VPN/proxy/Tor/datacenter exit country
+    const resolvedCountryCode = isSuspiciousIp ? null : detectedCountryCode;
 
     const resolvedDevice = resolveAuthoritativeDevice(req, rawClientDevice, rawIsIpadOs);
 

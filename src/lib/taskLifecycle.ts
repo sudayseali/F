@@ -89,6 +89,12 @@ const CONTINENT_COUNTRY_CODES: Record<string, Set<string>> = {
   australia: new Set(["AU"]),
 };
 
+const GLOBAL_COUNTRY_TOKENS = new Set(["international", "all", "global", "worldwide", "any", "every"]);
+const EXCLUDED_COUNTRY_CODES = new Set([
+  "XX", "T1", "ZZ", "EU", "UN", "XA", "XB", "QO",
+  "AC", "CP", "CQ", "DG", "EA", "EZ", "IC", "TA",
+]);
+
 export function isCountryEligibleForTask(
   allowedCountries: unknown,
   userCountryCode: string | null | undefined
@@ -100,15 +106,16 @@ export function isCountryEligibleForTask(
   if (cleaned.length === 0) return true;
 
   const lowerList = cleaned.map((c) => c.toLowerCase());
-  if (lowerList.some((c) => c === "international" || c === "all" || c === "global" || c === "worldwide")) {
+  const nonGlobal = lowerList.filter((c) => !GLOBAL_COUNTRY_TOKENS.has(c));
+  if (nonGlobal.length === 0) {
     return true;
   }
 
-  if (!userCountryCode || !/^[A-Z]{2}$/i.test(userCountryCode)) {
+  const codeUpper = String(userCountryCode || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(codeUpper) || EXCLUDED_COUNTRY_CODES.has(codeUpper)) {
     return true;
   }
 
-  const codeUpper = userCountryCode.toUpperCase();
   const codeLower = codeUpper.toLowerCase();
   let fullCountryNameLower = "";
   try {
@@ -119,11 +126,17 @@ export function isCountryEligibleForTask(
 
   const aliasMap: Record<string, string> = {
     uk: "gb",
+    "great britain": "gb",
     usa: "us",
     "united states of america": "us",
+    uae: "ae",
+    "united arab emirates": "ae",
+    "south korea": "kr",
+    russia: "ru",
+    "ivory coast": "ci",
   };
 
-  for (const item of lowerList) {
+  for (const item of nonGlobal) {
     const continentSet = CONTINENT_COUNTRY_CODES[item];
     if (continentSet) {
       if (continentSet.has(codeUpper)) return true;

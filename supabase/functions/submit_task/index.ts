@@ -25,7 +25,7 @@ import {
   isDeviceEligible,
   resolveAuthoritativeDevice,
 } from "../_shared/device-targeting.ts";
-import { isCountryEligible } from "../_shared/country-targeting.ts";
+import { isCountryEligible, isValidCountryIso2 } from "../_shared/country-targeting.ts";
 
 async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, path: string) {
   if (!isValidUserProofPath(userId, path)) return;
@@ -166,9 +166,12 @@ Deno.serve(async (req: Request) => {
 
     const ipIntelCountry = (vpnResult.countryCode || "").trim().toUpperCase();
     const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
-    const effectiveUserCountry = /^[A-Z]{2}$/.test(ipIntelCountry)
+    const isSuspiciousIp = Boolean(
+      vpnResult.isVpn || vpnResult.isProxy || vpnResult.isTor || vpnResult.isHosting
+    );
+    const effectiveUserCountry = isValidCountryIso2(ipIntelCountry)
       ? ipIntelCountry
-      : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
+      : isValidCountryIso2(cfCountry)
       ? cfCountry
       : null;
 
@@ -205,19 +208,27 @@ Deno.serve(async (req: Request) => {
     }
 
     const authoritativeDevice = resolveAuthoritativeDevice(req);
-    if (authoritativeDevice) {
+    const cleanCountryForProfile = !isSuspiciousIp && isValidCountryIso2(effectiveUserCountry)
+      ? effectiveUserCountry
+      : null;
+    if (authoritativeDevice || cleanCountryForProfile) {
       runInBackground(async () => {
+        const profileUpdate: Record<string, string> = {};
+        if (authoritativeDevice) {
+          profileUpdate.last_device = authoritativeDevice;
+          profileUpdate.last_device_updated_at = new Date().toISOString();
+        }
+        if (cleanCountryForProfile) {
+          profileUpdate.last_country_code = cleanCountryForProfile;
+        }
         const { error: devErr } = await supabaseAdmin
           .from("users")
-          .update({
-            last_device: authoritativeDevice,
-            last_device_updated_at: new Date().toISOString(),
-          })
+          .update(profileUpdate)
           .eq("id", userId);
         if (devErr && devErr.code !== "42703" && devErr.code !== "PGRST204") {
-          console.warn("[SUBMIT_TASK_DEVICE_UPDATE_WARN]", devErr.message);
+          console.warn("[SUBMIT_TASK_PROFILE_UPDATE_WARN]", devErr.message);
         }
-      }, "refresh_user_last_device");
+      }, "refresh_user_last_device_country");
     }
 
     const verificationType =

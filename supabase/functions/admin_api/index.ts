@@ -19,6 +19,7 @@ import { escapeHtml, formatMoneyWithCoins, sendLoggedAdvertiserMessage } from ".
 import { cleanSecret, loadAdvertiserRuntimeConfig } from "../_shared/advertiser/auth-and-state.ts";
 import { executeAdvertiserSlaAutoApprove } from "../_shared/advertiser/sla.ts";
 import { normalizeAllowedDevices } from "../_shared/device-targeting.ts";
+import { parseStrictAllowedCountries } from "../_shared/country-targeting.ts";
 import { isPrivateOrLoopbackHost } from "../_shared/providers/types.ts";
 
 function validateOptionalHttpUrl(raw: unknown): string {
@@ -191,53 +192,11 @@ async function probeTelegramWebhookHealth(botToken: string): Promise<{
 }
 
 function parseAllowedCountries(raw: unknown): string[] {
-  if (Array.isArray(raw)) {
-    const cleaned = raw
-      .map((item) => String(item || "").trim())
-      .filter(Boolean);
-    if (cleaned.length === 0 || cleaned.some((c) => /^international$/i.test(c))) {
-      return ["International"];
-    }
-    const isoList = Array.from(
-      new Set(
-        cleaned
-          .map((c) => c.toUpperCase())
-          .filter((c) => /^[A-Z]{2}$/.test(c))
-      )
-    );
-    return isoList.length > 0 ? isoList : ["International"];
+  const parsed = parseStrictAllowedCountries(raw);
+  if (!parsed.ok) {
+    throw new AppError(parsed.error, 400, "INVALID_ALLOWED_COUNTRIES");
   }
-
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!trimmed || /^international$/i.test(trimmed)) {
-      return ["International"];
-    }
-    const tokens = trimmed
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
-    if (tokens.some((t) => /^international$/i.test(t))) {
-      return ["International"];
-    }
-    const isoList = Array.from(
-      new Set(
-        tokens
-          .map((t) => t.toUpperCase())
-          .filter((t) => /^[A-Z]{2}$/.test(t))
-      )
-    );
-    if (tokens.length > 0 && isoList.length !== tokens.length) {
-      throw new AppError(
-        "allowedCountries must be 'International' or 2-letter ISO codes (e.g. US, GB, CA).",
-        400,
-        "INVALID_ALLOWED_COUNTRIES"
-      );
-    }
-    return isoList.length > 0 ? isoList : ["International"];
-  }
-
-  return ["International"];
+  return parsed.countries;
 }
 
 Deno.serve(async (req: Request) => {
@@ -1210,17 +1169,30 @@ Deno.serve(async (req: Request) => {
         ipAddress: clientIp,
       });
 
+      const effectiveCountries = Array.isArray(newTask.allowed_countries) && newTask.allowed_countries.length > 0
+        ? newTask.allowed_countries
+        : parsedCountries;
+
       const broadcastResult = await broadcastNewTaskAlert(supabaseAdmin, {
         id: newTask.id,
         title: newTask.title,
         reward: cleanReward,
         category: newTask.category,
         targetUrl: newTask.target_url,
-        allowedCountries: parsedCountries,
+        allowedCountries: effectiveCountries,
         allowedDevices: parsedDevices,
       });
 
-      return successResponse({ task: { ...newTask, reward_coins: usdToCoins(newTask.reward) }, alertedUsers: broadcastResult.notified }, 200, req);
+      return successResponse(
+        {
+          task: { ...newTask, reward_coins: usdToCoins(newTask.reward) },
+          alertedUsers: broadcastResult.notified,
+          telegramDelivered: broadcastResult.telegramDelivered ?? 0,
+          skippedBroadcastReason: broadcastResult.skippedReason ?? null,
+        },
+        200,
+        req
+      );
     }
 
     if (action === "update_task" || action === "edit_task") {
