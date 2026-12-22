@@ -12,6 +12,7 @@ import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
 import { formatUsd, formatCoins } from "../lib/utils";
 import { useI18n } from "../i18n";
+import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
 
 export function Dashboard() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
@@ -225,6 +226,9 @@ export function Dashboard() {
         <Link
           to="/offerwall"
           onClick={() => tgHaptics.selection()}
+          onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
+          onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
+          onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
           className="card-glass-dark p-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 hover:border-sky-400/40 transition active:scale-95 group shadow-lg"
         >
           <div className="w-11 h-11 rounded-xl bg-purple-500/15 flex items-center justify-center group-hover:scale-105 transition-transform">
@@ -338,6 +342,9 @@ export function Dashboard() {
           <Link
             to="/offerwall"
             onClick={() => tgHaptics.selection()}
+            onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
             className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5 min-h-[44px]"
           >
             <span>{t.dashboard.viewPartners}</span>
@@ -349,6 +356,9 @@ export function Dashboard() {
           <Link
             to="/offerwall?category=surveys"
             onClick={() => tgHaptics.selection()}
+            onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
             className="card-glow-blue p-4 rounded-2xl relative overflow-hidden flex flex-col justify-between cursor-pointer group hover:border-sky-400/50 transition-all active:scale-98"
           >
             <div className="absolute -right-2 -bottom-2 opacity-15 pointer-events-none">
@@ -382,6 +392,9 @@ export function Dashboard() {
           <Link
             to="/offerwall?category=games"
             onClick={() => tgHaptics.selection()}
+            onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
             className="card-glow-purple p-4 rounded-2xl relative overflow-hidden flex flex-col justify-between cursor-pointer group hover:border-purple-400/50 transition-all active:scale-98"
           >
             <div className="absolute -right-2 -bottom-2 opacity-15 pointer-events-none">

@@ -6,6 +6,7 @@ import { tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
 import { formatUsd, formatCoins } from "../lib/utils";
 import { useI18n } from "../i18n";
+import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
 
 export function Navigation() {
   const location = useLocation();
@@ -29,6 +30,12 @@ export function Navigation() {
 
   const handleTabClick = () => {
     tgHaptics.selection();
+  };
+
+  const handleIntentPrefetch = (path: string) => {
+    if (path.startsWith("/offerwall")) {
+      void prefetchOfferwallMarketplace(user?.uuid);
+    }
   };
 
   return (
@@ -112,6 +119,9 @@ export function Navigation() {
                 key={item.path}
                 to={item.path}
                 onClick={handleTabClick}
+                onPointerEnter={() => handleIntentPrefetch(item.path)}
+                onTouchStart={() => handleIntentPrefetch(item.path)}
+                onFocus={() => handleIntentPrefetch(item.path)}
                 className={`relative flex flex-col items-center justify-center min-h-[48px] py-1 transition-all duration-200 active:scale-90 ${
                   isActive ? "text-[#38bdf8]" : "text-[#64748b] hover:text-[#94a3b8]"
                 }`}

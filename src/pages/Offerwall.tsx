@@ -17,6 +17,13 @@ import { NativeOffersSection } from "../components/offers/NativeOffersSection";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins } from "../lib/utils";
 import { useI18n } from "../i18n";
+import {
+  CPAGRIP_LIVE_COOLDOWN_MS,
+  fetchOfferwallMarketplace,
+  readOfferwallCache,
+  writeOfferwallCache,
+  type OfferwallCacheSnapshot,
+} from "../lib/offerwallCache";
 import type {
   MarketplaceOffer,
   OfferDisputeItem,
@@ -41,61 +48,6 @@ function isSafeHttpsUrl(rawUrl: string | null | undefined): string | null {
 }
 
 const PARTNER_DISPLAY_ORDER = ["cpagrip", "mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
-
-interface OfferwallCacheSnapshot {
-  offers: MarketplaceOffer[];
-  partnerWalls: PartnerWallInfo[];
-  userSummary: OfferUserSummary;
-  updatedAt: number;
-  lastCpagripSyncAt: number;
-}
-
-const OFFERWALL_CACHE_PREFIX = "payvora_offerwall_cache_v1_";
-const OFFERWALL_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
-const CPAGRIP_LIVE_COOLDOWN_MS = 60 * 1000;
-const offerwallMemoryCache = new Map<string, OfferwallCacheSnapshot>();
-
-function readOfferwallCache(userUuid: string): OfferwallCacheSnapshot | null {
-  const mem = offerwallMemoryCache.get(userUuid);
-  if (mem && Date.now() - mem.updatedAt < OFFERWALL_CACHE_MAX_AGE_MS) {
-    return mem;
-  }
-  try {
-    const raw = sessionStorage.getItem(`${OFFERWALL_CACHE_PREFIX}${userUuid}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<OfferwallCacheSnapshot>;
-    if (
-      !parsed ||
-      typeof parsed.updatedAt !== "number" ||
-      Date.now() - parsed.updatedAt >= OFFERWALL_CACHE_MAX_AGE_MS ||
-      !Array.isArray(parsed.offers) ||
-      !Array.isArray(parsed.partnerWalls) ||
-      !parsed.userSummary
-    ) {
-      return null;
-    }
-    const snap: OfferwallCacheSnapshot = {
-      offers: parsed.offers,
-      partnerWalls: parsed.partnerWalls,
-      userSummary: parsed.userSummary,
-      updatedAt: parsed.updatedAt,
-      lastCpagripSyncAt: typeof parsed.lastCpagripSyncAt === "number" ? parsed.lastCpagripSyncAt : 0,
-    };
-    offerwallMemoryCache.set(userUuid, snap);
-    return snap;
-  } catch {
-    return null;
-  }
-}
-
-function writeOfferwallCache(userUuid: string, snap: OfferwallCacheSnapshot): void {
-  offerwallMemoryCache.set(userUuid, snap);
-  try {
-    sessionStorage.setItem(`${OFFERWALL_CACHE_PREFIX}${userUuid}`, JSON.stringify(snap));
-  } catch {
-    // Ignore storage quota or restricted WebView errors; memory cache still works.
-  }
-}
 
 export function Offerwall() {
   const { user, refreshUser } = useTelegram();
@@ -180,59 +132,18 @@ export function Offerwall() {
     }
 
     try {
-      const res = await invokeEdgeFunction<{
-        offers?: MarketplaceOffer[];
-        partnerWalls?: PartnerWallInfo[];
-        userSummary?: OfferUserSummary;
-        vpnBlocked?: boolean;
-        vpnReason?: string | null;
-      }>("offers_api", {
-        action: "list_marketplace",
-        includeCpxLive: false,
-        includeCpagripLive,
-      });
+      const snap = await fetchOfferwallMarketplace(userUuid, { includeCpagripLive });
 
       if (activeUserRef.current !== userUuid || seq !== requestSeqRef.current) {
         return;
       }
 
-      setVpnBlockedReason(
-        res?.vpnBlocked ? res.vpnReason || "VPN or Proxy detected. Turn off your VPN to unlock offers." : null
-      );
+      setVpnBlockedReason(snap.vpnBlockedReason);
       setPartnersError(null);
-
-      const prev = cacheSnapshotRef.current;
-      const nextOffers = Array.isArray(res?.offers) ? res.offers : prev?.offers ?? [];
-      const nextWalls = Array.isArray(res?.partnerWalls)
-        ? res.partnerWalls.filter((w) => w.is_visible !== false)
-        : prev?.partnerWalls ?? [];
-      const nextSummary = res?.userSummary ?? prev?.userSummary ?? {
-        startedCount: 0,
-        pendingCount: 0,
-        completedCount: 0,
-        totalEarned: 0,
-      };
-
-      if (Array.isArray(res?.offers)) {
-        setCatalogOffers(nextOffers);
-      }
-      if (Array.isArray(res?.partnerWalls)) {
-        setPartnerWalls(nextWalls);
-      }
-      if (res?.userSummary) {
-        setUserSummary(nextSummary);
-      }
-
-      const now = Date.now();
-      const nextSnap: OfferwallCacheSnapshot = {
-        offers: nextOffers,
-        partnerWalls: nextWalls,
-        userSummary: nextSummary,
-        updatedAt: now,
-        lastCpagripSyncAt: includeCpagripLive ? now : prev?.lastCpagripSyncAt ?? 0,
-      };
-      cacheSnapshotRef.current = nextSnap;
-      writeOfferwallCache(userUuid, nextSnap);
+      setCatalogOffers(snap.offers);
+      setPartnerWalls(snap.partnerWalls);
+      setUserSummary(snap.userSummary);
+      cacheSnapshotRef.current = snap;
     } catch (err: any) {
       if (activeUserRef.current !== userUuid || seq !== requestSeqRef.current) {
         return;
@@ -288,6 +199,7 @@ export function Offerwall() {
       setCatalogOffers(cached.offers);
       setPartnerWalls(cached.partnerWalls);
       setUserSummary(cached.userSummary);
+      setVpnBlockedReason(cached.vpnBlockedReason);
       setPartnersError(null);
       setLoadingPartners(false);
     } else {
@@ -456,6 +368,7 @@ export function Offerwall() {
             offers: updatedOffers,
             partnerWalls,
             userSummary: updatedSummary,
+            vpnBlockedReason,
             updatedAt: Date.now(),
             lastCpagripSyncAt: cacheSnapshotRef.current?.lastCpagripSyncAt ?? 0,
           };

@@ -1,14 +1,50 @@
-import { Outlet } from "react-router-dom";
+import { useEffect } from "react";
+import { Outlet, useLocation } from "react-router-dom";
 import { Navigation } from "./Navigation";
 import { AlertsDrawer } from "./AlertsDrawer";
 import { useTelegram } from "../contexts/TelegramContext";
 import { AlertTriangle } from "lucide-react";
 import { useI18n } from "../i18n";
 import { APP_CONFIG } from "../config/appConfig";
+import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
 
 export function Layout() {
-  const { authError } = useTelegram();
+  const { user, authError } = useTelegram();
   const { t } = useI18n();
+  const location = useLocation();
+
+  useEffect(() => {
+    const userUuid = user?.uuid;
+    if (!userUuid || authError || location.pathname.startsWith("/offerwall")) {
+      return;
+    }
+
+    let cancelled = false;
+    const runPrefetch = () => {
+      if (!cancelled) {
+        void prefetchOfferwallMarketplace(userUuid);
+      }
+    };
+
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof win.requestIdleCallback === "function") {
+      const idleId = win.requestIdleCallback(runPrefetch, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(runPrefetch, 600);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [user?.uuid, authError, location.pathname]);
 
   return (
     <div className="min-h-screen bg-[#030712] text-[#f8fafc] flex flex-col items-center relative overflow-x-hidden">
