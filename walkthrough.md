@@ -1,86 +1,30 @@
 # Security Summary
 
-**Reviewed Files**: 26 (Edge Functions, shared validation modules, SQL migrations, and React client database queries)
-**Issues Resolved**: 3
+**Reviewed Scope**:
+- Admin Frontend (`https://github.com/sudayseali/pg`, commit `91d04b1` — 43 TypeScript/TSX files)
+- Worker Frontend & Backend (`https://github.com/sudayseali/F`, commit `e85dba7` — synced with workspace, differing only in `bun.lock` and removed temporary shim file)
+- Supabase Configuration, Workflows, and Migrations (51 SQL migrations, 41 tables, 22 Edge Functions)
 
-### Issues Resolved
-| Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
+**Issues Resolved**: 1 (temporary type-shim file cleanup)  
+**Follow-Up Items Identified**: 4 (details below — no critical or high-severity code issues found)
+
+### Issues & Follow-Up Items
+| Area | File | Line | What Was Found | Impact | Status | Next Step |
 |---|---|---|---|---|---|---|
-| Filter Wildcard & Non-String Search Input | `supabase/functions/_shared/validation.ts` | 158–168 | Search input accepted objects via coercion and wildcard-only strings (`____`), which could trigger broad pattern scans. | Medium | Fixed | Restricted `sanitizePostgrestSearch` to strings/numbers only, stripped filter syntax metacharacters, and blocked wildcard/punctuation-only queries. |
-| Unvalidated Date Filters in Audit Query | `supabase/functions/admin_api/index.ts` | 1912–1944 | `get_audit_logs` passed `dateFrom` / `dateTo` directly to timestamp comparisons without ISO format validation (unlike `export_admin_report`). | Low | Fixed | Added shared `validateIsoDateFilter` check on `get_audit_logs` and `export_admin_report` to reject malformed timestamps and non-string payloads with HTTP 400. |
-| Missing String Type Checks on Alerts API | `supabase/functions/alerts/index.ts` | 37–40 | `action` and `category` values from JSON body lacked explicit string type checks before branching or query filtering. | Low | Fixed | Enforced explicit `typeof === "string"` checks on `action` and `category` before filter execution. |
+| Leftover Temporary File | `tmp_deno_shim2.d.ts` (repo `F`) | 1 | A temporary TypeScript shim file was committed to the root of repo `F`. | Low (hygiene) | Fixed (removed in workspace) | Push removal to GitHub repo `F`. |
+| Reversal Rate Decimal Mismatch | `pg/src/components/security/AntiFraudAutomationControlCenter.tsx` & `F/supabase/functions/admin_api/index.ts` | 1006 / 2851 | Admin UI allows half-percent decimals (`step={0.5}`, e.g. `37.5%`), while backend `admin_api` and `_shared/vpn-check.ts` use integer clamping and SQL `evaluate_offer_reversal_kill_switch` expects an `INTEGER`. | Low | Needs Follow-Up | Change Admin UI to whole numbers (`integer: true`, `step={1}`) or add a new SQL migration updating `p_rate_threshold_percent` to `NUMERIC`. |
+| Dev Dependency Advisory | `F/package-lock.json` | — | `npm audit --omit=dev` flagged 1 low-severity `esbuild` (0.27.3–0.28.0) dev-server advisory affecting Windows only; `pg` (`bun audit`) reported 0 vulnerabilities across 159 packages. | Low | Needs Follow-Up | Upgrade `esbuild` on the next routine dependency refresh. |
+| Live Supabase Verification | Live project `ovrjbuwfmfjcrhwmrrba` | — | No Supabase database credentials or CLI session are available inside this environment, so live database state, applied migrations, dashboard secrets, and deployed Edge Functions could not be queried directly. | Informational | Needs Follow-Up | Confirm in Supabase Dashboard / GitHub Actions that all 51 migrations (through `20260622000000`), Edge Functions, and secrets are deployed and match `F`. |
 
 ### Safeguards Verified
-| Area | File | How It's Protected |
+| Area | Repository / File | How It's Protected |
 |---|---|---|
-| Parameterized Database Queries | `supabase/functions/*`, `src/pages/*` | All database reads and mutations use parameterized PostgREST query builders and typed PostgreSQL RPCs with zero raw SQL string concatenation. |
-| Locked Database Procedures | `supabase/migrations/*.sql` | Privileged `SECURITY DEFINER` routines pin a safe `search_path = public, pg_temp` and revoke execution from `PUBLIC` and `anon`. |
-| Search & ID Validation | `supabase/functions/_shared/validation.ts` | `isValidUuid` verifies string type and RFC UUID format before filter interpolation; `validatePositiveAmount` enforces strict numeric decimal parsing. |
-| Dependencies | `package.json` | Runtime production dependency audit completed with zero high or critical vulnerabilities. |
-
-## PoC Verification
-
-### 1. PostgREST `.or()` Filter Breakout, Object Payload & Wildcard Exhaustion
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Query Filter & Type-Confusion Injection |
-| Impact | Medium |
-| Affected File | `supabase/functions/_shared/validation.ts:158` |
-| Test Scenario | Submitted `{"$gt": ""}`, `____`, and `alice),wallet_balance.gt.9999,username.ilike.(` to search sanitizer |
-
-#### How It Was Fixed
-Updated `sanitizePostgrestSearch` to reject non-primitive object/array payloads immediately, strip all PostgREST syntax delimiters (`,`, `(`, `)`, `*`, `'`, `;`, `$`, `{`, `}`), and reject queries containing only wildcards or punctuation.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Payload arrives in `body.search` at `admin_api` search actions | Input routed to `sanitizePostgrestSearch` |
-| 2 | `typeof val !== 'string' && typeof val !== 'number'` triggers for `{"$gt": ""}` | Empty string returned |
-| 3 | `,` and `(` / `)` stripped from filter breakout string; `^[ _.-]+$` rejects `____` | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Attackers cannot smuggle PostgREST filter operators, raw SQL tokens, or wildcard-only scans through search inputs.
-
-### 2. Audit Log Timestamp Range Type & Format Validation
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Unvalidated Query Parameter Cast |
-| Impact | Low |
-| Affected File | `supabase/functions/admin_api/index.ts:1912` |
-| Test Scenario | Submitted `2026-01-01' OR '1'='1` and object payloads to `dateFrom` / `dateTo` |
-
-#### How It Was Fixed
-Created `validateIsoDateFilter` in `_shared/validation.ts` enforcing string type, strict ISO-8601 date/timestamp pattern matching, and valid calendar date parsing before passing values to `.gte()` / `.lte()`.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Request hits `get_audit_logs` or `export_admin_report` with malformed `dateFrom` | Enters `validateIsoDateFilter` |
-| 2 | `ISO_DATE_FILTER_RE.test(trimmed)` fails on `2026-01-01' OR '1'='1` | Throws HTTP 400 `INVALID_DATE_RANGE` |
-| 3 | Invalid value never reaches database `.gte("created_at", ...)` query | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Only valid ISO-8601 timestamps can reach database date-range queries.
-
-### 3. Alerts Endpoint Input Type Hardening
-#### Summary
-| Field | Value |
-|---|---|
-| Issue Type | Non-String Input Type Confusion |
-| Impact | Low |
-| Affected File | `supabase/functions/alerts/index.ts:37` |
-| Test Scenario | Sent JSON object `{"$ne": "list"}` in `body.action` / `body.category` |
-
-#### How It Was Fixed
-Enforced `typeof === "string"` checks on `action` and `category` alongside UUID validation on `notification_id`.
-
-#### Step-by-Step Trace
-| Step | What Happens in the Code | Outcome |
-|---|---|---|
-| 1 | Non-string `body.action` arrives at `alerts` handler | Normalized safely to `""` |
-| 2 | Unknown action handler returns HTTP 400 without passing object to DB filters | **Handled Safely** |
-
-#### Conclusion
-**Fix Verified** - Operator objects cannot propagate into notification filters or action branching.
+| Cross-Repo Action Contract | `pg/src/lib/adminApi.ts` ↔ `F/supabase/functions/admin_api/index.ts` | All 74 admin API actions called by `pg` exist in `F` (zero missing actions). `AntiFraudConfig` keys match 100% and all 20 `FraudRiskQueueUser` fields match `get_admin_users_risk_batch`. |
+| Role-Based Permissions Sync | `pg/src/lib/rbac.ts` ↔ `F/supabase/functions/_shared/permissions.ts` | All 6 roles (`super_admin`, `admin`, `finance_admin`, `finance`, `moderator`, `support`) have identical permission sets on both frontend and backend. |
+| Admin Authentication & MFA | `F/supabase/functions/_shared/admin-auth.ts` & `pg/src/context/AuthContext.tsx` | Verifies JWTs via JWKS/HS256/GoTrue, blocks `none`/algorithm confusion, rejects `@telegram.local` worker tokens, enforces active DB admin records and server-side AAL2 MFA (always required for `super_admin` or enrolled factors), with a 30-minute idle sign-out on `pg`. |
+| Gateway & Webhook Security | `F/supabase/config.toml`, webhooks & crons | `verify_jwt = false` is intentional because every Edge Function enforces its own auth: `telegram-webhook` & `advertiser-bot-webhook` check secret headers in constant time, `nowpayments-webhook` verifies HMAC-SHA512, `faucetpay-webhook` verifies per-order HMAC + server-to-server token check, and cron functions verify `SYNC_CRON_SECRET`. |
+| Secrets & CORS Boundaries | `pg` & `F` (`_shared/cors.ts`, `.github/workflows/deploy-supabase.yml`) | Zero hardcoded secrets detected in either repository. Strict origin allowlist rejects wildcard and opaque `null` origins. All backend secrets in `.env.example` are synced in `deploy-supabase.yml`. |
+| XSS, URLs & Iframes | `pg/src/pages/*`, `F/src/pages/Offerwall.tsx`, `vercel.json` | Dynamic links guard schemes with `isSafeHttpUrl` / `isSafeHttpsUrl`, all `target="_blank"` links include `rel="noopener noreferrer"`, offerwall iframes use `sandbox` + `referrerPolicy="no-referrer"`, and both Vercel configs ship strict CSP and security headers. |
+| Worker Session Storage | `F/src/lib/supabase.ts` | Worker JWT is held strictly in JS memory rather than `localStorage` or `sessionStorage`. (`pg` uses Supabase Auth's default `persistSession: true`, protected by strict CSP `script-src 'self'`, AAL2 MFA, and 30-minute idle timeout.) |
+| Database RLS & RPC Locks | `F/supabase/migrations/*.sql` | All 41 tables have Row Level Security enabled (`0` tables without RLS). Early May 2026 `USING (true)` policies were dropped by later hardening migrations (`0` open policies remaining out of 43 tracked active policies). All `20260622` anti-fraud RPCs pin `search_path = public, pg_temp` and restrict execution strictly to `service_role`. |
+| Test Suites | `pg/src/lib/logic.test.ts` | All 43 Admin frontend logic tests passed (`43/43`). |
