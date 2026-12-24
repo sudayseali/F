@@ -4,10 +4,11 @@ import { useNavigate } from "react-router-dom";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgBackButton, tgHaptics } from "../lib/telegram";
 import { ASSETS_3D } from "../lib/assets";
-import { PayvoraLoadingState, TelegramModal } from "../components";
+import { PayvoraLoadingState, SupportBotAvatar, TelegramModal } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatLocaleDate } from "../lib/utils";
 import { useI18n } from "../i18n";
+import { getSupportBotCopy } from "../lib/supportBotReplies";
 
 type SupportCategory = "general" | "tasks" | "offers" | "withdrawal" | "account" | "bug";
 
@@ -54,6 +55,7 @@ function getStatusBadgeClass(status: string): string {
 export function Support() {
   const navigate = useNavigate();
   const { t, lang } = useI18n();
+  const botCopy = getSupportBotCopy(lang);
 
   const [category, setCategory] = useState<SupportCategory>("general");
   const [subject, setSubject] = useState("");
@@ -195,6 +197,21 @@ export function Support() {
             <span className="font-mono font-bold text-white tabular-nums select-text">
               {submittedTicket.reference}
             </span>
+          </div>
+
+          {/* Payvora Support Bot encouraging reply */}
+          <div className="text-left rtl:text-right flex items-start gap-2.5 p-3.5 rounded-2xl bg-[#0f1c38] border border-sky-400/25">
+            <SupportBotAvatar size="sm" />
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                <span className="font-bold text-sky-300">{botCopy.botName}</span>
+                <span aria-hidden="true">·</span>
+                <span>{botCopy.autoReplyMeta}</span>
+              </div>
+              <p className="text-xs text-slate-100 leading-relaxed select-text">
+                {botCopy.encouragingReply(submittedTicket.reference, category)}
+              </p>
+            </div>
           </div>
 
           <div className="flex gap-2.5 pt-1">

@@ -7,6 +7,7 @@ export { PayvoraSpinner, PayvoraLoadingState } from "./PayvoraSpinner";
 export { ChannelJoinGate } from "./ChannelJoinGate";
 export { AccountSuspendedScreen } from "./AccountSuspendedScreen";
 export { AlertsDrawer } from "./AlertsDrawer";
+export { SupportChatDrawer, SupportBotAvatar } from "./SupportChatDrawer";
 export {
   TaskPlatformBadge,
   YouTubeLogoIcon,

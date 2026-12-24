@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { Navigation } from "./Navigation";
 import { AlertsDrawer } from "./AlertsDrawer";
+import { SupportChatDrawer } from "./SupportChatDrawer";
 import { useTelegram } from "../contexts/TelegramContext";
 import { AlertTriangle } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -74,6 +75,7 @@ export function Layout() {
         </main>
 
         <AlertsDrawer />
+        <SupportChatDrawer />
       </div>
     </div>
   );
