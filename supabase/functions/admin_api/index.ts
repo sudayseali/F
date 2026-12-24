@@ -4,7 +4,8 @@
 import { handleCors } from "../_shared/cors.ts";
 import { getSupabaseAdmin } from "../_shared/supabase-admin.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
-import { verifyAdminRequest } from "../_shared/admin-auth.ts";
+import { getAdminSessionPolicy, invalidateAdminSessionPolicyCache, verifyAdminRequest } from "../_shared/admin-auth.ts";
+import { validateAndNormalizeSessionPolicy } from "../_shared/admin-session-policy.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { logAuditEvent } from "../_shared/audit-log.ts";
 import { validatePositiveAmount, parseTaskRewardToUsd, usdToCoins, formatUsdAmount, formatCoinsAmount, sanitizeString, sanitizePostgrestSearch, isValidUuid, validateIsoDateFilter } from "../_shared/validation.ts";
@@ -229,8 +230,9 @@ Deno.serve(async (req: Request) => {
     // 1. DASHBOARD & SYSTEM STATS
     // ========================================================================
     if (action === "get_admin_data" || action === "get_dashboard_stats") {
-      const admin = await verifyAdminRequest(req, "view_dashboard");
+      const admin = await verifyAdminRequest(req, "view_dashboard", { touchActivity: body.passive !== true });
       const canViewTx = hasPermission(admin.role, "view_transactions");
+      const sessionPolicy = await getAdminSessionPolicy(supabaseAdmin);
       const rawDays = Number(body.days || url.searchParams.get("days") || 14);
       const days = rawDays === 7 || rawDays === 30 ? rawDays : 14;
       const periodStartIso = new Date(Date.now() - (days - 1) * 86400 * 1000).toISOString();
@@ -309,6 +311,15 @@ Deno.serve(async (req: Request) => {
 
       return successResponse({
         admin: { email: admin.email, role: admin.role, fullName: admin.fullName },
+        sessionPolicy:
+          admin.role === "super_admin"
+            ? {
+                effectiveIdleTimeoutMinutes: admin.idleTimeoutMinutes,
+                ...sessionPolicy,
+              }
+            : {
+                effectiveIdleTimeoutMinutes: admin.idleTimeoutMinutes,
+              },
         days,
         stats: {
           totalUsers: Number(aggData?.totalUsers || 0),
@@ -1652,10 +1663,14 @@ Deno.serve(async (req: Request) => {
     // 5. APPLICATION SETTINGS & AUDIT LOGS
     // ========================================================================
     if (action === "get_settings") {
-      await verifyAdminRequest(req, "manage_settings");
+      const admin = await verifyAdminRequest(req, "manage_settings");
       const { data: settings, error } = await supabaseAdmin.from("app_settings").select("*");
       if (error) throw error;
-      return successResponse({ settings }, 200, req);
+      const scopedSettings =
+        admin.role === "super_admin"
+          ? settings
+          : (settings || []).filter((s: { key?: string }) => s.key !== "admin_session_policy");
+      return successResponse({ settings: scopedSettings }, 200, req);
     }
 
     if (action === "update_setting") {
@@ -1674,6 +1689,7 @@ Deno.serve(async (req: Request) => {
         "anti_fraud_config",
         "maintenance_mode",
         "offerwall_commission_config",
+        "admin_session_policy",
       ]);
 
       if (!ALLOWED_SETTING_KEYS.has(cleanKey)) {
@@ -1843,6 +1859,15 @@ Deno.serve(async (req: Request) => {
           max_user_reward_usd: Math.round(maxR * 100) / 100,
           provider_user_share_overrides: safeOverrides,
         };
+      } else if (cleanKey === "admin_session_policy") {
+        if (admin.role !== "super_admin") {
+          throw new AppError(
+            "Only a super_admin can update administrator session timeout policy.",
+            403,
+            "FORBIDDEN_INSUFFICIENT_PERMISSIONS"
+          );
+        }
+        nextValue = validateAndNormalizeSessionPolicy(value);
       }
 
       const payload: Record<string, unknown> = {
@@ -1859,6 +1884,10 @@ Deno.serve(async (req: Request) => {
         .upsert(payload, { onConflict: "key" });
 
       if (error) throw error;
+
+      if (cleanKey === "admin_session_policy") {
+        invalidateAdminSessionPolicyCache();
+      }
 
       await logAuditEvent({
         actorId: admin.id,

@@ -6,6 +6,14 @@ import { AppError } from './errors.ts';
 import { AdminRole, AdminPermission, hasPermission } from './permissions.ts';
 import { isValidUuid } from './validation.ts';
 import { getSupabaseAdmin } from './supabase-admin.ts';
+import {
+  AdminSessionPolicy,
+  DEFAULT_ADMIN_SESSION_POLICY,
+  evaluateSessionActivity,
+  normalizeSessionPolicySafe,
+  resolveIdleTimeoutMinutes,
+  sanitizeSessionId,
+} from './admin-session-policy.ts';
 
 export interface VerifiedAdmin {
   id: string;
@@ -14,15 +22,60 @@ export interface VerifiedAdmin {
   role: AdminRole;
   fullName?: string;
   aal: string;
+  sessionId?: string;
+  idleTimeoutMinutes: number;
 }
 
-function extractVerifiedTokenAal(token: string): string {
+export interface VerifyAdminOptions {
+  touchActivity?: boolean;
+}
+
+const SESSION_POLICY_CACHE_TTL_MS = 30_000;
+let cachedSessionPolicy: AdminSessionPolicy | null = null;
+let cachedSessionPolicyAt = 0;
+
+export function invalidateAdminSessionPolicyCache(): void {
+  cachedSessionPolicy = null;
+  cachedSessionPolicyAt = 0;
+}
+
+export async function getAdminSessionPolicy(
+  supabaseAdmin = getSupabaseAdmin(),
+): Promise<AdminSessionPolicy> {
+  const now = Date.now();
+  if (cachedSessionPolicy && now - cachedSessionPolicyAt < SESSION_POLICY_CACHE_TTL_MS) {
+    return cachedSessionPolicy;
+  }
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'admin_session_policy')
+      .maybeSingle();
+
+    if (error || !data?.value) {
+      cachedSessionPolicy = { ...DEFAULT_ADMIN_SESSION_POLICY, role_overrides: {} };
+    } else {
+      cachedSessionPolicy = normalizeSessionPolicySafe(data.value);
+    }
+    cachedSessionPolicyAt = now;
+    return cachedSessionPolicy;
+  } catch {
+    return { ...DEFAULT_ADMIN_SESSION_POLICY, role_overrides: {} };
+  }
+}
+
+function extractVerifiedTokenClaim(token: string, claim: string): string {
   try {
     const decoded = jose.decodeJwt(token);
-    return String(decoded.aal || '').trim().toLowerCase();
+    return String(decoded[claim] || '').trim();
   } catch {
     return '';
   }
+}
+
+function extractVerifiedTokenAal(token: string): string {
+  return extractVerifiedTokenClaim(token, 'aal').toLowerCase();
 }
 
 const ASYMMETRIC_ALGS = new Set(['ES256', 'RS256', 'EdDSA']);
@@ -45,7 +98,8 @@ function getSupabaseJwks(supabaseUrl: string) {
  */
 export async function verifyAdminRequest(
   req: Request,
-  requiredPermission?: AdminPermission
+  requiredPermission?: AdminPermission,
+  options?: VerifyAdminOptions,
 ): Promise<VerifiedAdmin> {
   const authHeader = req.headers.get('Authorization') || req.headers.get('authorization');
 
@@ -90,6 +144,7 @@ export async function verifyAdminRequest(
   let authUserId: string | undefined;
   let tokenEmail = '';
   let tokenAal = '';
+  let tokenSessionId = '';
 
   if (ASYMMETRIC_ALGS.has(alg)) {
     try {
@@ -101,6 +156,7 @@ export async function verifyAdminRequest(
       authUserId = payload.sub;
       tokenEmail = String(payload.email || '');
       tokenAal = String(payload.aal || '').trim().toLowerCase();
+      tokenSessionId = sanitizeSessionId(payload.session_id);
     } catch (jwksErr: any) {
       // Fallback to authoritative GoTrue verification (handles key rotation / custom auth domains)
       const { data: userData, error: userErr } = await supabaseAdmin.auth.getUser(token);
@@ -114,6 +170,7 @@ export async function verifyAdminRequest(
       authUserId = userData.user.id;
       tokenEmail = String(userData.user.email || '');
       tokenAal = extractVerifiedTokenAal(token);
+      tokenSessionId = sanitizeSessionId(extractVerifiedTokenClaim(token, 'session_id'));
     }
   } else {
     let verified = false;
@@ -128,6 +185,7 @@ export async function verifyAdminRequest(
         authUserId = payload.sub;
         tokenEmail = String(payload.email || '');
         tokenAal = String(payload.aal || '').trim().toLowerCase();
+        tokenSessionId = sanitizeSessionId(payload.session_id);
         verified = true;
         break;
       } catch (err: any) {
@@ -148,6 +206,7 @@ export async function verifyAdminRequest(
       authUserId = userData.user.id;
       tokenEmail = String(userData.user.email || '');
       tokenAal = extractVerifiedTokenAal(token);
+      tokenSessionId = sanitizeSessionId(extractVerifiedTokenClaim(token, 'session_id'));
     }
   }
 
@@ -163,11 +222,29 @@ export async function verifyAdminRequest(
   // 3. Query Database for Administrator Record by verified Auth User ID
   // Security rule: NEVER fallback to unverified email lookups
 
-  const { data: adminRecord, error: dbError } = await supabaseAdmin
+  let hasSessionActivityColumn = true;
+  let { data: adminRecord, error: dbError } = await supabaseAdmin
     .from('admin_users')
-    .select('id, auth_user_id, email, role, status, full_name')
+    .select('id, auth_user_id, email, role, status, full_name, session_activity')
     .or(`auth_user_id.eq.${authUserId},id.eq.${authUserId}`)
     .maybeSingle();
+
+  // Backward-compatible fallback if migration adding session_activity has not run yet on live DB
+  if (
+    dbError &&
+    (dbError.code === '42703' ||
+      dbError.code === 'PGRST204' ||
+      String(dbError.message || '').includes('session_activity'))
+  ) {
+    hasSessionActivityColumn = false;
+    const fallback = await supabaseAdmin
+      .from('admin_users')
+      .select('id, auth_user_id, email, role, status, full_name')
+      .or(`auth_user_id.eq.${authUserId},id.eq.${authUserId}`)
+      .maybeSingle();
+    adminRecord = fallback.data as any;
+    dbError = fallback.error;
+  }
 
   if (dbError) {
     console.error('[ADMIN_AUTH_DB_ERROR]', dbError);
@@ -238,7 +315,39 @@ export async function verifyAdminRequest(
     }
   }
 
-  // 5. Enforce Specific Server-Side Permission
+  // 5. Enforce Configurable Server-Side Idle Session Timeout (per-role)
+  const sessionPolicy = await getAdminSessionPolicy(supabaseAdmin);
+  const idleTimeoutMinutes = resolveIdleTimeoutMinutes(role, sessionPolicy);
+
+  if (hasSessionActivityColumn && tokenSessionId) {
+    const evalResult = evaluateSessionActivity(
+      (adminRecord as any).session_activity,
+      tokenSessionId,
+      Date.now(),
+      idleTimeoutMinutes,
+      options?.touchActivity !== false,
+    );
+
+    if (evalResult.expired) {
+      throw new AppError(
+        `Session expired after ${idleTimeoutMinutes} minutes of inactivity. Please sign in again.`,
+        401,
+        'SESSION_IDLE_TIMEOUT',
+      );
+    }
+
+    if (evalResult.shouldPersist) {
+      const { error: updateActivityErr } = await supabaseAdmin
+        .from('admin_users')
+        .update({ session_activity: evalResult.nextMap })
+        .eq('id', adminRecord.id);
+      if (updateActivityErr) {
+        console.error('[ADMIN_SESSION_ACTIVITY_UPDATE_ERROR]', updateActivityErr);
+      }
+    }
+  }
+
+  // 6. Enforce Specific Server-Side Permission
   if (requiredPermission && !hasPermission(role, requiredPermission)) {
     throw new AppError(
       `Permission Denied: Your administrator role (${role}) lacks the required '${requiredPermission}' privilege.`,
@@ -254,5 +363,7 @@ export async function verifyAdminRequest(
     role,
     fullName: adminRecord.full_name,
     aal: tokenAal,
+    sessionId: tokenSessionId || undefined,
+    idleTimeoutMinutes,
   };
 }

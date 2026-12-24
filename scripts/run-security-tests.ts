@@ -2692,6 +2692,117 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 49 (REMED-49): Configurable Per-Role Server-Enforced Admin Idle Timeout Policy
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const {
+      validateAndNormalizeSessionPolicy,
+      resolveIdleTimeoutMinutes,
+      evaluateSessionActivity,
+      SESSION_ACTIVITY_MAX_ENTRIES,
+      SESSION_ACTIVITY_RETENTION_MS,
+    } = await import("../supabase/functions/_shared/admin-session-policy.ts");
+
+    let validPolicyOk = false;
+    try {
+      const normalized = validateAndNormalizeSessionPolicy({
+        super_admin_timeout_minutes: 15,
+        default_admin_timeout_minutes: 45,
+        role_overrides: { finance: 20, support: 60, moderator: "" },
+      });
+      validPolicyOk =
+        normalized.super_admin_timeout_minutes === 15 &&
+        normalized.default_admin_timeout_minutes === 45 &&
+        normalized.role_overrides.finance === 20 &&
+        normalized.role_overrides.support === 60 &&
+        normalized.role_overrides.moderator === undefined &&
+        resolveIdleTimeoutMinutes("super_admin", normalized) === 15 &&
+        resolveIdleTimeoutMinutes("finance", normalized) === 20 &&
+        resolveIdleTimeoutMinutes("admin", normalized) === 45;
+    } catch {
+      validPolicyOk = false;
+    }
+
+    let rejectsBadInputs = true;
+    const badInputs: unknown[] = [
+      { super_admin_timeout_minutes: 2, default_admin_timeout_minutes: 30 },
+      { super_admin_timeout_minutes: 180, default_admin_timeout_minutes: 30 },
+      { super_admin_timeout_minutes: 30, default_admin_timeout_minutes: 300 },
+      { super_admin_timeout_minutes: 15.5, default_admin_timeout_minutes: 30 },
+      { super_admin_timeout_minutes: 30, default_admin_timeout_minutes: 30, role_overrides: { super_admin: 200 } },
+      JSON.parse('{"super_admin_timeout_minutes":30,"default_admin_timeout_minutes":30,"role_overrides":{"__proto__":60}}'),
+    ];
+    for (const bad of badInputs) {
+      try {
+        validateAndNormalizeSessionPolicy(bad);
+        rejectsBadInputs = false;
+      } catch {
+        // Expected rejection
+      }
+    }
+
+    const t0 = 1_700_000_000_000;
+    const firstPassive = evaluateSessionActivity({}, "session_alpha_1", t0, 30, false);
+    const withinThrottle = evaluateSessionActivity(firstPassive.nextMap, "session_alpha_1", t0 + 20_000, 30, true);
+    const passiveAt20m = evaluateSessionActivity(firstPassive.nextMap, "session_alpha_1", t0 + 20 * 60_000, 30, false);
+    const activeAt20m = evaluateSessionActivity(firstPassive.nextMap, "session_alpha_1", t0 + 20 * 60_000, 30, true);
+    const expiredAt31m = evaluateSessionActivity(firstPassive.nextMap, "session_alpha_1", t0 + 31 * 60_000, 30, false);
+    const freshLoginAt31m = evaluateSessionActivity(firstPassive.nextMap, "session_beta_2", t0 + 31 * 60_000, 30, true);
+
+    const crowdedMap: Record<string, number> = {
+      session_stale_old: t0 - SESSION_ACTIVITY_RETENTION_MS - 5_000,
+    };
+    for (let i = 0; i < 15; i++) {
+      crowdedMap[`session_item_${String(i).padStart(2, "0")}`] = t0 + i * 1_000;
+    }
+    const pruned = evaluateSessionActivity(crowdedMap, "session_newest_99", t0 + 120_000, 30, true);
+
+    const activityChecksOk =
+      !firstPassive.expired &&
+      firstPassive.shouldPersist &&
+      !withinThrottle.expired &&
+      !withinThrottle.shouldPersist &&
+      !passiveAt20m.expired &&
+      !passiveAt20m.shouldPersist &&
+      !activeAt20m.expired &&
+      activeAt20m.shouldPersist &&
+      expiredAt31m.expired &&
+      !freshLoginAt31m.expired &&
+      freshLoginAt31m.shouldPersist &&
+      Object.keys(pruned.nextMap).length === SESSION_ACTIVITY_MAX_ENTRIES &&
+      pruned.nextMap.session_stale_old === undefined;
+
+    const migSql = fs.readFileSync(
+      path.join(process.cwd(), "supabase/migrations/20260624000000_admin_session_idle_timeout_policy.sql"),
+      "utf8"
+    );
+    const authSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/_shared/admin-auth.ts"), "utf8");
+    const apiSrc = fs.readFileSync(path.join(process.cwd(), "supabase/functions/admin_api/index.ts"), "utf8");
+
+    const wiringOk =
+      migSql.includes("ADD COLUMN IF NOT EXISTS session_activity JSONB") &&
+      migSql.includes("public.is_active_super_admin()") &&
+      migSql.includes("'admin_session_policy'") &&
+      authSrc.includes("'SESSION_IDLE_TIMEOUT'") &&
+      authSrc.includes("evaluateSessionActivity(") &&
+      authSrc.includes("dbError.code === '42703'") &&
+      apiSrc.includes('"admin_session_policy"') &&
+      apiSrc.includes('admin.role !== "super_admin"') &&
+      apiSrc.includes("invalidateAdminSessionPolicyCache()");
+
+    const passed = validPolicyOk && rejectsBadInputs && activityChecksOk && wiringOk;
+    recordTest(
+      "REMED-49",
+      "Configurable per-role server-enforced admin idle timeout policy (super_admin vs other roles)",
+      "Admin Session Security",
+      passed,
+      "Strict bounds, super_admin-only writes, passive check cannot bypass, fresh login resets, old sessions expire",
+      `Valid=${validPolicyOk}, RejectBad=${rejectsBadInputs}, Activity=${activityChecksOk}, Wiring=${wiringOk}`
+    );
+  }
+
+
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1
   const runLive = process.argv.includes("--live") || process.env.RUN_LIVE_SECURITY_TESTS === "1";
