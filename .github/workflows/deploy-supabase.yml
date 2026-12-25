@@ -78,6 +78,7 @@ jobs:
           [ -n "${{ secrets.TOROX_API_KEY }}" ] && echo "TOROX_API_KEY=${{ secrets.TOROX_API_KEY }}" >> .env.func
           [ -n "${{ secrets.TOROX_PUB_ID }}" ] && echo "TOROX_PUB_ID=${{ secrets.TOROX_PUB_ID }}" >> .env.func
           [ -n "${{ secrets.TOROX_APP_ID }}" ] && echo "TOROX_APP_ID=${{ secrets.TOROX_APP_ID }}" >> .env.func
+          [ -n "${{ secrets.TOROX_ALLOWED_IPS }}" ] && echo "TOROX_ALLOWED_IPS=${{ secrets.TOROX_ALLOWED_IPS }}" >> .env.func
           [ -n "${{ secrets.ADGATE_SECRET }}" ] && echo "ADGATE_SECRET=${{ secrets.ADGATE_SECRET }}" >> .env.func
           [ -n "${{ secrets.ADGATE_API_KEY }}" ] && echo "ADGATE_API_KEY=${{ secrets.ADGATE_API_KEY }}" >> .env.func
           [ -n "${{ secrets.ADGATE_AFFILIATE_ID }}" ] && echo "ADGATE_AFFILIATE_ID=${{ secrets.ADGATE_AFFILIATE_ID }}" >> .env.func
@@ -93,6 +94,8 @@ jobs:
           [ -n "${{ secrets.ADSCEND_API_KEY }}" ] && echo "ADSCEND_API_KEY=${{ secrets.ADSCEND_API_KEY }}" >> .env.func
           [ -n "${{ secrets.ADSCEND_POSTBACK_SECRET }}" ] && echo "ADSCEND_POSTBACK_SECRET=${{ secrets.ADSCEND_POSTBACK_SECRET }}" >> .env.func
           [ -n "${{ secrets.CPX_SECRET }}" ] && echo "CPX_SECRET=${{ secrets.CPX_SECRET }}" >> .env.func
+          [ -n "${{ secrets.CPX_POSTBACK_SECRET }}" ] && echo "CPX_POSTBACK_SECRET=${{ secrets.CPX_POSTBACK_SECRET }}" >> .env.func
+          [ -n "${{ secrets.CPX_ALLOWED_IPS }}" ] && echo "CPX_ALLOWED_IPS=${{ secrets.CPX_ALLOWED_IPS }}" >> .env.func
           [ -n "${{ secrets.CPA_SECRET }}" ] && echo "CPA_SECRET=${{ secrets.CPA_SECRET }}" >> .env.func
           [ -n "${{ secrets.CPA_SECRET_CPAGRIP }}" ] && echo "CPA_SECRET_CPAGRIP=${{ secrets.CPA_SECRET_CPAGRIP }}" >> .env.func
           [ -n "${{ secrets.CPA_SECRET_MYLEAD }}" ] && echo "CPA_SECRET_MYLEAD=${{ secrets.CPA_SECRET_MYLEAD }}" >> .env.func
@@ -109,6 +112,7 @@ jobs:
           [ -n "${{ secrets.MYLEAD_WALL_URL }}" ] && echo "MYLEAD_WALL_URL=${{ secrets.MYLEAD_WALL_URL }}" >> .env.func
           [ -n "${{ secrets.MYLEAD_POSTBACK_SECRET }}" ] && echo "MYLEAD_POSTBACK_SECRET=${{ secrets.MYLEAD_POSTBACK_SECRET }}" >> .env.func
           [ -n "${{ secrets.MYLEAD_ALLOWED_IPS }}" ] && echo "MYLEAD_ALLOWED_IPS=${{ secrets.MYLEAD_ALLOWED_IPS }}" >> .env.func
+          [ -n "${{ secrets.MYLEAD_REQUIRE_IP_ALLOWLIST }}" ] && echo "MYLEAD_REQUIRE_IP_ALLOWLIST=${{ secrets.MYLEAD_REQUIRE_IP_ALLOWLIST }}" >> .env.func
           [ -n "${{ secrets.CPAGRIP_USER_ID }}" ] && echo "CPAGRIP_USER_ID=${{ secrets.CPAGRIP_USER_ID }}" >> .env.func
           [ -n "${{ secrets.CPAGRIP_API_KEY }}" ] && echo "CPAGRIP_API_KEY=${{ secrets.CPAGRIP_API_KEY }}" >> .env.func
           [ -n "${{ secrets.CPAGRIP_POSTBACK_SECRET }}" ] && echo "CPAGRIP_POSTBACK_SECRET=${{ secrets.CPAGRIP_POSTBACK_SECRET }}" >> .env.func
@@ -116,6 +120,7 @@ jobs:
           [ -n "${{ secrets.CPAGRIP_LOCKER_ID }}" ] && echo "CPAGRIP_LOCKER_ID=${{ secrets.CPAGRIP_LOCKER_ID }}" >> .env.func
           [ -n "${{ secrets.CPAGRIP_ALLOWED_DOMAINS }}" ] && echo "CPAGRIP_ALLOWED_DOMAINS=${{ secrets.CPAGRIP_ALLOWED_DOMAINS }}" >> .env.func
           [ -n "${{ secrets.CPAGRIP_ALLOWED_IPS }}" ] && echo "CPAGRIP_ALLOWED_IPS=${{ secrets.CPAGRIP_ALLOWED_IPS }}" >> .env.func
+          [ -n "${{ secrets.CPAGRIP_REQUIRE_IP_ALLOWLIST }}" ] && echo "CPAGRIP_REQUIRE_IP_ALLOWLIST=${{ secrets.CPAGRIP_REQUIRE_IP_ALLOWLIST }}" >> .env.func
           [ -n "${{ secrets.SYNC_CRON_SECRET }}" ] && echo "SYNC_CRON_SECRET=${{ secrets.SYNC_CRON_SECRET }}" >> .env.func
           [ -n "${{ secrets.TELEGRAM_WEBHOOK_SECRET }}" ] && echo "TELEGRAM_WEBHOOK_SECRET=${{ secrets.TELEGRAM_WEBHOOK_SECRET }}" >> .env.func
           [ -n "${{ secrets.REQUIRED_CHANNEL_ID }}" ] && echo "REQUIRED_CHANNEL_ID=${{ secrets.REQUIRED_CHANNEL_ID }}" >> .env.func

@@ -173,6 +173,7 @@ export class AdscendAdapter implements OfferProviderAdapter {
 
     const txId = (ctx.params.tx_id || ctx.params.conversion_id || ctx.params.tid || "").trim();
     const sub1 = (ctx.params.subid1 || ctx.params.sub1 || ctx.params.s1 || "").trim();
+    const amount = (ctx.params.rate ?? ctx.params.payout ?? ctx.params.amount ?? "").trim();
     const providedSig = (
       ctx.headers.get("X-Adscend-Signature") ||
       ctx.headers.get("x-adscend-signature") ||
@@ -196,19 +197,23 @@ export class AdscendAdapter implements OfferProviderAdapter {
       .map((k) => `${k}=${ctx.params[k]}`)
       .join("&");
 
-    const [expectedHmac1, expectedHmac256, expectedSha256] = await Promise.all([
+    const [expectedHmac1, expectedHmac256] = await Promise.all([
       hmacSha1Hex(postbackSecret, sortedQuery),
       hmacSha256Hex(postbackSecret, sortedQuery),
-      sha256Hex(`${txId}:${sub1}:${postbackSecret}`),
     ]);
-    const expectedMd5 = md5Hex(`${txId}:${sub1}:${postbackSecret}`);
     const providedLower = providedSig.toLowerCase();
 
-    const matched =
+    let matched =
       constantTimeCompare(providedLower, expectedHmac1.toLowerCase()) ||
-      constantTimeCompare(providedLower, expectedHmac256.toLowerCase()) ||
-      constantTimeCompare(providedLower, expectedSha256.toLowerCase()) ||
-      constantTimeCompare(providedLower, expectedMd5.toLowerCase());
+      constantTimeCompare(providedLower, expectedHmac256.toLowerCase());
+
+    if (!matched && amount) {
+      const expectedSha256 = await sha256Hex(`${txId}:${sub1}:${amount}:${postbackSecret}`);
+      const expectedMd5 = md5Hex(`${txId}:${sub1}:${amount}:${postbackSecret}`);
+      matched =
+        constantTimeCompare(providedLower, expectedSha256.toLowerCase()) ||
+        constantTimeCompare(providedLower, expectedMd5.toLowerCase());
+    }
 
     return {
       configured: true,

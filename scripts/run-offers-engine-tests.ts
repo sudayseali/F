@@ -28,6 +28,7 @@ const TEST_ENV: Record<string, string> = {
   ADSCEND_POSTBACK_SECRET: "adscend_postback_secret_test",
   CPX_APP_ID: "24128",
   CPX_SECRET: "cpx_secret_test",
+  CPX_POSTBACK_SECRET: "cpx_postback_secret_distinct_test",
   TAPJOY_SECRET_KEY: "tapjoy_secret_test",
   TAPJOY_WALL_URL: "https://tapjoy.com/wall?snuid={user_id}",
 };
@@ -591,12 +592,20 @@ async function runOffersEngineTests() {
 
     const clickId = "pv_testclick123456";
 
-    // Torox valid vs forged
-    const toroxSig = md5Hex(`tx_t1-${clickId}-${TEST_ENV.TOROX_SECRET}`);
+    // Torox valid amount-bound signature vs forged/amount-less
+    const toroxSig = md5Hex(`tx_t1-${clickId}-2.00-${TEST_ENV.TOROX_SECRET}`);
     const toroxOk = await torox.verifyPostback({
       method: "GET",
       url: new URL("https://x.test"),
       params: { tx_id: "tx_t1", user_id: clickId, amount: "2.00", sig: toroxSig },
+      headers: new Headers(),
+      rawBody: "",
+      clientIp: "1.2.3.4",
+    });
+    const toroxAmountlessRejected = await torox.verifyPostback({
+      method: "GET",
+      url: new URL("https://x.test"),
+      params: { tx_id: "tx_t1", user_id: clickId, amount: "999.00", sig: md5Hex(`tx_t1-${clickId}-${TEST_ENV.TOROX_SECRET}`) },
       headers: new Headers(),
       rawBody: "",
       clientIp: "1.2.3.4",
@@ -659,12 +668,20 @@ async function runOffersEngineTests() {
         Boolean(ayetWallCheck.url?.startsWith("https://offerwall.ayet.io/offers?")),
     };
 
-    // AdGate cryptographic signature vs raw ?secret= disabled
-    const adgateSig = await sha256Hex(`tx_ag1:${clickId}:${TEST_ENV.ADGATE_SECRET}`);
+    // AdGate cryptographic amount-bound signature vs amount-less & raw ?secret= disabled
+    const adgateSig = await sha256Hex(`tx_ag1:${clickId}:1.50:${TEST_ENV.ADGATE_SECRET}`);
     const adgateOk = await adgate.verifyPostback({
       method: "GET",
       url: new URL("https://x.test"),
       params: { tx_id: "tx_ag1", s1: clickId, payout: "1.50", sig: adgateSig },
+      headers: new Headers(),
+      rawBody: "",
+      clientIp: "1.2.3.4",
+    });
+    const adgateAmountlessRejected = await adgate.verifyPostback({
+      method: "GET",
+      url: new URL("https://x.test"),
+      params: { tx_id: "tx_ag1", s1: clickId, payout: "999.00", sig: await sha256Hex(`tx_ag1:${clickId}:${TEST_ENV.ADGATE_SECRET}`) },
       headers: new Headers(),
       rawBody: "",
       clientIp: "1.2.3.4",
@@ -705,12 +722,20 @@ async function runOffersEngineTests() {
       clientIp: "1.2.3.4",
     });
 
-    // CPX Research MD5 + status=2 reversal parse
-    const cpxHash = md5Hex(`tx_cpx1-${TEST_ENV.CPX_SECRET}`);
+    // CPX Research MD5 using distinct CPX_POSTBACK_SECRET + block URL-hash replay + status=2 reversal parse
+    const cpxHash = md5Hex(`tx_cpx1-${TEST_ENV.CPX_POSTBACK_SECRET}`);
     const cpxOk = await cpx.verifyPostback({
       method: "GET",
       url: new URL("https://x.test"),
       params: { trans_id: "tx_cpx1", ext_user_id: "user-1", amount_local: "1.00", status: "2", hash: cpxHash },
+      headers: new Headers(),
+      rawBody: "",
+      clientIp: "1.2.3.4",
+    });
+    const cpxUrlSecretRejected = await cpx.verifyPostback({
+      method: "GET",
+      url: new URL("https://x.test"),
+      params: { trans_id: "user-1", ext_user_id: "user-1", amount_local: "1000.00", status: "1", hash: md5Hex(`user-1-${TEST_ENV.CPX_SECRET}`) },
       headers: new Headers(),
       rawBody: "",
       clientIp: "1.2.3.4",
@@ -737,24 +762,27 @@ async function runOffersEngineTests() {
 
     const passed =
       toroxOk.valid &&
+      !toroxAmountlessRejected.valid &&
       !toroxRawSecretRejected.valid &&
       lootOk.valid &&
       ayetOk.valid &&
       adgateOk.valid &&
+      !adgateAmountlessRejected.valid &&
       !adgateRawRejected.valid &&
       adgemOk.valid &&
       adscendOk.valid &&
       cpxOk.valid &&
+      !cpxUrlSecretRejected.valid &&
       cpxRev !== null &&
       tjOk.valid;
 
     recordTest(
       "OFFER-07",
-      "Cryptographic postback signature verification & raw-secret bypass blocking across 8 adapters",
+      "Cryptographic postback signature verification, amount binding & CPX secret separation across 8 adapters",
       "Webhook Security",
       passed,
-      "All 8 Valid Accepted & Raw-Secret Bypass Blocked",
-      `Torox=${toroxOk.valid}/Raw=${toroxRawSecretRejected.valid} AdGate=${adgateOk.valid}/Raw=${adgateRawRejected.valid} CPX=${cpxOk.valid}`
+      "All 8 Valid Accepted, Amountless/Raw-Secret/CPX-URL-Replay Blocked",
+      `Torox=${toroxOk.valid}/AmtLess=${toroxAmountlessRejected.valid} AdGate=${adgateOk.valid}/AmtLess=${adgateAmountlessRejected.valid} CPX=${cpxOk.valid}/Replay=${cpxUrlSecretRejected.valid}`
     );
   }
 

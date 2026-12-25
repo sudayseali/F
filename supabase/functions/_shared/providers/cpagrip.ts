@@ -351,18 +351,42 @@ export class CpaGripAdapter implements OfferProviderAdapter {
           configured: true,
           valid: false,
           method: "cpagrip_password",
-          reason: `Source IP ${ctx.clientIp} not in CPAGRIP_ALLOWED_IPS`,
+          reason: "Source IP not in CPAGRIP_ALLOWED_IPS",
         };
       }
+    } else {
+      const requireIp = (Deno.env.get("CPAGRIP_REQUIRE_IP_ALLOWLIST") || "").trim().toLowerCase() === "true";
+      if (requireIp) {
+        return {
+          configured: false,
+          valid: false,
+          method: "cpagrip_password",
+          reason: "CPAGRIP_ALLOWED_IPS required when CPAGRIP_REQUIRE_IP_ALLOWLIST=true",
+        };
+      }
+      console.warn("[CPAGRIP_IP_ALLOWLIST_UNSET] Configure CPAGRIP_ALLOWED_IPS to restrict CPAGrip postbacks by source IP.");
     }
 
-    const provided = (
-      ctx.params.password ||
-      ctx.params.secret ||
+    const dedicatedSecret = (
+      Deno.env.get("CPAGRIP_POSTBACK_SECRET") ||
+      Deno.env.get("CPA_SECRET_CPAGRIP") ||
+      ""
+    ).trim();
+    if (!dedicatedSecret) {
+      console.warn("[CPAGRIP_SHARED_SECRET_WARN] Configure a dedicated CPAGRIP_POSTBACK_SECRET instead of shared CPA_SECRET.");
+    }
+
+    const headerSecret = (
       ctx.headers.get("x-cpagrip-secret") ||
       ctx.headers.get("x-cpa-secret") ||
       ""
     ).trim();
+    const queryOrBodySecret = (ctx.params.password || ctx.params.secret || "").trim();
+    const provided = headerSecret || queryOrBodySecret;
+
+    if (!headerSecret && (ctx.url.searchParams.has("password") || ctx.url.searchParams.has("secret"))) {
+      console.warn("[CPAGRIP_QUERY_SECRET_WARN] Prefer x-cpagrip-secret header or POST body over URL query password/secret.");
+    }
 
     if (!provided) {
       return {

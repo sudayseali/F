@@ -109,17 +109,10 @@ export async function verifyAdminRequest(
 
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
   const SUPABASE_URL = Deno.env.get('SUPABASE_URL');
-  const hsSecrets = Array.from(
-    new Set(
-      [
-        Deno.env.get('SUPABASE_JWT_SECRET'),
-        Deno.env.get('JWT_SECRET'),
-        Deno.env.get('CUSTOM_JWT_SECRET'),
-      ]
-        .map((s) => (s || '').trim())
-        .filter(Boolean)
-    )
-  );
+  // Security boundary: Admin HS256 JWTs must verify ONLY against SUPABASE_JWT_SECRET
+  // (or authoritative GoTrue getUser() fallback), never against custom Telegram JWT_SECRET.
+  const supabaseJwtSecret = (Deno.env.get('SUPABASE_JWT_SECRET') || '').trim();
+  const hsSecrets = supabaseJwtSecret ? [supabaseJwtSecret] : [];
 
   if (!SUPABASE_URL) {
     throw new AppError('Server configuration missing for authentication.', 500, 'CONFIG_ERROR');

@@ -219,7 +219,7 @@ Deno.serve(async (req: Request) => {
 
     // Support either path routing (/admin_api/get_users) or action payload ({ action: "get_users" })
     const pathAction = url.pathname.split("/").filter(Boolean).pop();
-    const rawAction = body?.action ?? (pathAction !== "admin_api" && pathAction !== "admin_action" ? pathAction : null);
+    const rawAction = body?.action ?? (pathAction !== "admin_api" ? pathAction : null);
     const action = typeof rawAction === "string" ? sanitizeString(rawAction, 64) : null;
 
     if (!action) {

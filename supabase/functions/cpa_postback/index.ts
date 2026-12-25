@@ -357,9 +357,21 @@ Deno.serve(async (req) => {
     // 3. Apply decimal-safe Payvora commission split (default 70% user / 30% Payvora)
     const { data: providerRow } = await supabaseAdmin
       .from("offer_providers")
-      .select("id, commission_override_percent")
+      .select("id, commission_override_percent, status")
       .eq("provider_key", network)
       .maybeSingle();
+
+    if (providerRow && String(providerRow.status || "").trim().toLowerCase() !== "active") {
+      await logAuditEvent({
+        actorType: "offerwall",
+        action: "cpa_provider_inactive",
+        targetType: "postback",
+        targetId: safeTxId,
+        details: { network, status: providerRow.status || "unknown" },
+        ipAddress: clientIp,
+      });
+      return new Response("403 Forbidden - Provider is not active", { status: 403 });
+    }
 
     if (matchedOfferClick && providerRow?.id && matchedOfferClick.provider_id && matchedOfferClick.provider_id !== providerRow.id) {
       return new Response("403 Forbidden - Click provider mismatch", { status: 403 });

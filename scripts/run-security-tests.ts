@@ -2802,6 +2802,99 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 50 (REMED-50): Audit remediation — CPX secret separation, paused provider block, amount-bound sigs, AAL2 RLS, JWT separation, anon revokes, proofs quota, admin_action retired
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const root = process.cwd();
+
+    const cpxSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/cpx.ts"), "utf8");
+    const toroxSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/torox.ts"), "utf8");
+    const adgateSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/adgate.ts"), "utf8");
+    const adscendSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/adscend.ts"), "utf8");
+    const myleadSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/mylead.ts"), "utf8");
+    const cpagripSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/cpagrip.ts"), "utf8");
+    const pbSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/offers/postback-processor.ts"), "utf8");
+    const cpaPbSrc = fs.readFileSync(path.join(root, "supabase/functions/cpa_postback/index.ts"), "utf8");
+    const adminAuthSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/admin-auth.ts"), "utf8");
+    const proofHashSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/proof-hash.ts"), "utf8");
+    const submitSrc = fs.readFileSync(path.join(root, "supabase/functions/submit_task/index.ts"), "utf8");
+    const adminActionSrc = fs.readFileSync(path.join(root, "supabase/functions/admin_action/index.ts"), "utf8");
+    const migSql = fs.readFileSync(
+      path.join(root, "supabase/migrations/20260625000000_security_hardening_rls_mfa_and_grants.sql"),
+      "utf8"
+    );
+
+    const cpxHardened =
+      cpxSrc.includes('Deno.env.get("CPX_POSTBACK_SECRET")') &&
+      cpxSrc.includes("constantTimeCompare(postbackSecret, secret)") &&
+      cpxSrc.includes("userCandidates.includes(transLower)") &&
+      !cpxSrc.includes("const dataToHash = `${transId}-${secret}`");
+
+    const pausedBlocked =
+      pbSrc.includes('.select("id, display_name, commission_override_percent, status")') &&
+      pbSrc.includes('providerRow && providerStatus !== "active"') &&
+      cpaPbSrc.includes('.select("id, commission_override_percent, status")') &&
+      cpaPbSrc.includes('String(providerRow.status || "").trim().toLowerCase() !== "active"');
+
+    const amountBoundSigs =
+      !toroxSrc.includes("md5Hex(`${txId}-${userId}-${secret}`)") &&
+      toroxSrc.includes("`${txId}-${userId}-${amount}-${secret}`") &&
+      !adgateSrc.includes("sha256Hex(`${txId}:${s1}:${secret}`)") &&
+      adgateSrc.includes("`${txId}:${s1}:${amount}:${secret}`") &&
+      !adscendSrc.includes("sha256Hex(`${txId}:${sub1}:${postbackSecret}`)") &&
+      adscendSrc.includes("`${txId}:${sub1}:${amount}:${postbackSecret}`");
+
+    const staticSecretWarnings =
+      myleadSrc.includes("MYLEAD_REQUIRE_IP_ALLOWLIST") &&
+      myleadSrc.includes("MYLEAD_QUERY_SECRET_WARN") &&
+      cpagripSrc.includes("CPAGRIP_REQUIRE_IP_ALLOWLIST") &&
+      cpagripSrc.includes("CPAGRIP_SHARED_SECRET_WARN");
+
+    const jwtSeparated =
+      !adminAuthSrc.includes("Deno.env.get('JWT_SECRET')") &&
+      !adminAuthSrc.includes("Deno.env.get('CUSTOM_JWT_SECRET')") &&
+      adminAuthSrc.includes("Deno.env.get('SUPABASE_JWT_SECRET')");
+
+    const rlsAndGrantsHardened =
+      migSql.includes("CREATE OR REPLACE FUNCTION public.is_active_aal2_admin()") &&
+      migSql.includes("CREATE OR REPLACE FUNCTION public.is_active_aal2_admin_with_role(") &&
+      migSql.includes("COALESCE(auth.jwt() ->> 'aal', '') = 'aal2'") &&
+      migSql.includes('ON public.offer_providers FOR UPDATE') &&
+      migSql.includes('ON public.offers FOR UPDATE') &&
+      migSql.includes("REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.%I FROM anon") &&
+      migSql.includes("ALTER DEFAULT PRIVILEGES IN SCHEMA public") &&
+      migSql.includes("public.user_proofs_object_count");
+
+    const proofsCapped =
+      proofHashSrc.includes("export const MAX_PROOFS_PER_USER = 50;") &&
+      proofHashSrc.includes("export async function enforceUserProofStorageQuota(") &&
+      submitSrc.includes("await enforceUserProofStorageQuota(supabaseAdmin, userId);");
+
+    const adminActionRetired =
+      !adminActionSrc.includes('import "../admin_api/index.ts"') &&
+      adminActionSrc.includes("status: 410");
+
+    const passed =
+      cpxHardened &&
+      pausedBlocked &&
+      amountBoundSigs &&
+      staticSecretWarnings &&
+      jwtSeparated &&
+      rlsAndGrantsHardened &&
+      proofsCapped &&
+      adminActionRetired;
+
+    recordTest(
+      "REMED-50",
+      "Security audit fixes: CPX secret split, paused provider block, amount-bound sigs, AAL2 RLS, JWT separation, anon revokes, proofs cap & admin_action retired",
+      "Security Audit Remediation",
+      passed,
+      "All 8 audit remediations enforced in code & migration",
+      `CPX=${cpxHardened} Paused=${pausedBlocked} AmtSig=${amountBoundSigs} StaticWarn=${staticSecretWarnings} JwtSep=${jwtSeparated} RlsGrants=${rlsAndGrantsHardened} ProofsCap=${proofsCapped} Retired=${adminActionRetired}`
+    );
+  }
+
 
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

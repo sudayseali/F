@@ -1,4 +1,15 @@
 // supabase/functions/admin_action/index.ts
-// Compatibility entry point for Admin Frontend calls to /admin_action
+// Deprecated compatibility route. Admin Frontend exclusively uses /functions/v1/admin_api.
 
-import "../admin_api/index.ts";
+Deno.serve(() =>
+  new Response(
+    JSON.stringify({
+      error: "This endpoint has been retired. Use /functions/v1/admin_api.",
+      code: "ENDPOINT_RETIRED",
+    }),
+    {
+      status: 410,
+      headers: { "Content-Type": "application/json" },
+    }
+  )
+);

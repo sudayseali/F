@@ -128,14 +128,16 @@ export class AdGateAdapter implements OfferProviderAdapter {
     const { secret } = this.getSecrets();
     if (!secret) return { configured: false, valid: false, method: "cryptographic_sig", reason: "ADGATE_SECRET missing" };
 
-    const txId = ctx.params.tx_id || "";
-    const s1 = ctx.params.s1 || "";
-    const providedSig =
+    const txId = (ctx.params.tx_id || "").trim();
+    const s1 = (ctx.params.s1 || "").trim();
+    const amount = (ctx.params.payout ?? ctx.params.points ?? "").trim();
+    const providedSig = (
       ctx.headers.get("X-AdGate-Signature") ||
       ctx.headers.get("x-adgate-signature") ||
       ctx.params.sig ||
       ctx.params.hash ||
-      "";
+      ""
+    ).trim();
 
     if (!providedSig || !txId) {
       return {
@@ -152,15 +154,17 @@ export class AdGateAdapter implements OfferProviderAdapter {
       .map((k) => `${k}=${ctx.params[k]}`)
       .join("&");
 
-    const expectedHmac = await hmacSha256Hex(secret, sorted);
-    const expectedSha = await sha256Hex(`${txId}:${s1}:${secret}`);
-    const expectedMd5 = md5Hex(`${txId}:${s1}:${secret}`);
     const providedLower = providedSig.toLowerCase();
+    const expectedHmac = await hmacSha256Hex(secret, sorted);
+    let matched = constantTimeCompare(providedLower, expectedHmac.toLowerCase());
 
-    const matched =
-      constantTimeCompare(providedLower, expectedHmac.toLowerCase()) ||
-      constantTimeCompare(providedLower, expectedSha.toLowerCase()) ||
-      constantTimeCompare(providedLower, expectedMd5.toLowerCase());
+    if (!matched && amount) {
+      const expectedSha = await sha256Hex(`${txId}:${s1}:${amount}:${secret}`);
+      const expectedMd5 = md5Hex(`${txId}:${s1}:${amount}:${secret}`);
+      matched =
+        constantTimeCompare(providedLower, expectedSha.toLowerCase()) ||
+        constantTimeCompare(providedLower, expectedMd5.toLowerCase());
+    }
 
     return {
       configured: true,

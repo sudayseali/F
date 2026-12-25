@@ -1,5 +1,5 @@
 // supabase/functions/_shared/providers/torox.ts
-import { md5Hex } from "../crypto.ts";
+import { hmacSha256Hex, md5Hex, sha256Hex } from "../crypto.ts";
 import { constantTimeCompare } from "../telegram-verification.ts";
 import {
   type OfferProviderAdapter,
@@ -33,6 +33,7 @@ export class ToroxAdapter implements OfferProviderAdapter {
       appId: (Deno.env.get("TOROX_APP_ID") || "").trim(),
       apiKey: (Deno.env.get("TOROX_API_KEY") || "").trim(),
       secret: (Deno.env.get("TOROX_SECRET") || "").trim(),
+      allowedIps: (Deno.env.get("TOROX_ALLOWED_IPS") || "").trim(),
     };
   }
 
@@ -159,24 +160,62 @@ export class ToroxAdapter implements OfferProviderAdapter {
   }
 
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
-    const { secret } = this.getSecrets();
-    if (!secret) return { configured: false, valid: false, method: "md5_sig", reason: "TOROX_SECRET missing" };
+    const { secret, allowedIps } = this.getSecrets();
+    if (!secret) return { configured: false, valid: false, method: "hmac_or_amount_sig", reason: "TOROX_SECRET missing" };
 
-    const txId = ctx.params.tx_id || ctx.params.oid || "";
-    const userId = ctx.params.user_id || "";
-    const sig = ctx.params.sig || "";
-
-    if (!sig || !txId || !userId) {
-      return { configured: true, valid: false, method: "md5_sig", reason: "Missing sig, tx_id, or user_id" };
+    if (allowedIps) {
+      const normalizedIp = ctx.clientIp.trim().toLowerCase();
+      const allowList = allowedIps
+        .split(",")
+        .map((ip) => ip.trim().toLowerCase())
+        .filter(Boolean);
+      if (allowList.length > 0 && !allowList.includes(normalizedIp)) {
+        return {
+          configured: true,
+          valid: false,
+          method: "hmac_or_amount_sig",
+          reason: "Source IP not in TOROX_ALLOWED_IPS",
+        };
+      }
     }
 
-    const expectedSig = md5Hex(`${txId}-${userId}-${secret}`);
-    const matched = constantTimeCompare(sig.toLowerCase(), expectedSig.toLowerCase());
+    const txId = (ctx.params.tx_id || ctx.params.oid || "").trim();
+    const userId = (ctx.params.user_id || "").trim();
+    const amount = (ctx.params.amount ?? ctx.params.payout ?? "").trim();
+    const sig = (ctx.headers.get("X-Torox-Signature") || ctx.headers.get("x-torox-signature") || ctx.params.sig || "").trim();
+
+    if (!sig || !txId || !userId || !amount) {
+      return {
+        configured: true,
+        valid: false,
+        method: "hmac_or_amount_sig",
+        reason: "Missing sig, tx_id, user_id, or amount",
+      };
+    }
+
+    const sortedQuery = Object.keys(ctx.params)
+      .filter((k) => k !== "provider" && k !== "sig" && k !== "hash" && k !== "secret")
+      .sort()
+      .map((k) => `${k}=${ctx.params[k]}`)
+      .join("&");
+
+    const [expectedHmac, expectedSha] = await Promise.all([
+      hmacSha256Hex(secret, sortedQuery),
+      sha256Hex(`${txId}-${userId}-${amount}-${secret}`),
+    ]);
+    const expectedMd5 = md5Hex(`${txId}-${userId}-${amount}-${secret}`);
+    const sigLower = sig.toLowerCase();
+
+    const matched =
+      constantTimeCompare(sigLower, expectedHmac.toLowerCase()) ||
+      constantTimeCompare(sigLower, expectedSha.toLowerCase()) ||
+      constantTimeCompare(sigLower, expectedMd5.toLowerCase());
+
     return {
       configured: true,
       valid: matched,
-      method: "md5_sig",
-      reason: matched ? undefined : "MD5 signature mismatch",
+      method: "hmac_or_amount_sig",
+      reason: matched ? undefined : "Torox amount-bound signature mismatch",
     };
   }
 

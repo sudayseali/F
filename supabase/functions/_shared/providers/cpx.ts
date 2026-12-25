@@ -32,6 +32,8 @@ export class CpxAdapter implements OfferProviderAdapter {
     return {
       appId: (Deno.env.get("CPX_APP_ID") || "").trim(),
       secret: (Deno.env.get("CPX_SECRET") || "").trim(),
+      postbackSecret: (Deno.env.get("CPX_POSTBACK_SECRET") || "").trim(),
+      allowedIps: (Deno.env.get("CPX_ALLOWED_IPS") || "").trim(),
     };
   }
 
@@ -170,9 +172,39 @@ export class CpxAdapter implements OfferProviderAdapter {
   }
 
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
-    const { secret } = this.getSecrets();
-    if (!secret) {
-      return { configured: false, valid: false, method: "cpx_hash", reason: "CPX_SECRET missing" };
+    const { secret, postbackSecret, allowedIps } = this.getSecrets();
+    if (!postbackSecret) {
+      return {
+        configured: false,
+        valid: false,
+        method: "cpx_hash",
+        reason: "CPX_POSTBACK_SECRET missing (must be configured separately from CPX_SECRET)",
+      };
+    }
+
+    if (secret && constantTimeCompare(postbackSecret, secret)) {
+      return {
+        configured: false,
+        valid: false,
+        method: "cpx_hash",
+        reason: "CPX_POSTBACK_SECRET must be distinct from user-facing CPX_SECRET",
+      };
+    }
+
+    if (allowedIps) {
+      const normalizedIp = ctx.clientIp.trim().toLowerCase();
+      const allowList = allowedIps
+        .split(",")
+        .map((ip) => ip.trim().toLowerCase())
+        .filter(Boolean);
+      if (allowList.length > 0 && !allowList.includes(normalizedIp)) {
+        return {
+          configured: true,
+          valid: false,
+          method: "cpx_hash",
+          reason: "Source IP not in CPX_ALLOWED_IPS",
+        };
+      }
     }
 
     const transId = (ctx.params.trans_id || "").trim();
@@ -187,7 +219,21 @@ export class CpxAdapter implements OfferProviderAdapter {
       };
     }
 
-    const dataToHash = `${transId}-${secret}`;
+    // Reject cross-purpose replay where trans_id is set to a user identifier
+    const transLower = transId.toLowerCase();
+    const userCandidates = [ctx.params.ext_user_id, ctx.params.user_id, ctx.params.sub_id]
+      .map((v) => String(v || "").trim().toLowerCase())
+      .filter(Boolean);
+    if (userCandidates.includes(transLower)) {
+      return {
+        configured: true,
+        valid: false,
+        method: "cpx_hash",
+        reason: "Invalid CPX trans_id (matches user identifier)",
+      };
+    }
+
+    const dataToHash = `${transId}-${postbackSecret}`;
     const expectedSha = await sha256Hex(dataToHash);
     const expectedMd5 = md5Hex(dataToHash);
     const providedLower = providedHash.toLowerCase();
@@ -253,20 +299,22 @@ export class CpxAdapter implements OfferProviderAdapter {
 
   getProviderStatus(): ProviderAdapterStatus {
     const s = this.getSecrets();
+    const hasDistinctPostbackSecret = Boolean(s.postbackSecret && (!s.secret || s.postbackSecret !== s.secret));
     const missing: string[] = [];
     if (!s.appId) missing.push("CPX_APP_ID");
     if (!s.secret) missing.push("CPX_SECRET");
+    if (!hasDistinctPostbackSecret) missing.push("CPX_POSTBACK_SECRET");
 
     return {
       providerKey: this.providerKey,
       displayName: this.displayName,
       configuredForApi: Boolean(s.appId && s.secret),
-      configuredForPostback: Boolean(s.secret),
+      configuredForPostback: hasDistinctPostbackSecret,
       supportsCustomListing: Boolean(s.appId && s.secret),
       supportsHostedWall: Boolean(s.appId && s.secret),
       supportsReversal: true,
       missingSecrets: missing,
-      note: "Supports live per-user survey feed + hosted survey wall.",
+      note: "Supports live per-user survey feed + hosted survey wall. Requires distinct CPX_POSTBACK_SECRET.",
     };
   }
 }

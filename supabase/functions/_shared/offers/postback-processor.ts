@@ -230,11 +230,12 @@ export async function processProviderPostback(
 
   const { data: providerRow } = await supabaseAdmin
     .from("offer_providers")
-    .select("id, display_name, commission_override_percent")
+    .select("id, display_name, commission_override_percent, status")
     .eq("provider_key", providerKey)
     .maybeSingle();
 
   const providerId: string | null = providerRow?.id || null;
+  const providerStatus: string = String(providerRow?.status || "").trim().toLowerCase();
   const adapter = getProviderAdapter(providerKey);
 
   if (!adapter) {
@@ -409,6 +410,30 @@ export async function processProviderPostback(
     }
 
     return { status: 200, body: "OK" };
+  }
+
+  // 2b. Reject new conversions/pending events when provider is paused, pending_approval, or disabled
+  // (Reversals above remain permitted so legitimate chargebacks still protect wallet integrity.)
+  if (providerRow && providerStatus !== "active") {
+    await logAuditEvent({
+      actorType: "offerwall",
+      action: "postback_provider_inactive",
+      targetType: "postback",
+      targetId: ctx.params.tx_id || ctx.params.trans_id || ctx.params.id || "unknown",
+      details: { provider: providerKey, status: providerStatus || "unknown" },
+      ipAddress: clientIp,
+    });
+
+    await recordPostbackLog(supabaseAdmin, {
+      providerId,
+      externalTransactionId: ctx.params.tx_id || ctx.params.trans_id || ctx.params.id || "inactive_provider",
+      eventType: "unknown",
+      signatureValid: true,
+      processingStatus: "rejected",
+      payloadHash,
+    });
+
+    return { status: 403, body: `403 Forbidden - Provider '${providerKey}' is not active` };
   }
 
   // 3. Parse Conversion Event

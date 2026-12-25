@@ -13,7 +13,12 @@ import { sendUserAlert, notifyReferrerOfCommission } from "../_shared/alerts.ts"
 import { enforceVpnPolicy, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
 import { enforceOfferCooldownPolicy, runAutoCountryHoppingCheck } from "../_shared/fraud-engine.ts";
 import { checkTelegramChannelMembership, normalizeTelegramChatId } from "../_shared/channel-check.ts";
-import { verifyAndHashUploadedProof, isValidSha256Hex, isValidUserProofPath } from "../_shared/proof-hash.ts";
+import {
+  verifyAndHashUploadedProof,
+  enforceUserProofStorageQuota,
+  isValidSha256Hex,
+  isValidUserProofPath,
+} from "../_shared/proof-hash.ts";
 import { notifyAdvertiserOfSubmission } from "../_shared/advertiser/notifications.ts";
 import { buildCpaTaskTrackingUrl } from "../_shared/cpa-task-url.ts";
 import { sha256Hex } from "../_shared/crypto.ts";
@@ -541,9 +546,10 @@ Deno.serve(async (req: Request) => {
     const cleanProof = sanitizeString(proofContent, 2000);
     const cleanTgUsername = sanitizeString(telegram_username || "", 64);
 
-    // 4. Authoritative server-side file verification & SHA-256 fingerprint calculation
+    // 4. Authoritative server-side quota check, file verification & SHA-256 fingerprint calculation
     let verifiedProof;
     try {
+      await enforceUserProofStorageQuota(supabaseAdmin, userId);
       verifiedProof = await verifyAndHashUploadedProof(supabaseAdmin, userId, cleanProof);
     } catch (proofErr) {
       runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, cleanProof), "cleanup_invalid_proof");

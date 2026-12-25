@@ -102,16 +102,29 @@ export class MyLeadAdapter implements OfferProviderAdapter {
           configured: true,
           valid: false,
           method: "mylead_secret_token",
-          reason: `Source IP ${ctx.clientIp} not in MYLEAD_ALLOWED_IPS`,
+          reason: "Source IP not in MYLEAD_ALLOWED_IPS",
         };
       }
+    } else {
+      const requireIp = (Deno.env.get("MYLEAD_REQUIRE_IP_ALLOWLIST") || "").trim().toLowerCase() === "true";
+      if (requireIp) {
+        return {
+          configured: false,
+          valid: false,
+          method: "mylead_secret_token",
+          reason: "MYLEAD_ALLOWED_IPS required when MYLEAD_REQUIRE_IP_ALLOWLIST=true",
+        };
+      }
+      console.warn("[MYLEAD_IP_ALLOWLIST_UNSET] Configure MYLEAD_ALLOWED_IPS to restrict MyLead postbacks by source IP.");
     }
 
-    const providedSecret = (
-      ctx.params.secret ||
-      ctx.headers.get("x-mylead-secret") ||
-      ""
-    ).trim();
+    const headerSecret = (ctx.headers.get("x-mylead-secret") || "").trim();
+    const queryOrBodySecret = (ctx.params.secret || "").trim();
+    const providedSecret = headerSecret || queryOrBodySecret;
+
+    if (!headerSecret && ctx.url.searchParams.has("secret")) {
+      console.warn("[MYLEAD_QUERY_SECRET_WARN] Prefer x-mylead-secret header or POST body over URL query secret.");
+    }
 
     if (!providedSecret) {
       return {

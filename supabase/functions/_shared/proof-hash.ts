@@ -7,6 +7,7 @@ import { AppError } from "./errors.ts";
 const ALLOWED_IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp"]);
 const MAX_PROOF_BYTES = 5 * 1024 * 1024; // 5MB bucket limit
 const MIN_PROOF_BYTES = 32;
+export const MAX_PROOFS_PER_USER = 50;
 
 export function isValidSha256Hex(val: string | null | undefined): boolean {
   return typeof val === "string" && /^[a-f0-9]{64}$/i.test(val.trim());
@@ -140,4 +141,36 @@ export async function verifyAndHashUploadedProof(
     sha256Hex,
     byteLength: bytes.byteLength,
   };
+}
+
+/**
+ * Enforces a per-user object count cap inside the private `proofs` bucket so a single
+ * account cannot flood storage with unbounded screenshots.
+ */
+export async function enforceUserProofStorageQuota(
+  supabaseAdmin: any,
+  userId: string,
+  maxFiles: number = MAX_PROOFS_PER_USER
+): Promise<void> {
+  if (!userId) return;
+  const { data: items, error } = await supabaseAdmin.storage
+    .from("proofs")
+    .list(userId, { limit: maxFiles + 1 });
+
+  if (error) {
+    console.warn("[PROOF_QUOTA_LIST_WARN]", { message: error.message });
+    return;
+  }
+
+  const fileCount = Array.isArray(items)
+    ? items.filter((entry: any) => entry && typeof entry.name === "string" && entry.name.length > 0).length
+    : 0;
+
+  if (fileCount > maxFiles) {
+    throw new AppError(
+      `Proof storage limit reached (${maxFiles} files per account). Please wait for pending submissions to be reviewed.`,
+      429,
+      "PROOF_STORAGE_LIMIT_REACHED"
+    );
+  }
 }
