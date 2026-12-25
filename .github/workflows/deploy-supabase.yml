@@ -71,6 +71,7 @@ jobs:
           [ -n "${{ secrets.ALLOWED_ORIGINS }}" ] && echo "ALLOWED_ORIGINS=${{ secrets.ALLOWED_ORIGINS }}" >> .env.func
           [ -n "${{ secrets.CPX_APP_ID }}" ] && echo "CPX_APP_ID=${{ secrets.CPX_APP_ID }}" >> .env.func
           [ -n "${{ secrets.OFFERWALL_GENERIC_SECRET }}" ] && echo "OFFERWALL_GENERIC_SECRET=${{ secrets.OFFERWALL_GENERIC_SECRET }}" >> .env.func
+          [ -n "${{ secrets.OFFERWALL_GENERIC_ALLOWED_IPS }}" ] && echo "OFFERWALL_GENERIC_ALLOWED_IPS=${{ secrets.OFFERWALL_GENERIC_ALLOWED_IPS }}" >> .env.func
           [ -n "${{ secrets.AYET_SECRET }}" ] && echo "AYET_SECRET=${{ secrets.AYET_SECRET }}" >> .env.func
           [ -n "${{ secrets.AYET_API_KEY }}" ] && echo "AYET_API_KEY=${{ secrets.AYET_API_KEY }}" >> .env.func
           [ -n "${{ secrets.AYET_ADSLOT_ID }}" ] && echo "AYET_ADSLOT_ID=${{ secrets.AYET_ADSLOT_ID }}" >> .env.func

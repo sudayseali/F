@@ -168,7 +168,7 @@ Deno.serve(async (req: Request) => {
 
     // Strict pay_currency/network match validation
     const expectedCode = String(invoice.pay_currency_code || "").toLowerCase();
-    if (payCurrency && expectedCode && payCurrency !== expectedCode) {
+    if (expectedCode && (!payCurrency || payCurrency !== expectedCode)) {
       await supabaseAdmin.from("payment_reconciliation_logs").insert({
         invoice_id: invoice.id,
         advertiser_id: invoice.advertiser_id,
@@ -177,7 +177,7 @@ Deno.serve(async (req: Request) => {
         expected_usd: invoice.expected_amount_usd,
         received_usd: Number(payload.outcome_amount || 0),
         policy_action: "held_network_mismatch",
-        notes: `Expected ${expectedCode} (${invoice.expected_asset} ${invoice.expected_network}) but IPN sent ${payCurrency}.`,
+        notes: `Expected ${expectedCode} (${invoice.expected_asset} ${invoice.expected_network}) but IPN sent ${payCurrency || "(missing)"}.`,
       });
       await supabaseAdmin
         .from("deposit_invoices")

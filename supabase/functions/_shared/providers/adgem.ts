@@ -122,6 +122,19 @@ export class AdGemAdapter implements OfferProviderAdapter {
     return { valid: true, trackingUrl: parsed.toString() };
   }
 
+  private resolveAmount(params: Record<string, string>): { amountStr: string; mismatch: boolean } {
+    const rawAmount = (params.amount ?? "").trim();
+    const rawPayout = (params.payout ?? "").trim();
+    if (rawAmount && rawPayout) {
+      const a = Number(rawAmount);
+      const p = Number(rawPayout);
+      if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs(a - p) > 1e-9) {
+        return { amountStr: "", mismatch: true };
+      }
+    }
+    return { amountStr: rawAmount || rawPayout, mismatch: false };
+  }
+
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
     const { postbackSecret } = this.getSecrets();
     if (!postbackSecret) {
@@ -130,8 +143,12 @@ export class AdGemAdapter implements OfferProviderAdapter {
 
     const verifier = ctx.params.verifier || ctx.headers.get("X-AdGem-Verifier") || "";
     const playerId = ctx.params.player_id || ctx.params.playerid || "";
-    const amount = ctx.params.amount || ctx.params.payout || "";
+    const { amountStr: amount, mismatch } = this.resolveAmount(ctx.params);
     const txId = ctx.params.transaction_id || ctx.params.tracking_id || "";
+
+    if (mismatch) {
+      return { configured: true, valid: false, method: "adgem_verifier", reason: "Conflicting AdGem amount and payout parameters" };
+    }
 
     if (!verifier || !txId) {
       return { configured: true, valid: false, method: "adgem_verifier", reason: "Missing AdGem verifier or transaction_id" };
@@ -145,8 +162,8 @@ export class AdGemAdapter implements OfferProviderAdapter {
 
     const matched =
       constantTimeCompare(lower, expectedUrlHmac.toLowerCase()) ||
-      constantTimeCompare(lower, expectedTupleHmac.toLowerCase()) ||
-      constantTimeCompare(lower, expectedSha.toLowerCase());
+      (Boolean(amount) && constantTimeCompare(lower, expectedTupleHmac.toLowerCase())) ||
+      (Boolean(amount) && constantTimeCompare(lower, expectedSha.toLowerCase()));
 
     return {
       configured: true,
@@ -158,7 +175,9 @@ export class AdGemAdapter implements OfferProviderAdapter {
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
     const event = String(ctx.params.event || ctx.params.status || "conversion").toLowerCase();
-    const rawAmount = parseFloat(ctx.params.payout || ctx.params.amount || "0");
+    const { amountStr, mismatch } = this.resolveAmount(ctx.params);
+    if (mismatch) return null;
+    const rawAmount = parseFloat(amountStr || "0");
     if (event === "chargeback" || event === "reversal" || rawAmount < 0) return null;
 
     const txId = (ctx.params.transaction_id || ctx.params.tracking_id || "").trim();
@@ -179,7 +198,9 @@ export class AdGemAdapter implements OfferProviderAdapter {
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
     const event = String(ctx.params.event || ctx.params.status || "").toLowerCase();
-    const rawAmount = parseFloat(ctx.params.payout || ctx.params.amount || "0");
+    const { amountStr, mismatch } = this.resolveAmount(ctx.params);
+    if (mismatch) return null;
+    const rawAmount = parseFloat(amountStr || "0");
     if (event !== "chargeback" && event !== "reversal" && rawAmount >= 0) return null;
 
     const txId = (ctx.params.transaction_id || ctx.params.tracking_id || "").trim();

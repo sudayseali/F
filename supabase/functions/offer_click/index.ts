@@ -69,15 +69,17 @@ Deno.serve(async (req: Request) => {
     const isSuspiciousIp = Boolean(
       vpnCheck.isVpn || vpnCheck.isProxy || vpnCheck.isTor || vpnCheck.isHosting
     );
-    const country = isValidCountryIso2(ipIntelCountry)
+    const rawCountry = isValidCountryIso2(ipIntelCountry)
       ? ipIntelCountry
       : isValidCountryIso2(cfCountry)
       ? cfCountry
       : undefined;
+    // Never trust a VPN/proxy/Tor/hosting exit country for regional offer eligibility.
+    const country = isSuspiciousIp ? undefined : rawCountry;
 
     const antiFraudCfg = await loadAntiFraudConfig(supabaseAdmin);
     await enforceOfferCooldownPolicy(supabaseAdmin, verifiedUser.id, antiFraudCfg);
-    await runAutoCountryHoppingCheck(supabaseAdmin, verifiedUser.id, country, antiFraudCfg);
+    await runAutoCountryHoppingCheck(supabaseAdmin, verifiedUser.id, rawCountry, antiFraudCfg);
 
     const device = detectDevice(req, typeof body.device === "string" ? body.device : undefined);
     const authoritativeDevice = resolveAuthoritativeDevice(req);
@@ -136,6 +138,13 @@ Deno.serve(async (req: Request) => {
         throw new AppError("This offer has expired.", 400, "OFFER_EXPIRED");
       }
 
+      if (Array.isArray(offerRow.countries) && offerRow.countries.length > 0 && !country) {
+        throw new AppError(
+          "Could not verify your country for this regional offer. Please disable any VPN or proxy and try again.",
+          400,
+          "OFFER_INELIGIBLE_COUNTRY"
+        );
+      }
       if (country) {
         if (Array.isArray(offerRow.excluded_countries) && offerRow.excluded_countries.includes(country)) {
           throw new AppError(`Offer is not available in ${country}.`, 400, "OFFER_INELIGIBLE_COUNTRY");

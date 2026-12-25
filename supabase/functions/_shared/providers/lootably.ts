@@ -149,6 +149,15 @@ export class LootablyAdapter implements OfferProviderAdapter {
     return { valid: true, trackingUrl: out };
   }
 
+  private hasConflictingAmounts(params: Record<string, string>): boolean {
+    const rawRewardStr = (params.reward ?? "").trim();
+    const rawRevStr = (params.revenue ?? "").trim();
+    if (!rawRewardStr || !rawRevStr) return false;
+    const rewardNum = Number(rawRewardStr);
+    const revNum = Number(rawRevStr);
+    return !Number.isFinite(rewardNum) || !Number.isFinite(revNum) || Math.abs(rewardNum - revNum) > 1e-9;
+  }
+
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
     const { secret } = this.getSecrets();
     if (!secret) return { configured: false, valid: false, method: "sha256_or_md5_hash", reason: "LOOTABLY_SECRET missing" };
@@ -161,12 +170,22 @@ export class LootablyAdapter implements OfferProviderAdapter {
       return { configured: true, valid: false, method: "sha256_or_md5_hash", reason: "Missing hash or userID" };
     }
 
-    const rawRewardStr = ctx.params.reward || "";
-    const rawRevStr = ctx.params.revenue || "";
-    const candidates = [
-      `${userId}${ip}${rawRewardStr}${secret}`,
-      `${userId}${ip}${rawRevStr}${rawRewardStr}${secret}`,
-    ];
+    const rawRewardStr = (ctx.params.reward ?? "").trim();
+    const rawRevStr = (ctx.params.revenue ?? "").trim();
+    if (this.hasConflictingAmounts(ctx.params)) {
+      return { configured: true, valid: false, method: "sha256_or_md5_hash", reason: "Conflicting Lootably revenue and reward parameters" };
+    }
+
+    const candidates: string[] = [];
+    if (rawRewardStr && !rawRevStr) {
+      candidates.push(`${userId}${ip}${rawRewardStr}${secret}`);
+    }
+    if (rawRevStr || rawRewardStr) {
+      candidates.push(`${userId}${ip}${rawRevStr}${rawRewardStr}${secret}`);
+    }
+    if (candidates.length === 0) {
+      return { configured: true, valid: false, method: "sha256_or_md5_hash", reason: "Missing Lootably reward/revenue amount" };
+    }
 
     const providedLower = hash.toLowerCase();
     for (const c of candidates) {
@@ -184,6 +203,7 @@ export class LootablyAdapter implements OfferProviderAdapter {
   }
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
+    if (this.hasConflictingAmounts(ctx.params)) return null;
     const status = String(ctx.params.status || "1");
     const rawAmount = parseFloat(ctx.params.revenue || ctx.params.reward || "0");
     if (status === "0" || status === "2" || rawAmount < 0) return null;
@@ -205,6 +225,7 @@ export class LootablyAdapter implements OfferProviderAdapter {
   }
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
+    if (this.hasConflictingAmounts(ctx.params)) return null;
     const status = String(ctx.params.status || "1");
     const rawAmount = parseFloat(ctx.params.revenue || ctx.params.reward || "0");
     if (status !== "0" && status !== "2" && rawAmount >= 0) return null;

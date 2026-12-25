@@ -37,7 +37,27 @@ Deno.serve(async (req) => {
       if (!genericSecret) {
         return new Response("500 Server Misconfiguration - OFFERWALL_GENERIC_SECRET not set", { status: 500 });
       }
-      if (!ctx.params.secret || !constantTimeCompare(ctx.params.secret, genericSecret)) {
+      const allowedIpsRaw = (Deno.env.get("OFFERWALL_GENERIC_ALLOWED_IPS") || "").trim();
+      if (allowedIpsRaw) {
+        const normalizedIp = clientIp.trim().toLowerCase();
+        const allowList = allowedIpsRaw
+          .split(",")
+          .map((ip) => ip.trim().toLowerCase())
+          .filter(Boolean);
+        if (allowList.length > 0 && !allowList.includes(normalizedIp)) {
+          await logAuditEvent({
+            actorType: "offerwall",
+            action: "postback_ip_rejected",
+            targetType: "postback",
+            targetId: ctx.params.tx_id || "missing",
+            details: { provider: "generic" },
+            ipAddress: clientIp,
+          });
+          return new Response("403 Forbidden - Source IP not allowed for generic", { status: 403 });
+        }
+      }
+      const providedSecret = (req.headers.get("x-offerwall-secret") || ctx.params.secret || "").trim();
+      if (!providedSecret || !constantTimeCompare(providedSecret, genericSecret)) {
         await logAuditEvent({
           actorType: "offerwall",
           action: "postback_invalid_signature",
@@ -47,6 +67,15 @@ Deno.serve(async (req) => {
           ipAddress: clientIp,
         });
         return new Response("403 Forbidden - Security Signature Mismatch for generic", { status: 403 });
+      }
+
+      const { data: genericProviderRow } = await supabaseAdmin
+        .from("offer_providers")
+        .select("status")
+        .eq("provider_key", "generic")
+        .maybeSingle();
+      if (genericProviderRow && String(genericProviderRow.status || "").trim().toLowerCase() !== "active") {
+        return new Response("403 Forbidden - Provider generic is paused", { status: 403 });
       }
 
       const rawUserId = (ctx.params.user_id || ctx.params.subid || "").trim();
@@ -94,7 +123,9 @@ Deno.serve(async (req) => {
       });
       if (creditErr) throw creditErr;
 
-      const payloadHash = await sha256Hex(JSON.stringify(ctx.params));
+      const sanitizedParamsForHash = { ...ctx.params };
+      delete sanitizedParamsForHash.secret;
+      const payloadHash = await sha256Hex(JSON.stringify(sanitizedParamsForHash));
       try {
         const { error: pbErr } = await supabaseAdmin.from("provider_postbacks").insert({
           external_transaction_id: safeTxId,

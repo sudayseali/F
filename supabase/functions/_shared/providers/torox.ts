@@ -159,6 +159,19 @@ export class ToroxAdapter implements OfferProviderAdapter {
     return { valid: true, trackingUrl: outUrl };
   }
 
+  private resolveAmount(params: Record<string, string>): { amountStr: string; mismatch: boolean } {
+    const rawAmount = (params.amount ?? "").trim();
+    const rawPayout = (params.payout ?? "").trim();
+    if (rawAmount && rawPayout) {
+      const a = Number(rawAmount);
+      const p = Number(rawPayout);
+      if (!Number.isFinite(a) || !Number.isFinite(p) || Math.abs(a - p) > 1e-9) {
+        return { amountStr: "", mismatch: true };
+      }
+    }
+    return { amountStr: rawAmount || rawPayout, mismatch: false };
+  }
+
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
     const { secret, allowedIps } = this.getSecrets();
     if (!secret) return { configured: false, valid: false, method: "hmac_or_amount_sig", reason: "TOROX_SECRET missing" };
@@ -181,8 +194,17 @@ export class ToroxAdapter implements OfferProviderAdapter {
 
     const txId = (ctx.params.tx_id || ctx.params.oid || "").trim();
     const userId = (ctx.params.user_id || "").trim();
-    const amount = (ctx.params.amount ?? ctx.params.payout ?? "").trim();
+    const { amountStr: amount, mismatch } = this.resolveAmount(ctx.params);
     const sig = (ctx.headers.get("X-Torox-Signature") || ctx.headers.get("x-torox-signature") || ctx.params.sig || "").trim();
+
+    if (mismatch) {
+      return {
+        configured: true,
+        valid: false,
+        method: "hmac_or_amount_sig",
+        reason: "Conflicting Torox amount and payout parameters",
+      };
+    }
 
     if (!sig || !txId || !userId || !amount) {
       return {
@@ -221,7 +243,9 @@ export class ToroxAdapter implements OfferProviderAdapter {
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
     const status = String(ctx.params.status || "1");
-    const rawAmount = parseFloat(ctx.params.amount || ctx.params.payout || "0");
+    const { amountStr, mismatch } = this.resolveAmount(ctx.params);
+    if (mismatch) return null;
+    const rawAmount = parseFloat(amountStr || "0");
     if (status === "2" || status === "reversed" || rawAmount < 0) return null;
 
     const txId = (ctx.params.tx_id || ctx.params.oid || "").trim();
@@ -242,7 +266,9 @@ export class ToroxAdapter implements OfferProviderAdapter {
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
     const status = String(ctx.params.status || "1");
-    const rawAmount = parseFloat(ctx.params.amount || ctx.params.payout || "0");
+    const { amountStr, mismatch } = this.resolveAmount(ctx.params);
+    if (mismatch) return null;
+    const rawAmount = parseFloat(amountStr || "0");
     if (status !== "2" && status !== "reversed" && rawAmount >= 0 && ctx.params.is_chargeback !== "1") {
       return null;
     }

@@ -2933,6 +2933,187 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 52 (REMED-52): Full security audit fixes — signed-vs-parsed amount confusion, Tapjoy host check, offer_click VPN/country gate, generic postback & NOWPayments hardening, complete AAL2 RLS
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const root = process.cwd();
+
+    const adgemSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/adgem.ts"), "utf8");
+    const lootablySrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/lootably.ts"), "utf8");
+    const toroxSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/torox.ts"), "utf8");
+    const adscendSrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/adscend.ts"), "utf8");
+    const registrySrc = fs.readFileSync(path.join(root, "supabase/functions/_shared/providers/registry.ts"), "utf8");
+    const offerClickSrc = fs.readFileSync(path.join(root, "supabase/functions/offer_click/index.ts"), "utf8");
+    const postbackSrc = fs.readFileSync(path.join(root, "supabase/functions/postback/index.ts"), "utf8");
+    const nowpaySrc = fs.readFileSync(path.join(root, "supabase/functions/nowpayments-webhook/index.ts"), "utf8");
+    const mig26Sql = fs.readFileSync(
+      path.join(root, "supabase/migrations/20260626000000_complete_aal2_rls_and_hardening.sql"),
+      "utf8"
+    );
+
+    const { AdGemAdapter } = await import("../supabase/functions/_shared/providers/adgem.ts");
+    const { LootablyAdapter } = await import("../supabase/functions/_shared/providers/lootably.ts");
+    const { ToroxAdapter } = await import("../supabase/functions/_shared/providers/torox.ts");
+    const { AdscendAdapter } = await import("../supabase/functions/_shared/providers/adscend.ts");
+    const { sha256Hex } = await import("../supabase/functions/_shared/crypto.ts");
+
+    const prevEnv = {
+      ADGEM_POSTBACK_SECRET: process.env.ADGEM_POSTBACK_SECRET,
+      LOOTABLY_SECRET: process.env.LOOTABLY_SECRET,
+      TOROX_SECRET: process.env.TOROX_SECRET,
+      ADSCEND_POSTBACK_SECRET: process.env.ADSCEND_POSTBACK_SECRET,
+      TAPJOY_WALL_URL: process.env.TAPJOY_WALL_URL,
+    };
+    const origDeno = (globalThis as any).Deno;
+    (globalThis as any).Deno = {
+      env: {
+        get: (k: string) => process.env[k] || "",
+      },
+    };
+
+    let paramConfusionBlocked = false;
+    let tapjoyPrivateHostBlocked = false;
+    try {
+      process.env.ADGEM_POSTBACK_SECRET = "test_adgem_secret_123";
+      process.env.LOOTABLY_SECRET = "test_lootably_secret_123";
+      process.env.TOROX_SECRET = "test_torox_secret_123";
+      process.env.ADSCEND_POSTBACK_SECRET = "test_adscend_secret_123";
+      process.env.TAPJOY_WALL_URL = "https://127.0.0.1/internal";
+
+      const adgem = new AdGemAdapter();
+      const forgedAdgemSig = await sha256Hex("tx1:pv_user1:0.10:test_adgem_secret_123");
+      const adgemAttackCtx: any = {
+        url: new URL(`https://example.com/postback?provider=adgem&transaction_id=tx1&player_id=pv_user1&amount=0.10&payout=999&verifier=${forgedAdgemSig}`),
+        headers: new Headers(),
+        params: { transaction_id: "tx1", player_id: "pv_user1", amount: "0.10", payout: "999", verifier: forgedAdgemSig },
+        clientIp: "1.2.3.4",
+      };
+      const adgemValidCtx: any = {
+        url: new URL(`https://example.com/postback?provider=adgem&transaction_id=tx1&player_id=pv_user1&amount=0.10&verifier=${forgedAdgemSig}`),
+        headers: new Headers(),
+        params: { transaction_id: "tx1", player_id: "pv_user1", amount: "0.10", verifier: forgedAdgemSig },
+        clientIp: "1.2.3.4",
+      };
+      const adgemAttackVer = await adgem.verifyPostback(adgemAttackCtx);
+      const adgemAttackParsed = adgem.parseConversion(adgemAttackCtx);
+      const adgemValidVer = await adgem.verifyPostback(adgemValidCtx);
+      const adgemValidParsed = adgem.parseConversion(adgemValidCtx);
+
+      const lootably = new LootablyAdapter();
+      const forgedLootHash = await sha256Hex("pv_user11.2.3.40.10test_lootably_secret_123");
+      const lootAttackCtx: any = {
+        url: new URL(`https://example.com/postback?provider=lootably&userID=pv_user1&ip=1.2.3.4&reward=0.10&revenue=999&transactionId=tx2&hash=${forgedLootHash}`),
+        headers: new Headers(),
+        params: { userID: "pv_user1", ip: "1.2.3.4", reward: "0.10", revenue: "999", transactionId: "tx2", hash: forgedLootHash },
+        clientIp: "1.2.3.4",
+      };
+      const lootValidCtx: any = {
+        url: new URL(`https://example.com/postback?provider=lootably&userID=pv_user1&ip=1.2.3.4&reward=0.10&transactionId=tx2&hash=${forgedLootHash}`),
+        headers: new Headers(),
+        params: { userID: "pv_user1", ip: "1.2.3.4", reward: "0.10", transactionId: "tx2", hash: forgedLootHash },
+        clientIp: "1.2.3.4",
+      };
+      const lootAttackVer = await lootably.verifyPostback(lootAttackCtx);
+      const lootAttackParsed = lootably.parseConversion(lootAttackCtx);
+      const lootValidVer = await lootably.verifyPostback(lootValidCtx);
+      const lootValidParsed = lootably.parseConversion(lootValidCtx);
+
+      const torox = new ToroxAdapter();
+      const forgedToroxSig = await sha256Hex("tx3-pv_user1-0.25-test_torox_secret_123");
+      const toroxAttackCtx: any = {
+        url: new URL("https://example.com/postback"),
+        headers: new Headers(),
+        params: { tx_id: "tx3", user_id: "pv_user1", amount: "0.25", payout: "500", sig: forgedToroxSig },
+        clientIp: "1.2.3.4",
+      };
+      const toroxAttackVer = await torox.verifyPostback(toroxAttackCtx);
+
+      const adscend = new AdscendAdapter();
+      const forgedAdscendSig = await sha256Hex("tx4:pv_user1:0.25:test_adscend_secret_123");
+      const adscendAttackCtx: any = {
+        url: new URL("https://example.com/postback"),
+        headers: new Headers(),
+        params: { tx_id: "tx4", subid1: "pv_user1", rate: "0.25", payout: "500", sig: forgedAdscendSig },
+        clientIp: "1.2.3.4",
+      };
+      const adscendAttackVer = await adscend.verifyPostback(adscendAttackCtx);
+
+      paramConfusionBlocked =
+        !adgemAttackVer.valid &&
+        adgemAttackParsed === null &&
+        adgemValidVer.valid &&
+        adgemValidParsed?.providerReward === 0.1 &&
+        !lootAttackVer.valid &&
+        lootAttackParsed === null &&
+        lootValidVer.valid &&
+        lootValidParsed?.providerReward === 0.1 &&
+        !toroxAttackVer.valid &&
+        !adscendAttackVer.valid;
+
+      const { buildHostedWallLaunchUrl } = await import("../supabase/functions/_shared/providers/registry.ts");
+      const tjRes = buildHostedWallLaunchUrl("tapjoy", "user-123");
+      tapjoyPrivateHostBlocked = tjRes.url === null;
+    } finally {
+      (globalThis as any).Deno = origDeno;
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+
+    const offerClickHardened =
+      offerClickSrc.includes("const country = isSuspiciousIp ? undefined : rawCountry;") &&
+      offerClickSrc.includes("Array.isArray(offerRow.countries) && offerRow.countries.length > 0 && !country");
+
+    const postbackGenericHardened =
+      postbackSrc.includes('Deno.env.get("OFFERWALL_GENERIC_ALLOWED_IPS")') &&
+      postbackSrc.includes('req.headers.get("x-offerwall-secret")') &&
+      postbackSrc.includes('.eq("provider_key", "generic")') &&
+      postbackSrc.includes("delete sanitizedParamsForHash.secret;");
+
+    const nowpayHardened =
+      nowpaySrc.includes("if (expectedCode && (!payCurrency || payCurrency !== expectedCode))");
+
+    const fullAal2Migration =
+      mig26Sql.includes("COALESCE(auth.jwt() ->> 'aal', '') = 'aal2'") &&
+      mig26Sql.includes("CREATE OR REPLACE FUNCTION public.is_active_super_admin()") &&
+      mig26Sql.includes('ON public.users FOR UPDATE') &&
+      mig26Sql.includes('ON public.transactions FOR SELECT') &&
+      mig26Sql.includes('ON public.withdrawals FOR SELECT') &&
+      mig26Sql.includes('ON public.support_messages FOR UPDATE') &&
+      mig26Sql.includes('ON public.advertiser_wallets FOR SELECT') &&
+      mig26Sql.includes('ON public.deposit_invoices FOR SELECT') &&
+      mig26Sql.includes('ON storage.objects FOR SELECT') &&
+      mig26Sql.includes("REVOKE ALL ON TABLE public.%I FROM anon") &&
+      !mig26Sql.includes("au.id = auth.uid()");
+
+    const sourceGuardsOk =
+      adgemSrc.includes("private resolveAmount(") &&
+      lootablySrc.includes("private hasConflictingAmounts(") &&
+      toroxSrc.includes("private resolveAmount(") &&
+      adscendSrc.includes("private resolveAmount(") &&
+      registrySrc.includes("isPrivateOrLoopbackHost(parsed.hostname)");
+
+    const passed =
+      paramConfusionBlocked &&
+      tapjoyPrivateHostBlocked &&
+      offerClickHardened &&
+      postbackGenericHardened &&
+      nowpayHardened &&
+      fullAal2Migration &&
+      sourceGuardsOk;
+
+    recordTest(
+      "REMED-52",
+      "Deep security audit: block amount param confusion (AdGem/Lootably/Torox/Adscend), Tapjoy private hosts, VPN regional click bypass, generic postback & NOWPayments gaps, and enforce AAL2 RLS globally",
+      "Security Audit Remediation",
+      passed,
+      "All deep-audit vectors rejected and AAL2 RLS covers all admin tables",
+      `ParamConf=${paramConfusionBlocked} TapjoyHost=${tapjoyPrivateHostBlocked} OfferClick=${offerClickHardened} GenericPB=${postbackGenericHardened} NowPay=${nowpayHardened} FullAAL2=${fullAal2Migration} Guards=${sourceGuardsOk}`
+    );
+  }
+
 
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

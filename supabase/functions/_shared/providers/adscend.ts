@@ -160,6 +160,19 @@ export class AdscendAdapter implements OfferProviderAdapter {
     return { valid: true, trackingUrl: parsed.toString() };
   }
 
+  private resolveAmount(params: Record<string, string>): { amountStr: string; mismatch: boolean } {
+    const entries = [params.rate, params.payout, params.amount]
+      .map((v) => (v ?? "").trim())
+      .filter(Boolean);
+    if (entries.length > 1) {
+      const nums = entries.map((v) => Number(v));
+      if (nums.some((n) => !Number.isFinite(n)) || nums.some((n) => Math.abs(n - nums[0]) > 1e-9)) {
+        return { amountStr: "", mismatch: true };
+      }
+    }
+    return { amountStr: entries[0] || "", mismatch: false };
+  }
+
   async verifyPostback(ctx: PostbackRequestContext): Promise<PostbackVerificationResult> {
     const { postbackSecret } = this.getSecrets();
     if (!postbackSecret) {
@@ -173,7 +186,7 @@ export class AdscendAdapter implements OfferProviderAdapter {
 
     const txId = (ctx.params.tx_id || ctx.params.conversion_id || ctx.params.tid || "").trim();
     const sub1 = (ctx.params.subid1 || ctx.params.sub1 || ctx.params.s1 || "").trim();
-    const amount = (ctx.params.rate ?? ctx.params.payout ?? ctx.params.amount ?? "").trim();
+    const { amountStr: amount, mismatch } = this.resolveAmount(ctx.params);
     const providedSig = (
       ctx.headers.get("X-Adscend-Signature") ||
       ctx.headers.get("x-adscend-signature") ||
@@ -181,6 +194,15 @@ export class AdscendAdapter implements OfferProviderAdapter {
       ctx.params.hash ||
       ""
     ).trim();
+
+    if (mismatch) {
+      return {
+        configured: true,
+        valid: false,
+        method: "hmac_or_hash",
+        reason: "Conflicting Adscend rate/payout/amount parameters",
+      };
+    }
 
     if (!providedSig || !txId) {
       return {
@@ -225,7 +247,9 @@ export class AdscendAdapter implements OfferProviderAdapter {
 
   parseConversion(ctx: PostbackRequestContext): ParsedConversionEvent | null {
     const status = String(ctx.params.sts || ctx.params.status || "1").trim();
-    const rawAmount = parseFloat(ctx.params.rate || ctx.params.payout || ctx.params.amount || "0");
+    const { amountStr, mismatch } = this.resolveAmount(ctx.params);
+    if (mismatch) return null;
+    const rawAmount = parseFloat(amountStr || "0");
     if (status === "2" || status === "0" || rawAmount < 0) return null;
 
     const txId = (ctx.params.tx_id || ctx.params.conversion_id || ctx.params.tid || "").trim();
@@ -246,7 +270,9 @@ export class AdscendAdapter implements OfferProviderAdapter {
 
   parseReversal(ctx: PostbackRequestContext): ParsedReversalEvent | null {
     const status = String(ctx.params.sts || ctx.params.status || "1").trim();
-    const rawAmount = parseFloat(ctx.params.rate || ctx.params.payout || ctx.params.amount || "0");
+    const { amountStr, mismatch } = this.resolveAmount(ctx.params);
+    if (mismatch) return null;
+    const rawAmount = parseFloat(amountStr || "0");
     if (status !== "2" && status !== "0" && rawAmount >= 0) return null;
 
     const txId = (ctx.params.tx_id || ctx.params.conversion_id || ctx.params.tid || "").trim();

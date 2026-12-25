@@ -1,5 +1,5 @@
 // supabase/functions/_shared/providers/registry.ts
-import type { OfferProviderAdapter, ProviderAdapterStatus } from "./types.ts";
+import { isPrivateOrLoopbackHost, type OfferProviderAdapter, type ProviderAdapterStatus } from "./types.ts";
 import { ToroxAdapter } from "./torox.ts";
 import { LootablyAdapter } from "./lootably.ts";
 import { AyetAdapter } from "./ayet.ts";
@@ -165,8 +165,13 @@ export function buildHostedWallLaunchUrl(
         ? hostedUrl.replace(/\{user_id\}/g, safeUser)
         : hostedUrl;
       const parsed = new URL(normalized);
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
-        return { url: null, reason: "Tapjoy Hosted Wall URL must use https without credentials." };
+      if (
+        parsed.protocol !== "https:" ||
+        parsed.username ||
+        parsed.password ||
+        isPrivateOrLoopbackHost(parsed.hostname)
+      ) {
+        return { url: null, reason: "Tapjoy Hosted Wall URL must use https on a public host without credentials." };
       }
       return { url: parsed.toString() };
     } catch {
