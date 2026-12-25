@@ -2895,6 +2895,44 @@ async function runAllSecurityTests() {
     );
   }
 
+  // TEST 51 (REMED-51): Hide ineligible/unverified-country offers in marketplace & block VPN IPs from hydrating shared catalog
+  {
+    const fs = await import("fs");
+    const path = await import("path");
+    const offersApiSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/offers_api/index.ts"),
+      "utf8"
+    );
+    const cacheSrc = fs.readFileSync(
+      path.join(process.cwd(), "src/lib/offerwallCache.ts"),
+      "utf8"
+    );
+
+    const blocksUnverifiedRegional = offersApiSrc.includes("if (allowedCountries.length > 0 && !userCountry)");
+    const nullsCountryOnVpn = offersApiSrc.includes("const userCountry = isSuspiciousIp\n      ? null");
+    const skipsSyncOnVpn =
+      offersApiSrc.includes("includeCpxLive &&\n        !isSuspiciousIp &&") &&
+      offersApiSrc.includes("includeCpagripLive &&\n        !isSuspiciousIp &&");
+    const hidesIneligible = offersApiSrc.includes(".filter((o: any) => o.eligible === true);");
+    const cacheBumped = cacheSrc.includes('payvora_offerwall_cache_v2_');
+
+    const passed =
+      blocksUnverifiedRegional &&
+      nullsCountryOnVpn &&
+      skipsSyncOnVpn &&
+      hidesIneligible &&
+      cacheBumped;
+
+    recordTest(
+      "REMED-51",
+      "Marketplace hides ineligible/unverified-country offers & blocks VPN IPs from polluting shared offers catalog",
+      "Offerwall Geo Integrity",
+      passed,
+      "Regional offers hidden unless clean country matches; VPN skips live catalog upsert",
+      `UnverifiedBlock=${blocksUnverifiedRegional} VpnNull=${nullsCountryOnVpn} SkipSync=${skipsSyncOnVpn} HideInelig=${hidesIneligible} CacheV2=${cacheBumped}`
+    );
+  }
+
 
 
   // Optional live endpoint checks if --live or RUN_LIVE_SECURITY_TESTS=1

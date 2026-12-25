@@ -14,7 +14,7 @@ export interface OfferwallCacheSnapshot {
   lastCpagripSyncAt: number;
 }
 
-export const OFFERWALL_CACHE_PREFIX = "payvora_offerwall_cache_v1_";
+export const OFFERWALL_CACHE_PREFIX = "payvora_offerwall_cache_v2_";
 export const OFFERWALL_CACHE_MAX_AGE_MS = 5 * 60 * 1000;
 export const CPAGRIP_LIVE_COOLDOWN_MS = 60 * 1000;
 

@@ -41,6 +41,10 @@ function checkOfferEligibility(
   const allowedCountries = Array.isArray(offer.countries) ? offer.countries : [];
   const excludedCountries = Array.isArray(offer.excluded_countries) ? offer.excluded_countries : [];
 
+  if (allowedCountries.length > 0 && !userCountry) {
+    return { eligible: false, reason: "Unable to verify your country for this regional offer." };
+  }
+
   if (userCountry) {
     const cc = userCountry.toUpperCase();
     if (excludedCountries.includes(cc)) {
@@ -134,9 +138,18 @@ Deno.serve(async (req: Request) => {
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
     const action = String(body.action || url.searchParams.get("action") || "list_marketplace").trim();
 
+    const isSuspiciousIp = Boolean(
+      vpnCheck.blocked ||
+        vpnCheck.isVpn ||
+        vpnCheck.isProxy ||
+        vpnCheck.isTor ||
+        vpnCheck.isHosting
+    );
     const ipIntelCountry = (vpnCheck.countryCode || "").trim().toUpperCase();
     const cfCountry = (req.headers.get("cf-ipcountry") || "").trim().toUpperCase();
-    const userCountry = /^[A-Z]{2}$/.test(ipIntelCountry)
+    const userCountry = isSuspiciousIp
+      ? null
+      : /^[A-Z]{2}$/.test(ipIntelCountry)
       ? ipIntelCountry
       : /^[A-Z]{2}$/.test(cfCountry) && cfCountry !== "XX" && cfCountry !== "T1"
       ? cfCountry
@@ -209,6 +222,7 @@ Deno.serve(async (req: Request) => {
 
       if (
         includeCpxLive &&
+        !isSuspiciousIp &&
         hasValidCountry &&
         cpxProv?.status === "active" &&
         cpxProv?.is_visible !== false &&
@@ -305,6 +319,7 @@ Deno.serve(async (req: Request) => {
       const cpagripStatus = cpagripAdapter?.getProviderStatus();
       const canRunCpagripLive =
         includeCpagripLive &&
+        !isSuspiciousIp &&
         hasValidCountry &&
         cpagripProv?.status === "active" &&
         cpagripProv?.is_visible !== false &&
@@ -471,7 +486,8 @@ Deno.serve(async (req: Request) => {
           if (row.expires_at && new Date(row.expires_at).getTime() <= Date.now()) return false;
           return true;
         })
-        .map((row: any) => sanitizeOfferForClient(row, providerMap, progressMap, userCountry, userDevice));
+        .map((row: any) => sanitizeOfferForClient(row, providerMap, progressMap, userCountry, userDevice))
+        .filter((o: any) => o.eligible === true);
 
       // Apply user filters
       let filtered = sanitizedAll.filter((o: any) => {
