@@ -44,6 +44,7 @@ export interface AntiFraudConfig {
   user_reversal_review_threshold: number;
   telegram_admin_alerts_enabled: boolean;
   telegram_alert_chat_ids: string[];
+  show_ineligible_offers: boolean;
 }
 
 export const DEFAULT_ANTI_FRAUD_CONFIG: AntiFraudConfig = {
@@ -76,6 +77,7 @@ export const DEFAULT_ANTI_FRAUD_CONFIG: AntiFraudConfig = {
   user_reversal_review_threshold: 2,
   telegram_admin_alerts_enabled: true,
   telegram_alert_chat_ids: [],
+  show_ineligible_offers: false,
 };
 
 export interface VpnReputationResult {
@@ -230,6 +232,7 @@ export async function loadAntiFraudConfig(supabaseAdmin: any, forceRefresh = fal
       user_reversal_review_threshold: clampInt(raw.user_reversal_review_threshold, 2, 1, 10),
       telegram_admin_alerts_enabled: raw.telegram_admin_alerts_enabled !== false,
       telegram_alert_chat_ids: Array.from(new Set(rawChatIds)).slice(0, 10),
+      show_ineligible_offers: raw.show_ineligible_offers === true,
     };
     CONFIG_CACHE = { value: merged, expiresAt: Date.now() + 60_000 };
     return merged;

@@ -2913,7 +2913,14 @@ async function runAllSecurityTests() {
     const skipsSyncOnVpn =
       offersApiSrc.includes("includeCpxLive &&\n        !isSuspiciousIp &&") &&
       offersApiSrc.includes("includeCpagripLive &&\n        !isSuspiciousIp &&");
-    const hidesIneligible = offersApiSrc.includes(".filter((o: any) => o.eligible === true);");
+    const vpnCheckSrc = fs.readFileSync(
+      path.join(process.cwd(), "supabase/functions/_shared/vpn-check.ts"),
+      "utf8"
+    );
+    const hidesIneligible =
+      offersApiSrc.includes("const showIneligibleOffers = antiFraudCfg.show_ineligible_offers === true;") &&
+      offersApiSrc.includes(".filter((o: any) => showIneligibleOffers || o.eligible === true);") &&
+      vpnCheckSrc.includes("show_ineligible_offers: false");
     const cacheBumped = cacheSrc.includes('payvora_offerwall_cache_v2_');
 
     const passed =

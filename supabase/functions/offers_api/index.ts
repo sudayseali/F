@@ -6,7 +6,7 @@ import { verifyUserRequest } from "../_shared/auth.ts";
 import { errorResponse, successResponse, AppError } from "../_shared/errors.ts";
 import { checkDistributedRateLimit, getClientIp } from "../_shared/rate-limit.ts";
 import { isValidUuid, sanitizeString } from "../_shared/validation.ts";
-import { checkIpReputation } from "../_shared/vpn-check.ts";
+import { checkIpReputation, loadAntiFraudConfig } from "../_shared/vpn-check.ts";
 import { getAllProviderStatuses, getProviderAdapter } from "../_shared/providers/registry.ts";
 import { buildRewardCalculator, loadCommissionConfig } from "../_shared/offers/reward-engine.ts";
 import type { DeviceType } from "../_shared/providers/types.ts";
@@ -132,7 +132,11 @@ Deno.serve(async (req: Request) => {
       throw new AppError("Too many offer requests. Please wait a moment.", 429, "RATE_LIMIT_EXCEEDED");
     }
 
-    const vpnCheck = await checkIpReputation(supabaseAdmin, clientIp, "offers_api");
+    const [vpnCheck, antiFraudCfg] = await Promise.all([
+      checkIpReputation(supabaseAdmin, clientIp, "offers_api"),
+      loadAntiFraudConfig(supabaseAdmin),
+    ]);
+    const showIneligibleOffers = antiFraudCfg.show_ineligible_offers === true;
 
     const url = new URL(req.url);
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
@@ -487,7 +491,7 @@ Deno.serve(async (req: Request) => {
           return true;
         })
         .map((row: any) => sanitizeOfferForClient(row, providerMap, progressMap, userCountry, userDevice))
-        .filter((o: any) => o.eligible === true);
+        .filter((o: any) => showIneligibleOffers || o.eligible === true);
 
       // Apply user filters
       let filtered = sanitizedAll.filter((o: any) => {
@@ -547,6 +551,7 @@ Deno.serve(async (req: Request) => {
           partnerWalls,
           vpnBlocked: vpnCheck.blocked,
           vpnReason: vpnCheck.blocked ? (vpnCheck.reason || "VPN or Proxy detected") : null,
+          showIneligibleOffers,
           detectedContext: {
             country: userCountry,
             device: userDevice,

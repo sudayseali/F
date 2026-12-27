@@ -1502,6 +1502,7 @@ async function runOffersEngineTests() {
         auto_flag_chargeback_users: false,
         telegram_admin_alerts_enabled: false,
         telegram_alert_chat_ids: ["123456789", "invalid-id", "-1001234567890", "123456789"],
+        show_ineligible_offers: true,
       };
       const mockDb = {
         from: () => ({
@@ -1529,6 +1530,8 @@ async function runOffersEngineTests() {
         loaded.risk_scoring_enabled === false &&
         loaded.auto_pause_high_reversal_offers === false &&
         loaded.telegram_admin_alerts_enabled === false &&
+        DEFAULT_ANTI_FRAUD_CONFIG.show_ineligible_offers === false &&
+        loaded.show_ineligible_offers === true &&
         loaded.telegram_alert_chat_ids.length === 2 &&
         chatIds.length === 3 &&
         chatIds.includes("999888777") &&

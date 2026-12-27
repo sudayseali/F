@@ -1808,7 +1808,9 @@ Deno.serve(async (req: Request) => {
           throw new AppError("anti_fraud_config.max_daily_withdrawals must be between 1 and 50.", 400, "INVALID_SETTING_VALUE");
         }
         const riskThresh = Number(av.vpn_risk_threshold ?? 66);
+        const currentAf = await loadAntiFraudConfig(supabaseAdmin, true);
         nextValue = {
+          ...currentAf,
           vpn_detection_enabled: av.vpn_detection_enabled !== false,
           max_daily_withdrawals: maxDaily,
           block_vpn_on_offers: av.block_vpn_on_offers !== false,
@@ -1819,6 +1821,10 @@ Deno.serve(async (req: Request) => {
           block_hosting_ips: av.block_hosting_ips !== false,
           vpn_risk_threshold: Number.isFinite(riskThresh) ? Math.min(100, Math.max(20, Math.floor(riskThresh))) : 66,
           strict_fail_closed: av.strict_fail_closed === true,
+          show_ineligible_offers:
+            typeof av.show_ineligible_offers === "boolean"
+              ? av.show_ineligible_offers
+              : currentAf.show_ineligible_offers,
         };
       } else if (cleanKey === "maintenance_mode") {
         const mv = value as Record<string, unknown>;
@@ -1887,6 +1893,8 @@ Deno.serve(async (req: Request) => {
 
       if (cleanKey === "admin_session_policy") {
         invalidateAdminSessionPolicyCache();
+      } else if (cleanKey === "anti_fraud_config") {
+        clearVpnCheckCaches();
       }
 
       await logAuditEvent({
@@ -2872,6 +2880,10 @@ Deno.serve(async (req: Request) => {
             ? body.telegram_admin_alerts_enabled
             : current.telegram_admin_alerts_enabled,
         telegram_alert_chat_ids: sanitizedChatIds,
+        show_ineligible_offers:
+          typeof body.show_ineligible_offers === "boolean"
+            ? body.show_ineligible_offers
+            : current.show_ineligible_offers,
       };
 
       const { error: cfgErr } = await supabaseAdmin
