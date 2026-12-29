@@ -33,7 +33,7 @@ import type {
   PartnerWallInfo,
 } from "../types";
 
-type OfferwallTab = "partners" | "history";
+type OfferwallTab = "partners" | "direct" | "history";
 
 function isSafeHttpsUrl(rawUrl: string | null | undefined): string | null {
   if (!rawUrl || typeof rawUrl !== "string") return null;
@@ -56,7 +56,12 @@ export function Offerwall() {
   const [searchParams] = useSearchParams();
 
   const initialCategory = searchParams.get("category")?.toLowerCase() || "all";
-  const [mainTab, setMainTab] = useState<OfferwallTab>("partners");
+  const initialTabParam = searchParams.get("tab")?.toLowerCase();
+  const initialTab: OfferwallTab =
+    initialTabParam === "direct" || initialTabParam === "history" || initialTabParam === "partners"
+      ? initialTabParam
+      : "partners";
+  const [mainTab, setMainTab] = useState<OfferwallTab>(initialTab);
   const [category, setCategory] = useState(initialCategory);
 
   const [catalogOffers, setCatalogOffers] = useState<MarketplaceOffer[]>([]);
@@ -110,9 +115,14 @@ export function Offerwall() {
 
   useEffect(() => {
     const paramCat = searchParams.get("category")?.toLowerCase();
+    const paramTab = searchParams.get("tab")?.toLowerCase();
+    if (paramTab === "direct" || paramTab === "history" || paramTab === "partners") {
+      setMainTab(paramTab);
+    } else if (paramCat) {
+      setMainTab("partners");
+    }
     if (paramCat) {
       setCategory(paramCat);
-      setMainTab("partners");
     }
   }, [searchParams]);
 
@@ -455,17 +465,17 @@ export function Offerwall() {
         </div>
       )}
 
-      {/* Segmented Switcher */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white border border-[#E3ECFA]">
+      {/* Segmented Switcher: Partners | Direct | Activity */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white border border-[#E3ECFA]">
         <button
           type="button"
           onClick={() => {
             tgHaptics.selection();
             setMainTab("partners");
           }}
-          className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+          className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
             mainTab === "partners"
-              ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+              ? "bg-[#0D5BFF] text-white shadow-[0_2px_8px_rgba(13,91,255,0.22)]"
               : "text-[#5B6B84] hover:text-[#0B1528]"
           }`}
         >
@@ -475,11 +485,36 @@ export function Offerwall() {
           type="button"
           onClick={() => {
             tgHaptics.selection();
+            setMainTab("direct");
+          }}
+          className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap truncate flex items-center justify-center gap-1 ${
+            mainTab === "direct"
+              ? "bg-[#0D5BFF] text-white shadow-[0_2px_8px_rgba(13,91,255,0.22)]"
+              : "text-[#5B6B84] hover:text-[#0B1528]"
+          }`}
+        >
+          <span>Direct</span>
+          {catalogOffers.length > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
+                mainTab === "direct"
+                  ? "bg-white/20 text-white"
+                  : "bg-[#EEF4FF] text-[#0D5BFF]"
+              }`}
+            >
+              {catalogOffers.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            tgHaptics.selection();
             setMainTab("history");
           }}
-          className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+          className={`min-h-[40px] px-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
             mainTab === "history"
-              ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+              ? "bg-[#0D5BFF] text-white shadow-[0_2px_8px_rgba(13,91,255,0.22)]"
               : "text-[#5B6B84] hover:text-[#0B1528]"
           }`}
         >
@@ -487,8 +522,24 @@ export function Offerwall() {
         </button>
       </div>
 
+      {partnersError && (mainTab === "partners" || mainTab === "direct") && (
+        <div className="rounded-xl p-3.5 border border-[#DC2626]/25 bg-[#DC2626]/10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs text-[#B91C1C] min-w-0">
+            <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
+            <span className="truncate">{partnersError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
+            className="px-3.5 min-h-[40px] rounded-xl bg-[#E6EFFC] text-xs font-semibold text-[#0B1528] shrink-0 whitespace-nowrap cursor-pointer"
+          >
+            {t.common.retry}
+          </button>
+        </div>
+      )}
+
       {mainTab === "partners" && (
-        <div className="space-y-5">
+        <div className="space-y-4">
           {category !== "all" && (
             <div className="flex items-center justify-between px-0.5 text-xs text-[#5B6B84]">
               <span>{t.offerwall.showingCategory(category)}</span>
@@ -502,28 +553,6 @@ export function Offerwall() {
             </div>
           )}
 
-          {partnersError && (
-            <div className="rounded-xl p-3.5 border border-[#DC2626]/25 bg-[#DC2626]/10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-[#B91C1C] min-w-0">
-                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
-                <span className="truncate">{partnersError}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
-                className="px-3.5 min-h-[40px] rounded-xl bg-[#E6EFFC] text-xs font-semibold text-[#0B1528] shrink-0 whitespace-nowrap cursor-pointer"
-              >
-                {t.common.retry}
-              </button>
-            </div>
-          )}
-
-          <NativeOffersSection
-            offers={catalogOffers}
-            launchingOfferId={launchingOfferId}
-            onLaunchOffer={handleLaunchOffer}
-          />
-
           <PartnerWallsSection
             walls={orderedWalls}
             loading={loadingPartners}
@@ -532,6 +561,48 @@ export function Offerwall() {
             onLaunchWall={handleLaunchWall}
             onResetFilters={() => setCategory("all")}
           />
+        </div>
+      )}
+
+      {mainTab === "direct" && (
+        <div className="space-y-4">
+          {loadingPartners && catalogOffers.length === 0 ? (
+            <div className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="p-4 flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl skeleton-bar shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 w-36 rounded skeleton-bar" />
+                    <div className="h-3 w-24 rounded skeleton-bar" />
+                  </div>
+                  <div className="h-4 w-16 rounded skeleton-bar" />
+                </div>
+              ))}
+            </div>
+          ) : catalogOffers.length === 0 ? (
+            <div className="surface-card p-6 text-center space-y-2">
+              <p className="text-sm font-semibold text-[#0B1528]">No direct offers available</p>
+              <p className="text-xs text-[#5B6B84] leading-relaxed">
+                Check back soon or browse our live Offerwall Partners for more rewards.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  tgHaptics.selection();
+                  setMainTab("partners");
+                }}
+                className="btn-secondary inline-flex items-center justify-center px-4 min-h-[40px] rounded-xl text-xs mt-1 cursor-pointer"
+              >
+                {t.offerwall.partnersBtn}
+              </button>
+            </div>
+          ) : (
+            <NativeOffersSection
+              offers={catalogOffers}
+              launchingOfferId={launchingOfferId}
+              onLaunchOffer={handleLaunchOffer}
+            />
+          )}
         </div>
       )}
 

@@ -409,9 +409,15 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         setStartupStage('auth');
         tg.ready?.();
         tg.expand?.();
-        tg.setHeaderColor?.('#F5F8FF');
-        tg.setBackgroundColor?.('#F5F8FF');
-        tg.setBottomBarColor?.('#FFFFFF');
+        tg.setHeaderColor?.(
+          document.documentElement.classList.contains('dark') ? '#0B1120' : '#F5F8FF'
+        );
+        tg.setBackgroundColor?.(
+          document.documentElement.classList.contains('dark') ? '#0B1120' : '#F5F8FF'
+        );
+        tg.setBottomBarColor?.(
+          document.documentElement.classList.contains('dark') ? '#0D1426' : '#FFFFFF'
+        );
         syncTelegramSafeAreas(tg);
         tg.enableClosingConfirmation?.();
 

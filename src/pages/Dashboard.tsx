@@ -28,7 +28,12 @@ import { PayvoraSpinner } from "../components";
 import { BalanceDisplay, useBalancePrivacy } from "../components/BalanceDisplay";
 import { formatUsd, formatCoins } from "../lib/utils";
 import { useI18n } from "../i18n";
-import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
+import {
+  fetchOfferwallMarketplace,
+  prefetchOfferwallMarketplace,
+  readOfferwallCache,
+} from "../lib/offerwallCache";
+import type { PartnerWallInfo } from "../types";
 
 interface RecentTxItem {
   id: string;
@@ -39,13 +44,31 @@ interface RecentTxItem {
   created_at: string;
 }
 
-const FEATURED_PARTNERS = [
-  { key: "torox", name: "Torox", monogram: "TX", bg: "bg-[#F3E8FF]", text: "text-[#7C3AED]" },
-  { key: "lootably", name: "Lootably", monogram: "LB", bg: "bg-[#FFF1E6]", text: "text-[#EA580C]" },
-  { key: "ayet", name: "Ayet", monogram: "A", bg: "bg-[#E8F1FF]", text: "text-[#0D5BFF]" },
-  { key: "adgate", name: "AdGate", monogram: "AG", bg: "bg-[#E6F9F0]", text: "text-[#059669]" },
-  { key: "cpx", name: "CPX", monogram: "C", bg: "bg-[#EFEAFF]", text: "text-[#6D28D9]" },
-];
+const PARTNER_META: Record<string, { monogram: string; bg: string; text: string }> = {
+  torox: { monogram: "TX", bg: "bg-[#F3E8FF]", text: "text-[#7C3AED]" },
+  lootably: { monogram: "LB", bg: "bg-[#FFF1E6]", text: "text-[#EA580C]" },
+  ayet: { monogram: "aT", bg: "bg-[#E8F1FF]", text: "text-[#0D5BFF]" },
+  adgate: { monogram: "AG", bg: "bg-[#E6F9F0]", text: "text-[#059669]" },
+  cpx: { monogram: "CX", bg: "bg-[#EFEAFF]", text: "text-[#6D28D9]" },
+  cpagrip: { monogram: "CG", bg: "bg-[#E8F1FF]", text: "text-[#0D5BFF]" },
+  mylead: { monogram: "ML", bg: "bg-[#E6F9F0]", text: "text-[#059669]" },
+  tapjoy: { monogram: "TJ", bg: "bg-[#FFF1E6]", text: "text-[#EA580C]" },
+};
+
+const PARTNER_DISPLAY_ORDER = ["cpagrip", "mylead", "ayet", "lootably", "torox", "adgate", "cpx", "tapjoy"];
+
+function getActiveVisibleWalls(walls: PartnerWallInfo[]): PartnerWallInfo[] {
+  return [...walls]
+    .filter((w) => w.is_visible !== false && w.status === "active" && Boolean(w.configured_for_wall))
+    .sort((a, b) => {
+      const idxA = PARTNER_DISPLAY_ORDER.indexOf(a.provider_key);
+      const idxB = PARTNER_DISPLAY_ORDER.indexOf(b.provider_key);
+      if (idxA !== -1 || idxB !== -1) {
+        return (idxA === -1 ? 99 : idxA) - (idxB === -1 ? 99 : idxB);
+      }
+      return a.display_name.localeCompare(b.display_name);
+    });
+}
 
 function formatRelativeTime(iso: string): string {
   const ts = new Date(iso).getTime();
@@ -74,6 +97,8 @@ export function Dashboard() {
     pending: 0,
   });
   const [recentActivity, setRecentActivity] = useState<RecentTxItem[]>([]);
+  const [activePartners, setActivePartners] = useState<PartnerWallInfo[]>([]);
+  const [partnersLoaded, setPartnersLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isClaiming, setIsClaiming] = useState(false);
   const [dailyClaimed, setDailyClaimed] = useState(false);
@@ -163,6 +188,37 @@ export function Dashboard() {
       }
     }
     fetchStatsAndDailyState();
+  }, [user?.uuid]);
+
+  useEffect(() => {
+    const userUuid = user?.uuid;
+    if (!userUuid) {
+      setActivePartners([]);
+      setPartnersLoaded(true);
+      return;
+    }
+
+    let cancelled = false;
+    const cached = readOfferwallCache(userUuid);
+    if (cached) {
+      setActivePartners(getActiveVisibleWalls(cached.partnerWalls));
+      setPartnersLoaded(true);
+    }
+
+    fetchOfferwallMarketplace(userUuid, { includeCpagripLive: false })
+      .then((snap) => {
+        if (cancelled) return;
+        setActivePartners(getActiveVisibleWalls(snap.partnerWalls));
+        setPartnersLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPartnersLoaded(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [user?.uuid]);
 
   const handleClaimDaily = async () => {
@@ -439,57 +495,89 @@ export function Dashboard() {
         </div>
       </section>
 
-      {/* Featured Offerwalls Row */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between px-0.5">
-          <div className="flex items-center gap-2">
-            <Diamond className="w-4 h-4 text-[#0D5BFF] fill-[#0D5BFF]/15" />
-            <h2
-              className="text-[15px] font-extrabold text-[#0B1528] tracking-[-0.015em]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {t.dashboard.partnerOfferwalls}
-            </h2>
-          </div>
-          <Link
-            to="/offerwall"
-            onClick={() => tgHaptics.selection()}
-            onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="text-xs font-bold text-[#0D5BFF] hover:text-[#0648D6] flex items-center gap-0.5 whitespace-nowrap"
-          >
-            <span>{t.dashboard.viewPartners}</span>
-            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-5 gap-2">
-          {FEATURED_PARTNERS.map((partner) => (
+      {/* Featured Offerwalls Row (Synced Live With Admin Visible & Active Partners) */}
+      {(!partnersLoaded || activePartners.length > 0) && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <div className="flex items-center gap-2">
+              <Diamond className="w-4 h-4 text-[#0D5BFF] fill-[#0D5BFF]/15" />
+              <h2
+                className="text-[15px] font-extrabold text-[#0B1528] tracking-[-0.015em]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {t.dashboard.partnerOfferwalls}
+              </h2>
+            </div>
             <Link
-              key={partner.key}
-              to={`/offerwall`}
+              to="/offerwall?tab=partners"
               onClick={() => tgHaptics.selection()}
               onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
               onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
               onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-              className="surface-card py-2.5 px-1 flex flex-col items-center gap-1.5 hover:border-[#BFD5FB] active:scale-[0.96] transition"
+              className="text-xs font-bold text-[#0D5BFF] hover:text-[#0648D6] flex items-center gap-0.5 whitespace-nowrap"
             >
-              <div className={`w-9 h-9 rounded-xl ${partner.bg} flex items-center justify-center shrink-0`}>
-                <span
-                  className={`text-xs font-extrabold ${partner.text}`}
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  {partner.monogram}
-                </span>
-              </div>
-              <span className="text-[10.5px] font-bold text-[#0B1528] truncate max-w-full">
-                {partner.name}
-              </span>
+              <span>{t.dashboard.viewPartners}</span>
+              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </Link>
-          ))}
-        </div>
-      </section>
+          </div>
+
+          {!partnersLoaded ? (
+            <div className="grid grid-cols-4 gap-2">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="surface-card py-2.5 px-2 flex flex-col items-center gap-1.5">
+                  <div className="w-9 h-9 rounded-xl skeleton-bar" />
+                  <div className="h-2.5 w-10 rounded skeleton-bar" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div
+              className={`grid gap-2 ${
+                activePartners.length >= 5
+                  ? "grid-cols-5"
+                  : activePartners.length === 4
+                  ? "grid-cols-4"
+                  : activePartners.length === 3
+                  ? "grid-cols-3"
+                  : activePartners.length === 2
+                  ? "grid-cols-2"
+                  : "grid-cols-1"
+              }`}
+            >
+              {activePartners.slice(0, 5).map((partner) => {
+                const meta = PARTNER_META[partner.provider_key] || {
+                  monogram: partner.display_name.slice(0, 2).toUpperCase(),
+                  bg: "bg-[#EEF4FF]",
+                  text: "text-[#0D5BFF]",
+                };
+                return (
+                  <Link
+                    key={partner.provider_key}
+                    to="/offerwall?tab=partners"
+                    onClick={() => tgHaptics.selection()}
+                    onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
+                    onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
+                    onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
+                    className="surface-card py-2.5 px-1.5 flex flex-col items-center gap-1.5 hover:border-[#BFD5FB] active:scale-[0.96] transition"
+                  >
+                    <div className={`w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center shrink-0`}>
+                      <span
+                        className={`text-xs font-extrabold ${meta.text}`}
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        {meta.monogram}
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] font-bold text-[#0B1528] truncate max-w-full">
+                      {partner.display_name}
+                    </span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Invite Friends Banner */}
       <section className="rounded-2xl bg-[#EEF4FF] border border-[#DCE8FF] p-3.5 flex items-center justify-between gap-3">

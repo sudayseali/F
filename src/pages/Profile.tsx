@@ -13,12 +13,15 @@ import {
   Bell,
   Headphones,
   BadgeCheck,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatCoins } from "../lib/utils";
 import { useI18n, SUPPORTED_LANGUAGES, type BotLang } from "../i18n";
+import { useTheme } from "../lib/theme";
 import { BalanceDisplay, useBalancePrivacy } from "../components/BalanceDisplay";
 
 export function Profile() {
@@ -27,6 +30,7 @@ export function Profile() {
   const { lang, t, languageMeta, setLanguage, isUpdatingLanguage } = useI18n();
   const navigate = useNavigate();
   const [balanceHidden] = useBalancePrivacy();
+  const { isDark, toggleTheme } = useTheme();
 
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [langNotice, setLangNotice] = useState<string | null>(null);
@@ -161,6 +165,53 @@ export function Profile() {
             {balanceHidden ? "••••••" : `≈ ${formatCoins(user?.balance || 0)}`}
           </div>
         </div>
+      </section>
+
+      {/* Dark Mode Toggle */}
+      <section className="surface-card overflow-hidden">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={isDark}
+          onClick={() => {
+            tgHaptics.selection();
+            toggleTheme();
+          }}
+          className="w-full min-h-[60px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-[#F5F9FF] transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
+            <div className="w-9 h-9 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] text-[#0B1528] flex items-center justify-center shrink-0">
+              {isDark ? (
+                <Sun className="w-[18px] h-[18px] text-[#FBBF24]" strokeWidth={2} />
+              ) : (
+                <Moon className="w-[18px] h-[18px]" strokeWidth={1.8} />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-[#0B1528]">Dark Mode</div>
+              <div className="text-xs text-[#5B6B84] truncate">
+                {isDark ? "Dark theme enabled & saved" : "Light theme enabled & saved"}
+              </div>
+            </div>
+          </div>
+
+          <span
+            aria-hidden="true"
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors ${
+              isDark
+                ? "bg-[#0D5BFF] border-[#0D5BFF]"
+                : "bg-[#D9E5F7] border-[#CBDBF5]"
+            }`}
+          >
+            <span
+              className={`inline-block h-5 w-5 rounded-full bg-white shadow-[0_1px_3px_rgba(11,21,40,0.22)] transition-transform ${
+                isDark
+                  ? "translate-x-6 rtl:-translate-x-6"
+                  : "translate-x-1 rtl:-translate-x-1"
+              }`}
+            />
+          </span>
+        </button>
       </section>
 
       {/* Language Picker */}

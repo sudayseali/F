@@ -1,10 +1,11 @@
 import { Link, useLocation } from "react-router-dom";
-import { CheckSquare, Layers, Wallet, User as UserIcon, Home, Bell, BadgeCheck, ChevronDown } from "lucide-react";
+import { CheckSquare, Layers, Wallet, User as UserIcon, Home, Bell, BadgeCheck, ChevronDown, Moon, Sun } from "lucide-react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { useAlerts } from "../contexts/AlertsContext";
 import { tgHaptics } from "../lib/telegram";
 import { useI18n } from "../i18n";
 import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
+import { useTheme } from "../lib/theme";
 import { BalanceDisplay, useBalancePrivacy } from "./BalanceDisplay";
 import { Logo } from "./Logo";
 
@@ -14,6 +15,7 @@ export function Navigation() {
   const { unreadCount, openAlertsDrawer } = useAlerts();
   const { t } = useI18n();
   const [balanceHidden] = useBalancePrivacy();
+  const { isDark, toggleTheme } = useTheme();
 
   const navItems = [
     { label: t.nav.home, icon: Home, path: "/" },
@@ -62,29 +64,46 @@ export function Navigation() {
             </div>
           </Link>
 
-          {/* Right: Wallet Balance Pill + Bell with Red Badge */}
+          {/* Right: Wallet Balance Pill + Dark Mode Toggle + Bell */}
           <div className="flex items-center gap-1.5 shrink-0">
             <Link
               to="/wallet"
               onClick={handleTabClick}
-              className="min-h-[38px] pl-1.5 pr-2.5 rounded-full bg-white hover:bg-[#EFF5FF] active:scale-[0.97] border border-[#DCE7F8] shadow-[0_2px_10px_rgba(13,91,255,0.06)] flex items-center gap-1.5 transition"
+              className="min-h-[36px] pl-1 pr-2 rounded-full bg-white hover:bg-[#EFF5FF] active:scale-[0.97] border border-[#DCE7F8] shadow-[0_2px_10px_rgba(13,91,255,0.06)] flex items-center gap-1 transition"
             >
               <span className="w-6 h-6 rounded-full bg-[#0D5BFF] text-white flex items-center justify-center shrink-0">
                 <Wallet className="w-3.5 h-3.5" strokeWidth={2.2} />
               </span>
               <BalanceDisplay amount={balance} hidden={balanceHidden} size="compact" />
-              <ChevronDown className="w-3.5 h-3.5 text-[#5B6B84] shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-[#5B6B84] shrink-0 hidden sm:block" />
             </Link>
+
+            <button
+              type="button"
+              onClick={() => {
+                tgHaptics.selection();
+                toggleTheme();
+              }}
+              aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              title={isDark ? "Light mode" : "Dark mode"}
+              className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-white hover:bg-[#EFF5FF] active:scale-95 border border-[#DCE7F8] shadow-[0_2px_10px_rgba(13,91,255,0.06)] flex items-center justify-center text-[#0B1528] transition cursor-pointer"
+            >
+              {isDark ? (
+                <Sun className="w-[17px] h-[17px] text-[#FBBF24]" strokeWidth={2.1} />
+              ) : (
+                <Moon className="w-[17px] h-[17px]" strokeWidth={2} />
+              )}
+            </button>
 
             <button
               type="button"
               onClick={() => openAlertsDrawer("inbox")}
               aria-label={unreadCount > 0 ? t.nav.openInboxUnread(unreadCount) : t.nav.openInbox}
-              className="relative w-10 h-10 min-w-[40px] min-h-[40px] rounded-full bg-white hover:bg-[#EFF5FF] active:scale-95 border border-[#DCE7F8] shadow-[0_2px_10px_rgba(13,91,255,0.06)] flex items-center justify-center text-[#0B1528] transition cursor-pointer"
+              className="relative w-9 h-9 min-w-[36px] min-h-[36px] rounded-full bg-white hover:bg-[#EFF5FF] active:scale-95 border border-[#DCE7F8] shadow-[0_2px_10px_rgba(13,91,255,0.06)] flex items-center justify-center text-[#0B1528] transition cursor-pointer"
             >
-              <Bell className="w-[18px] h-[18px]" strokeWidth={2} />
+              <Bell className="w-[17px] h-[17px]" strokeWidth={2} />
               {unreadCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 rtl:right-auto rtl:-left-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold tabular-nums flex items-center justify-center leading-none ring-2 ring-[#F5F8FF]">
+                <span className="absolute -top-0.5 -right-0.5 rtl:right-auto rtl:-left-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[9.5px] font-bold tabular-nums flex items-center justify-center leading-none ring-2 ring-[#F5F8FF]">
                   {unreadCount > 99 ? "99+" : unreadCount}
                 </span>
               )}
