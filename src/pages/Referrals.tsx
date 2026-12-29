@@ -120,7 +120,7 @@ export function Referrals() {
           tgHaptics.impact("light");
           navigate(-1);
         }}
-        className="min-h-[40px] flex items-center gap-1.5 text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
+        className="min-h-[40px] flex items-center gap-1.5 text-xs font-medium text-[#5B6B84] hover:text-[#0B1528] cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         <span>{t.common.back}</span>
@@ -130,12 +130,12 @@ export function Referrals() {
       <section className="space-y-4">
         <div className="space-y-1.5">
           <h1
-            className="text-2xl font-bold text-[#F5F7FA] tracking-[-0.025em]"
+            className="text-2xl font-bold text-[#0B1528] tracking-[-0.025em]"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {t.referrals.inviteTitle}
           </h1>
-          <p className="text-[13px] text-[#98A2B3] leading-relaxed">
+          <p className="text-[13px] text-[#5B6B84] leading-relaxed">
             {runtimeConfig.referralActive
               ? t.referrals.inviteDesc(runtimeConfig.referralBonusPercent)
               : t.referrals.invitePausedDesc}
@@ -143,7 +143,7 @@ export function Referrals() {
         </div>
 
         <div className="surface-card p-3 flex items-center justify-between gap-2">
-          <span className="text-xs font-mono text-[#98A2B3] truncate select-all px-1">
+          <span className="text-xs font-mono text-[#5B6B84] truncate select-all px-1">
             {refLink}
           </span>
           <button
@@ -153,8 +153,8 @@ export function Referrals() {
           >
             {copied ? (
               <>
-                <Check className="w-3.5 h-3.5 text-[#22C58B]" />
-                <span className="text-[#22C58B]">{t.common.copied}</span>
+                <Check className="w-3.5 h-3.5 text-[#059669]" />
+                <span className="text-[#059669]">{t.common.copied}</span>
               </>
             ) : (
               <>
@@ -176,11 +176,11 @@ export function Referrals() {
       </section>
 
       {/* Stats Strip */}
-      <section className="surface-card grid grid-cols-2 divide-x divide-white/[0.06] rtl:divide-x-reverse overflow-hidden">
+      <section className="surface-card grid grid-cols-2 divide-x divide-[#EEF3FC] rtl:divide-x-reverse overflow-hidden">
         <div className="p-4">
-          <div className="text-xs text-[#98A2B3] font-medium">{t.referrals.friendsInvited}</div>
+          <div className="text-xs text-[#5B6B84] font-medium">{t.referrals.friendsInvited}</div>
           <div
-            className="text-2xl font-bold text-[#F5F7FA] tabular-nums mt-1"
+            className="text-2xl font-bold text-[#0B1528] tabular-nums mt-1"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {referrals.length}
@@ -188,9 +188,9 @@ export function Referrals() {
         </div>
 
         <div className="p-4">
-          <div className="text-xs text-[#98A2B3] font-medium">{t.referrals.offerwallCommission}</div>
+          <div className="text-xs text-[#5B6B84] font-medium">{t.referrals.offerwallCommission}</div>
           <div
-            className="text-2xl font-bold text-[#22C58B] tabular-nums mt-1 truncate"
+            className="text-2xl font-bold text-[#059669] tabular-nums mt-1 truncate"
             style={{ fontFamily: "var(--font-display)" }}
           >
             {formatCoins(combinedEarnedUsd)}
@@ -201,14 +201,14 @@ export function Referrals() {
       {(summary.fractionalRemainderUsd >= 0.000001 || summary.pendingUsd > 0) && (
         <div className="surface-card px-4 py-3 space-y-1.5 text-xs">
           {summary.fractionalRemainderUsd >= 0.000001 && (
-            <div className="flex items-center gap-2 text-[#E5A93B]">
+            <div className="flex items-center gap-2 text-[#D97706]">
               <Coins className="w-3.5 h-3.5 shrink-0" />
               <span>{t.referrals.accruingRemainder(formatSubCoins(summary.fractionalRemainderUsd))}</span>
             </div>
           )}
           {summary.pendingUsd > 0 && (
-            <div className="flex items-center gap-2 text-[#98A2B3]">
-              <Clock className="w-3.5 h-3.5 shrink-0 text-[#3B82F6]" />
+            <div className="flex items-center gap-2 text-[#5B6B84]">
+              <Clock className="w-3.5 h-3.5 shrink-0 text-[#0D5BFF]" />
               <span>{t.referrals.pendingAdvBonus(formatCoins(summary.pendingUsd))}</span>
             </div>
           )}
@@ -218,7 +218,7 @@ export function Referrals() {
       {/* Friends List */}
       <section className="space-y-2.5">
         <h2
-          className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em] px-0.5"
+          className="text-[15px] font-semibold text-[#0B1528] tracking-[-0.015em] px-0.5"
           style={{ fontFamily: "var(--font-display)" }}
         >
           {t.referrals.myReferralsTitle(referrals.length)}
@@ -228,39 +228,39 @@ export function Referrals() {
           <PayvoraLoadingState message={t.referrals.loadingReferrals} size="md" className="py-8" />
         ) : referrals.length === 0 ? (
           <div className="surface-card p-8 text-center space-y-2">
-            <Users className="w-6 h-6 text-[#667085] mx-auto" strokeWidth={1.75} />
-            <p className="text-xs text-[#98A2B3] max-w-xs mx-auto leading-relaxed">
+            <Users className="w-6 h-6 text-[#8A99B0] mx-auto" strokeWidth={1.75} />
+            <p className="text-xs text-[#5B6B84] max-w-xs mx-auto leading-relaxed">
               {t.referrals.noReferralsYet}
             </p>
           </div>
         ) : (
-          <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+          <div className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
             {visibleReferrals.map((ref) => {
               const earnedUsd = Number(ref.total_commission_earned || 0);
               const hasEarned = earnedUsd > 0;
               return (
                 <div key={ref.id} className="p-4 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-9 h-9 rounded-full bg-[#181C23] border border-white/[0.07] text-[#F5F7FA] flex items-center justify-center font-semibold text-xs shrink-0">
+                    <div className="w-9 h-9 rounded-full bg-[#EEF4FF] border border-[#E3ECFA] text-[#0B1528] flex items-center justify-center font-semibold text-xs shrink-0">
                       {(ref.referred?.first_name || "U")[0]}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[13px] font-semibold text-[#F5F7FA] truncate">
+                      <div className="text-[13px] font-semibold text-[#0B1528] truncate">
                         {ref.referred?.first_name || "Telegram User"}
                         {ref.referred?.username ? (
-                          <span className="ml-1.5 font-normal text-[#667085]">@{ref.referred.username}</span>
+                          <span className="ml-1.5 font-normal text-[#8A99B0]">@{ref.referred.username}</span>
                         ) : null}
                       </div>
-                      <div className="text-[11px] text-[#667085] mt-0.5">
+                      <div className="text-[11px] text-[#8A99B0] mt-0.5">
                         {t.referrals.joinedDate(formatLocaleDate(ref.created_at, lang))}
                       </div>
                     </div>
                   </div>
                   <div className="text-right rtl:text-left shrink-0">
-                    <div className={`text-[13px] font-semibold tabular-nums ${hasEarned ? "text-[#22C58B]" : "text-[#98A2B3]"}`}>
+                    <div className={`text-[13px] font-semibold tabular-nums ${hasEarned ? "text-[#059669]" : "text-[#5B6B84]"}`}>
                       {hasEarned ? "+" : ""}{formatCoins(earnedUsd)}
                     </div>
-                    <span className="text-[11px] text-[#667085] block">
+                    <span className="text-[11px] text-[#8A99B0] block">
                       {t.referrals.earnedFromFriend}
                     </span>
                   </div>

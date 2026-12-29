@@ -86,10 +86,10 @@ function ShieldHeroGraphic({
   const isPermanent = variant === "permanent";
 
   const ringClass = isReview
-    ? "border-[#E5A93B]/30 bg-[#E5A93B]/[0.08] text-[#E5A93B]"
+    ? "border-[#D97706]/30 bg-[#D97706]/[0.08] text-[#D97706]"
     : isPermanent
-    ? "border-[#E55B65]/30 bg-[#E55B65]/[0.08] text-[#E55B65]"
-    : "border-[#E55B65]/25 bg-[#181C23] text-[#E55B65]";
+    ? "border-[#DC2626]/30 bg-[#DC2626]/[0.08] text-[#DC2626]"
+    : "border-[#DC2626]/25 bg-[#EEF4FF] text-[#DC2626]";
 
   return (
     <div className="flex items-center justify-center mx-auto mb-1 select-none" aria-hidden="true">
@@ -293,7 +293,7 @@ export function AccountSuspendedScreen({
     ? s.statusPermanent
     : s.statusSuspended;
 
-  const statusColorClass = isUnderReview ? "text-[#E5A93B]" : "text-[#E55B65]";
+  const statusColorClass = isUnderReview ? "text-[#D97706]" : "text-[#DC2626]";
 
   const typeText = isUnderReview
     ? s.typeUnderReview
@@ -302,10 +302,10 @@ export function AccountSuspendedScreen({
     : s.typePermanent;
 
   const typeColorClass = isUnderReview
-    ? "text-[#3B82F6]"
+    ? "text-[#0D5BFF]"
     : isTemporary
-    ? "text-[#E5A93B]"
-    : "text-[#E55B65]";
+    ? "text-[#D97706]"
+    : "text-[#DC2626]";
 
   const heroSubtitle = isUnderReview
     ? s.subtitleUnderReview
@@ -322,7 +322,7 @@ export function AccountSuspendedScreen({
     : s.needHelpPermanentClosed;
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#0B0D10] text-[#F5F7FA] flex flex-col items-center justify-between px-4 py-8">
+    <div className="min-h-[100dvh] w-full bg-[#F5F8FF] text-[#0B1528] flex flex-col items-center justify-between px-4 py-8">
       <motion.main
         initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -339,18 +339,18 @@ export function AccountSuspendedScreen({
           >
             {isUnderReview ? (
               <>
-                <span className="text-[#F5F7FA]">{s.titleReviewPrefix} </span>
-                <span className="text-[#E5A93B]">{s.titleReviewHighlight}</span>
+                <span className="text-[#0B1528]">{s.titleReviewPrefix} </span>
+                <span className="text-[#D97706]">{s.titleReviewHighlight}</span>
               </>
             ) : (
               <>
-                <span className="text-[#F5F7FA]">{s.titlePrefix} </span>
-                <span className="text-[#E55B65]">{s.titleSuspendedHighlight}</span>
+                <span className="text-[#0B1528]">{s.titlePrefix} </span>
+                <span className="text-[#DC2626]">{s.titleSuspendedHighlight}</span>
               </>
             )}
           </h1>
 
-          <p className="text-[13px] text-[#94A3B8] max-w-xs mx-auto leading-relaxed">
+          <p className="text-[13px] text-[#5B6B84] max-w-xs mx-auto leading-relaxed">
             {heroSubtitle}
           </p>
         </div>
@@ -360,26 +360,26 @@ export function AccountSuspendedScreen({
           aria-labelledby="suspension-details-heading"
           className="w-full surface-card p-5"
         >
-          <div className="flex items-center gap-3 pb-3.5 border-b border-white/[0.06]">
-            <div className="w-9 h-9 rounded-xl bg-[#181C23] border border-white/[0.08] flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-3 pb-3.5 border-b border-[#EEF3FC]">
+            <div className="w-9 h-9 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0">
               {isUnderReview ? (
-                <SearchCheck className="w-4.5 h-4.5 text-[#3B82F6]" />
+                <SearchCheck className="w-4.5 h-4.5 text-[#0D5BFF]" />
               ) : (
-                <FileText className="w-4.5 h-4.5 text-[#94A3B8]" />
+                <FileText className="w-4.5 h-4.5 text-[#5B6B84]" />
               )}
             </div>
             <h2
               id="suspension-details-heading"
-              className="text-sm font-semibold text-[#F5F7FA] tracking-tight"
+              className="text-sm font-semibold text-[#0B1528] tracking-tight"
             >
               {isUnderReview ? s.reviewHeading : s.detailsHeading}
             </h2>
           </div>
 
-          <dl className="divide-y divide-white/[0.06] text-[13px]">
+          <dl className="divide-y divide-[#EEF3FC] text-[13px]">
             {/* Row 1: Status */}
             <div className="flex items-center justify-between gap-3 py-3">
-              <dt className="text-[#94A3B8]">{s.statusLabel}</dt>
+              <dt className="text-[#5B6B84]">{s.statusLabel}</dt>
               <dd className={`inline-flex items-center gap-1.5 font-medium ${statusColorClass}`}>
                 {isUnderReview ? (
                   <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -392,15 +392,15 @@ export function AccountSuspendedScreen({
 
             {/* Row 2: Reason */}
             <div className="flex items-center justify-between gap-3 py-3">
-              <dt className="text-[#94A3B8] shrink-0">{s.reasonLabel}</dt>
-              <dd className="font-medium text-[#F5F7FA] text-end truncate max-w-[62%]">
+              <dt className="text-[#5B6B84] shrink-0">{s.reasonLabel}</dt>
+              <dd className="font-medium text-[#0B1528] text-end truncate max-w-[62%]">
                 {activeInfo.reason || "Policy Violation"}
               </dd>
             </div>
 
             {/* Row 3: Suspension Type */}
             <div className="flex items-center justify-between gap-3 py-3">
-              <dt className="text-[#94A3B8]">{s.typeLabel}</dt>
+              <dt className="text-[#5B6B84]">{s.typeLabel}</dt>
               <dd className={`inline-flex items-center gap-1.5 font-medium ${typeColorClass}`}>
                 {isTemporary ? (
                   <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -416,9 +416,9 @@ export function AccountSuspendedScreen({
             {/* Row 4: State-specific Row */}
             {isTemporary && (
               <div className="flex items-center justify-between gap-3 py-3">
-                <dt className="text-[#94A3B8] shrink-0">{s.durationLabel}</dt>
-                <dd className="inline-flex items-center gap-1.5 font-medium text-[#F5F7FA] tabular-nums text-end">
-                  <Calendar className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+                <dt className="text-[#5B6B84] shrink-0">{s.durationLabel}</dt>
+                <dd className="inline-flex items-center gap-1.5 font-medium text-[#0B1528] tabular-nums text-end">
+                  <Calendar className="w-3.5 h-3.5 text-[#8A99B0] shrink-0" />
                   <span>{durationText}</span>
                 </dd>
               </div>
@@ -426,10 +426,10 @@ export function AccountSuspendedScreen({
 
             {isPermanent && (
               <div className="flex items-center justify-between gap-3 py-3">
-                <dt className="text-[#94A3B8] shrink-0">{s.appealEligibilityLabel}</dt>
+                <dt className="text-[#5B6B84] shrink-0">{s.appealEligibilityLabel}</dt>
                 <dd
                   className={`inline-flex items-center gap-1.5 font-medium text-end ${
-                    canAppeal ? "text-[#3B82F6]" : "text-[#E55B65]"
+                    canAppeal ? "text-[#0D5BFF]" : "text-[#DC2626]"
                   }`}
                 >
                   {canAppeal ? (
@@ -444,8 +444,8 @@ export function AccountSuspendedScreen({
 
             {isUnderReview && (
               <div className="flex items-center justify-between gap-3 py-3">
-                <dt className="text-[#94A3B8] shrink-0">{s.reviewStatusLabel}</dt>
-                <dd className="inline-flex items-center gap-1.5 font-medium text-[#E5A93B] text-end tabular-nums">
+                <dt className="text-[#5B6B84] shrink-0">{s.reviewStatusLabel}</dt>
+                <dd className="inline-flex items-center gap-1.5 font-medium text-[#D97706] text-end tabular-nums">
                   <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {reviewStatusText}
@@ -457,20 +457,20 @@ export function AccountSuspendedScreen({
 
             {/* Row 5: Case ID */}
             <div className="flex items-center justify-between gap-3 pt-3">
-              <dt className="text-[#94A3B8]">{s.caseIdLabel}</dt>
+              <dt className="text-[#5B6B84]">{s.caseIdLabel}</dt>
               <dd className="flex items-center gap-1.5">
-                <Hash className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
-                <span className="font-mono font-medium text-[#F5F7FA] tabular-nums tracking-wide select-all">
+                <Hash className="w-3.5 h-3.5 text-[#8A99B0] shrink-0" />
+                <span className="font-mono font-medium text-[#0B1528] tabular-nums tracking-wide select-all">
                   {caseId}
                 </span>
                 <button
                   type="button"
                   onClick={handleCopyCaseId}
                   aria-label={`${t.common.copy} #${caseId}`}
-                  className="ml-1 min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.07] text-[#94A3B8] hover:text-[#F5F7FA] transition inline-flex items-center justify-center cursor-pointer"
+                  className="ml-1 min-h-[32px] min-w-[32px] px-2 rounded-lg bg-[#EEF4FF] hover:bg-[#E5EEFF] border border-[#E3ECFA] text-[#5B6B84] hover:text-[#0B1528] transition inline-flex items-center justify-center cursor-pointer"
                 >
                   {copiedCaseId ? (
-                    <Check className="w-3.5 h-3.5 text-[#22C58B]" />
+                    <Check className="w-3.5 h-3.5 text-[#059669]" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -483,28 +483,28 @@ export function AccountSuspendedScreen({
         {/* Need Help & Latest Request Status Surface */}
         <section className="w-full surface-card px-4 py-3.5 space-y-3">
           <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#181C23] border border-white/[0.08] flex items-center justify-center shrink-0 mt-0.5">
-              <Info className="w-4 h-4 text-[#3B82F6]" />
+            <div className="w-9 h-9 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0 mt-0.5">
+              <Info className="w-4 h-4 text-[#0D5BFF]" />
             </div>
             <div className="min-w-0 flex-1 space-y-0.5">
-              <h3 className="text-sm font-medium text-[#F5F7FA]">{s.needHelpTitle}</h3>
-              <p className="text-xs text-[#94A3B8] leading-relaxed">{helpBodyText}</p>
+              <h3 className="text-sm font-medium text-[#0B1528]">{s.needHelpTitle}</h3>
+              <p className="text-xs text-[#5B6B84] leading-relaxed">{helpBodyText}</p>
             </div>
           </div>
 
           {latestTicket && (
-            <div className="pt-2.5 border-t border-white/[0.06] space-y-1.5 text-xs">
-              <div className="flex items-center justify-between gap-2 text-[#94A3B8]">
-                <span className="font-mono font-medium text-[#F5F7FA] tabular-nums">
+            <div className="pt-2.5 border-t border-[#EEF3FC] space-y-1.5 text-xs">
+              <div className="flex items-center justify-between gap-2 text-[#5B6B84]">
+                <span className="font-mono font-medium text-[#0B1528] tabular-nums">
                   {latestTicket.reference}
                 </span>
-                <span className="font-medium text-[#E5A93B]">
+                <span className="font-medium text-[#D97706]">
                   {t.support.statusLabels[latestTicket.status] || latestTicket.status}
                 </span>
               </div>
               {latestTicket.admin_reply && (
-                <p className="text-[#CBD5E1] leading-relaxed">
-                  <span className="font-medium text-[#22C58B]">{s.adminReplyLabel}: </span>
+                <p className="text-[#24344D] leading-relaxed">
+                  <span className="font-medium text-[#059669]">{s.adminReplyLabel}: </span>
                   {latestTicket.admin_reply}
                 </p>
               )}
@@ -527,7 +527,7 @@ export function AccountSuspendedScreen({
               <Headset className="w-4 h-4 shrink-0" />
               <span>{s.contactSupportBtn}</span>
             </span>
-            <ChevronRight className="w-4 h-4 text-[#0B0D10]/70 shrink-0 rtl:rotate-180" />
+            <ChevronRight className="w-4 h-4 text-white/70 shrink-0 rtl:rotate-180" />
           </button>
 
           <button
@@ -538,14 +538,14 @@ export function AccountSuspendedScreen({
             }}
             className="btn-secondary w-full min-h-[48px] px-5 py-3 text-sm font-medium flex items-center justify-center gap-2 transition cursor-pointer whitespace-nowrap"
           >
-            <Eye className="w-4 h-4 text-[#94A3B8] shrink-0" />
+            <Eye className="w-4 h-4 text-[#5B6B84] shrink-0" />
             <span>{s.viewDetailsBtn}</span>
           </button>
         </div>
 
         {/* Quiet Security Footer */}
-        <footer className="pt-2 pb-1 flex items-center justify-center gap-1.5 text-[11px] text-[#64748B]">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />
+        <footer className="pt-2 pb-1 flex items-center justify-center gap-1.5 text-[11px] text-[#8A99B0]">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#0D5BFF] shrink-0" />
           <span>{s.securityFooter}</span>
         </footer>
       </motion.main>
@@ -553,7 +553,7 @@ export function AccountSuspendedScreen({
       {/* Contact Support & Appeal Bottom Sheet */}
       {showSupportSheet && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#0B1528]/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowSupportSheet(false)}
         >
           <div
@@ -561,55 +561,55 @@ export function AccountSuspendedScreen({
             aria-modal="true"
             aria-labelledby="support-sheet-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#12151A] border border-white/[0.08] p-5 pb-7 space-y-4"
+            className="w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white border border-[#E3ECFA] p-5 pb-7 space-y-4"
           >
-            <div className="w-9 h-1 bg-white/[0.12] rounded-full mx-auto sm:hidden" />
+            <div className="w-9 h-1 bg-[#DCE7F8] rounded-full mx-auto sm:hidden" />
 
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2
                   id="support-sheet-title"
-                  className="text-base font-semibold text-[#F5F7FA]"
+                  className="text-base font-semibold text-[#0B1528]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   {s.supportSheetTitle}
                 </h2>
-                <p className="text-xs text-[#94A3B8] mt-0.5">{s.supportSheetSubtitle(caseId)}</p>
+                <p className="text-xs text-[#5B6B84] mt-0.5">{s.supportSheetSubtitle(caseId)}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSupportSheet(false)}
                 aria-label={s.closeBtn}
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.07] text-[#94A3B8] hover:text-[#F5F7FA] flex items-center justify-center cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#EEF4FF] hover:bg-[#E5EEFF] border border-[#E3ECFA] text-[#5B6B84] hover:text-[#0B1528] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {!canAppeal ? (
-              <div className="rounded-xl bg-[#E55B65]/[0.08] border border-[#E55B65]/25 p-4 space-y-1.5">
-                <div className="flex items-center gap-2 text-[#E55B65] text-xs font-semibold">
+              <div className="rounded-xl bg-[#DC2626]/[0.08] border border-[#DC2626]/25 p-4 space-y-1.5">
+                <div className="flex items-center gap-2 text-[#DC2626] text-xs font-semibold">
                   <ShieldBan className="w-4 h-4 shrink-0" />
                   <span>{s.appealDisabledTitle}</span>
                 </div>
-                <p className="text-xs text-[#CBD5E1] leading-relaxed">{s.appealDisabledDesc}</p>
+                <p className="text-xs text-[#24344D] leading-relaxed">{s.appealDisabledDesc}</p>
               </div>
             ) : (
               <form onSubmit={handleSendAppeal} className="space-y-3">
                 {submittedRef && (
-                  <div className="rounded-xl bg-[#22C58B]/[0.08] border border-[#22C58B]/25 p-3 space-y-1">
-                    <div className="flex items-center gap-2 text-[#22C58B] text-xs font-semibold">
+                  <div className="rounded-xl bg-[#059669]/[0.08] border border-[#059669]/25 p-3 space-y-1">
+                    <div className="flex items-center gap-2 text-[#059669] text-xs font-semibold">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>{s.appealSubmittedTitle}</span>
                     </div>
-                    <p className="text-xs text-[#CBD5E1]">{s.appealSubmittedDesc(submittedRef)}</p>
+                    <p className="text-xs text-[#24344D]">{s.appealSubmittedDesc(submittedRef)}</p>
                   </div>
                 )}
 
                 {submitError && (
                   <div
                     role="alert"
-                    className="rounded-xl bg-[#E55B65]/[0.08] border border-[#E55B65]/25 p-3 text-xs text-[#E55B65]"
+                    className="rounded-xl bg-[#DC2626]/[0.08] border border-[#DC2626]/25 p-3 text-xs text-[#DC2626]"
                   >
                     {submitError}
                   </div>
@@ -618,7 +618,7 @@ export function AccountSuspendedScreen({
                 <div>
                   <label
                     htmlFor="appeal-subject"
-                    className="block text-xs font-medium text-[#CBD5E1] mb-1.5"
+                    className="block text-xs font-medium text-[#24344D] mb-1.5"
                   >
                     {s.subjectLabel}
                   </label>
@@ -628,14 +628,14 @@ export function AccountSuspendedScreen({
                     maxLength={120}
                     value={subject}
                     onChange={(e) => setSubject(e.target.value)}
-                    className="w-full rounded-xl bg-[#0B0D10] border border-white/[0.09] px-3.5 py-2.5 text-sm text-[#F5F7FA] focus:outline-none focus:border-white/25"
+                    className="w-full rounded-xl bg-[#F5F8FF] border border-[#DCE6F7] px-3.5 py-2.5 text-sm text-[#0B1528] focus:outline-none focus:border-[#0D5BFF]"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="appeal-message"
-                    className="block text-xs font-medium text-[#CBD5E1] mb-1.5"
+                    className="block text-xs font-medium text-[#24344D] mb-1.5"
                   >
                     {s.messageLabel}
                   </label>
@@ -646,7 +646,7 @@ export function AccountSuspendedScreen({
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={s.messagePlaceholder}
-                    className="w-full rounded-xl bg-[#0B0D10] border border-white/[0.09] px-3.5 py-2.5 text-sm text-[#F5F7FA] placeholder:text-[#64748B] focus:outline-none focus:border-white/25 resize-none"
+                    className="w-full rounded-xl bg-[#F5F8FF] border border-[#DCE6F7] px-3.5 py-2.5 text-sm text-[#0B1528] placeholder:text-[#8A99B0] focus:outline-none focus:border-[#0D5BFF] resize-none"
                   />
                 </div>
 
@@ -671,14 +671,14 @@ export function AccountSuspendedScreen({
             )}
 
             {/* Existing Appeal / Support Tickets History */}
-            <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+            <div className="pt-3 border-t border-[#EEF3FC] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xs font-medium text-[#CBD5E1]">{s.yourRequests}</h3>
+                <h3 className="text-xs font-medium text-[#24344D]">{s.yourRequests}</h3>
                 <button
                   type="button"
                   onClick={handleRefreshLiveStatus}
                   disabled={refreshing}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#3B82F6] hover:text-[#F5F7FA] cursor-pointer disabled:opacity-50 transition"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0D5BFF] hover:text-[#0B1528] cursor-pointer disabled:opacity-50 transition"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
                   <span>{refreshing ? s.checkingStatus : s.refreshStatusBtn}</span>
@@ -686,24 +686,24 @@ export function AccountSuspendedScreen({
               </div>
 
               {tickets.length === 0 ? (
-                <p className="text-xs text-[#64748B]">{s.noRequestsYet}</p>
+                <p className="text-xs text-[#8A99B0]">{s.noRequestsYet}</p>
               ) : (
-                <div className="rounded-xl bg-[#0B0D10] border border-white/[0.06] divide-y divide-white/[0.06] max-h-52 overflow-y-auto">
+                <div className="rounded-xl bg-[#F5F8FF] border border-[#EEF3FC] divide-y divide-[#EEF3FC] max-h-52 overflow-y-auto">
                   {tickets.map((tk) => (
                     <div key={tk.id} className="p-3.5 space-y-1.5 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-medium text-[#F5F7FA] tabular-nums">
+                        <span className="font-mono font-medium text-[#0B1528] tabular-nums">
                           {tk.reference}
                         </span>
-                        <span className="font-medium text-[#E5A93B]">
+                        <span className="font-medium text-[#D97706]">
                           {t.support.statusLabels[tk.status] || tk.status}
                         </span>
                       </div>
-                      <p className="font-medium text-[#CBD5E1]">{tk.subject}</p>
-                      <p className="text-[#94A3B8] leading-relaxed">{tk.message}</p>
+                      <p className="font-medium text-[#24344D]">{tk.subject}</p>
+                      <p className="text-[#5B6B84] leading-relaxed">{tk.message}</p>
                       {tk.admin_reply && (
-                        <div className="pt-1.5 border-t border-white/[0.06] text-[#CBD5E1]">
-                          <span className="font-medium text-[#22C58B]">{s.adminReplyLabel}: </span>
+                        <div className="pt-1.5 border-t border-[#EEF3FC] text-[#24344D]">
+                          <span className="font-medium text-[#059669]">{s.adminReplyLabel}: </span>
                           {tk.admin_reply}
                         </div>
                       )}
@@ -719,7 +719,7 @@ export function AccountSuspendedScreen({
       {/* Full Suspension Details Breakdown Modal */}
       {showDetailsModal && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#0B1528]/45 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowDetailsModal(false)}
         >
           <div
@@ -727,16 +727,16 @@ export function AccountSuspendedScreen({
             aria-modal="true"
             aria-labelledby="details-modal-title"
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#12151A] border border-white/[0.08] p-5 pb-7 space-y-4"
+            className="w-full sm:max-w-md max-h-[88dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white border border-[#E3ECFA] p-5 pb-7 space-y-4"
           >
-            <div className="w-9 h-1 bg-white/[0.12] rounded-full mx-auto sm:hidden" />
+            <div className="w-9 h-1 bg-[#DCE7F8] rounded-full mx-auto sm:hidden" />
 
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <Lock className="w-4 h-4 text-[#94A3B8]" />
+                <Lock className="w-4 h-4 text-[#5B6B84]" />
                 <h2
                   id="details-modal-title"
-                  className="text-base font-semibold text-[#F5F7FA]"
+                  className="text-base font-semibold text-[#0B1528]"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
                   {s.modalDetailsTitle}
@@ -746,43 +746,43 @@ export function AccountSuspendedScreen({
                 type="button"
                 onClick={() => setShowDetailsModal(false)}
                 aria-label={s.closeBtn}
-                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.07] text-[#94A3B8] hover:text-[#F5F7FA] flex items-center justify-center cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-xl bg-[#EEF4FF] hover:bg-[#E5EEFF] border border-[#E3ECFA] text-[#5B6B84] hover:text-[#0B1528] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <dl className="divide-y divide-white/[0.06] text-xs">
+            <dl className="divide-y divide-[#EEF3FC] text-xs">
               <div className="flex items-center justify-between py-2.5 gap-3">
-                <dt className="text-[#94A3B8]">{s.caseIdLabel}</dt>
-                <dd className="font-mono font-medium text-[#F5F7FA] tabular-nums">#{caseId}</dd>
+                <dt className="text-[#5B6B84]">{s.caseIdLabel}</dt>
+                <dd className="font-mono font-medium text-[#0B1528] tabular-nums">#{caseId}</dd>
               </div>
               <div className="flex items-center justify-between py-2.5 gap-3">
-                <dt className="text-[#94A3B8]">{s.statusLabel}</dt>
+                <dt className="text-[#5B6B84]">{s.statusLabel}</dt>
                 <dd className={`font-medium ${statusColorClass}`}>{statusText}</dd>
               </div>
               <div className="flex items-center justify-between py-2.5 gap-3">
-                <dt className="text-[#94A3B8]">{s.typeLabel}</dt>
+                <dt className="text-[#5B6B84]">{s.typeLabel}</dt>
                 <dd className={`font-medium ${typeColorClass}`}>{typeText}</dd>
               </div>
               {activeInfo.suspended_at && (
                 <div className="flex items-center justify-between py-2.5 gap-3">
-                  <dt className="text-[#94A3B8]">{s.restrictedOnLabel}</dt>
-                  <dd className="text-[#F5F7FA] tabular-nums">
+                  <dt className="text-[#5B6B84]">{s.restrictedOnLabel}</dt>
+                  <dd className="text-[#0B1528] tabular-nums">
                     {formatLocaleDate(activeInfo.suspended_at, lang, false)}
                   </dd>
                 </div>
               )}
               {isTemporary && (
                 <div className="flex items-center justify-between py-2.5 gap-3">
-                  <dt className="text-[#94A3B8]">{s.scheduledLiftLabel}</dt>
-                  <dd className="text-[#F5F7FA] tabular-nums">{durationText}</dd>
+                  <dt className="text-[#5B6B84]">{s.scheduledLiftLabel}</dt>
+                  <dd className="text-[#0B1528] tabular-nums">{durationText}</dd>
                 </div>
               )}
               {isPermanent && (
                 <div className="flex items-center justify-between py-2.5 gap-3">
-                  <dt className="text-[#94A3B8]">{s.appealEligibilityLabel}</dt>
-                  <dd className={canAppeal ? "text-[#3B82F6] font-medium" : "text-[#E55B65] font-medium"}>
+                  <dt className="text-[#5B6B84]">{s.appealEligibilityLabel}</dt>
+                  <dd className={canAppeal ? "text-[#0D5BFF] font-medium" : "text-[#DC2626] font-medium"}>
                     {canAppeal ? s.appealEligibleValue : s.appealClosedValue}
                   </dd>
                 </div>
@@ -790,21 +790,21 @@ export function AccountSuspendedScreen({
             </dl>
 
             <div className="space-y-1.5 pt-1">
-              <h3 className="text-xs font-medium text-[#CBD5E1]">{s.moderationNoteLabel}</h3>
-              <p className="text-xs text-[#94A3B8] leading-relaxed">
+              <h3 className="text-xs font-medium text-[#24344D]">{s.moderationNoteLabel}</h3>
+              <p className="text-xs text-[#5B6B84] leading-relaxed">
                 {activeInfo.notes || activeInfo.reason || s.defaultNote}
               </p>
             </div>
 
-            <div className="space-y-1.5 pt-2.5 border-t border-white/[0.06]">
-              <h3 className="text-xs font-medium text-[#CBD5E1]">{s.restrictedFeaturesTitle}</h3>
-              <p className="text-xs text-[#94A3B8] leading-relaxed">
+            <div className="space-y-1.5 pt-2.5 border-t border-[#EEF3FC]">
+              <h3 className="text-xs font-medium text-[#24344D]">{s.restrictedFeaturesTitle}</h3>
+              <p className="text-xs text-[#5B6B84] leading-relaxed">
                 {s.restrictedFeaturesDesc}
               </p>
             </div>
 
             {refreshNotice && (
-              <p className="text-xs text-[#E5A93B] text-center">{refreshNotice}</p>
+              <p className="text-xs text-[#D97706] text-center">{refreshNotice}</p>
             )}
 
             <div className="flex gap-2.5 pt-1">

@@ -415,32 +415,32 @@ export function Offerwall() {
       {/* Header Summary */}
       <section className="pt-1 space-y-1.5">
         <h1
-          className="text-2xl font-bold text-[#F5F7FA] tracking-[-0.025em]"
+          className="text-2xl font-bold text-[#0B1528] tracking-[-0.025em]"
           style={{ fontFamily: "var(--font-display)" }}
         >
           {t.offerwall.chooseOfferwall}
         </h1>
-        <p className="text-[13px] text-[#98A2B3] leading-relaxed">
+        <p className="text-[13px] text-[#5B6B84] leading-relaxed">
           {t.offerwall.chooseDesc}
         </p>
         <div className="pt-1 flex items-center gap-1.5 text-xs tabular-nums">
-          <span className="font-semibold text-[#22C58B]">
+          <span className="font-semibold text-[#059669]">
             {t.offerwall.earnedLabel(formatCoins(userSummary.totalEarned))}
           </span>
-          <span className="text-[#667085]" aria-hidden="true">·</span>
-          <span className="text-[#98A2B3]">
+          <span className="text-[#8A99B0]" aria-hidden="true">·</span>
+          <span className="text-[#5B6B84]">
             {t.offerwall.completedLabel(userSummary.completedCount)}
           </span>
         </div>
       </section>
 
       {vpnBlockedReason && (
-        <div className="rounded-xl p-3.5 border border-[#E55B65]/25 bg-[#E55B65]/10 flex items-center justify-between gap-3">
+        <div className="rounded-xl p-3.5 border border-[#DC2626]/25 bg-[#DC2626]/10 flex items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 text-xs min-w-0">
-            <AlertCircle className="w-4 h-4 text-[#E55B65] shrink-0 mt-0.5" />
+            <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <div className="font-semibold text-[#F5F7FA]">{t.offerwall.vpnDetectedTitle}</div>
-              <div className="text-[11px] text-[#F4B4B8] mt-0.5 leading-relaxed">
+              <div className="font-semibold text-[#0B1528]">{t.offerwall.vpnDetectedTitle}</div>
+              <div className="text-[11px] text-[#B91C1C] mt-0.5 leading-relaxed">
                 {t.offerwall.vpnDetectedDesc}
               </div>
             </div>
@@ -448,7 +448,7 @@ export function Offerwall() {
           <button
             type="button"
             onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
-            className="px-3.5 min-h-[40px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#F5F7FA] shrink-0 whitespace-nowrap cursor-pointer"
+            className="px-3.5 min-h-[40px] rounded-xl bg-[#E6EFFC] hover:bg-[#DCE8FD] text-xs font-semibold text-[#0B1528] shrink-0 whitespace-nowrap cursor-pointer"
           >
             {t.common.retry}
           </button>
@@ -456,7 +456,7 @@ export function Offerwall() {
       )}
 
       {/* Segmented Switcher */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#12151A] border border-white/[0.07]">
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white border border-[#E3ECFA]">
         <button
           type="button"
           onClick={() => {
@@ -465,8 +465,8 @@ export function Offerwall() {
           }}
           className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             mainTab === "partners"
-              ? "bg-[#1E232C] text-[#F5F7FA]"
-              : "text-[#98A2B3] hover:text-[#F5F7FA]"
+              ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+              : "text-[#5B6B84] hover:text-[#0B1528]"
           }`}
         >
           {t.offerwall.partnersBtn}
@@ -479,8 +479,8 @@ export function Offerwall() {
           }}
           className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             mainTab === "history"
-              ? "bg-[#1E232C] text-[#F5F7FA]"
-              : "text-[#98A2B3] hover:text-[#F5F7FA]"
+              ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+              : "text-[#5B6B84] hover:text-[#0B1528]"
           }`}
         >
           {t.offerwall.activityBtn}
@@ -490,12 +490,12 @@ export function Offerwall() {
       {mainTab === "partners" && (
         <div className="space-y-5">
           {category !== "all" && (
-            <div className="flex items-center justify-between px-0.5 text-xs text-[#98A2B3]">
+            <div className="flex items-center justify-between px-0.5 text-xs text-[#5B6B84]">
               <span>{t.offerwall.showingCategory(category)}</span>
               <button
                 type="button"
                 onClick={() => setCategory("all")}
-                className="text-[#F5F7FA] font-semibold min-h-[36px] px-2 hover:underline cursor-pointer"
+                className="text-[#0B1528] font-semibold min-h-[36px] px-2 hover:underline cursor-pointer"
               >
                 {t.offerwall.showAll}
               </button>
@@ -503,15 +503,15 @@ export function Offerwall() {
           )}
 
           {partnersError && (
-            <div className="rounded-xl p-3.5 border border-[#E55B65]/25 bg-[#E55B65]/10 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-[#F4B4B8] min-w-0">
-                <AlertCircle className="w-4 h-4 text-[#E55B65] shrink-0" />
+            <div className="rounded-xl p-3.5 border border-[#DC2626]/25 bg-[#DC2626]/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-[#B91C1C] min-w-0">
+                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
                 <span className="truncate">{partnersError}</span>
               </div>
               <button
                 type="button"
                 onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
-                className="px-3.5 min-h-[40px] rounded-xl bg-white/10 text-xs font-semibold text-[#F5F7FA] shrink-0 whitespace-nowrap cursor-pointer"
+                className="px-3.5 min-h-[40px] rounded-xl bg-[#E6EFFC] text-xs font-semibold text-[#0B1528] shrink-0 whitespace-nowrap cursor-pointer"
               >
                 {t.common.retry}
               </button>
@@ -548,10 +548,10 @@ export function Offerwall() {
       )}
 
       {disputePrompt.open && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#12151A] border border-white/[0.09] p-5 space-y-3.5">
-            <h3 className="text-base font-semibold text-[#F5F7FA]">{t.offerwall.reportTitle}</h3>
-            <p className="text-xs text-[#98A2B3] leading-relaxed">
+        <div className="fixed inset-0 z-50 bg-[#0B1528]/45 flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-[#DCE6F7] p-5 space-y-3.5">
+            <h3 className="text-base font-semibold text-[#0B1528]">{t.offerwall.reportTitle}</h3>
+            <p className="text-xs text-[#5B6B84] leading-relaxed">
               {t.offerwall.reportDesc}
             </p>
             <textarea
@@ -559,13 +559,13 @@ export function Offerwall() {
               onChange={(e) => setDisputePrompt((prev) => ({ ...prev, reason: e.target.value }))}
               rows={3}
               placeholder={t.offerwall.reportPlaceholder}
-              className="w-full rounded-xl bg-[#0B0D10] border border-white/[0.09] p-3 text-xs text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25"
+              className="w-full rounded-xl bg-[#F5F8FF] border border-[#DCE6F7] p-3 text-xs text-[#0B1528] placeholder:text-[#8A99B0] focus:outline-none focus:border-[#0D5BFF]"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDisputePrompt((prev) => ({ ...prev, open: false }))}
-                className="px-4 min-h-[42px] rounded-xl text-xs font-semibold text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
+                className="px-4 min-h-[42px] rounded-xl text-xs font-semibold text-[#5B6B84] hover:text-[#0B1528] cursor-pointer"
               >
                 {t.common.cancel}
               </button>
@@ -607,19 +607,19 @@ export function Offerwall() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
-            className="fixed inset-0 z-50 bg-[#0B0D10] flex flex-col"
+            className="fixed inset-0 z-50 bg-[#F5F8FF] flex flex-col"
           >
-            <div className="h-14 bg-[#0B0D10] border-b border-white/[0.07] px-3 flex items-center justify-between shrink-0">
+            <div className="h-14 bg-[#F5F8FF] border-b border-[#E3ECFA] px-3 flex items-center justify-between shrink-0">
               <button
                 type="button"
                 onClick={closeWallViewer}
-                className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F7FA] active:opacity-70 min-h-[44px] px-2 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#0B1528] active:opacity-70 min-h-[44px] px-2 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 <span>{t.common.back}</span>
               </button>
 
-              <div className="text-sm font-semibold text-[#F5F7FA] truncate max-w-[180px]">
+              <div className="text-sm font-semibold text-[#0B1528] truncate max-w-[180px]">
                 {activeWallName}
               </div>
 
@@ -632,7 +632,7 @@ export function Offerwall() {
                     setIframeSlowHint(false);
                     setIframeReloadKey((k) => k + 1);
                   }}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#98A2B3] hover:text-[#F5F7FA] rounded-lg active:scale-95 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5B6B84] hover:text-[#0B1528] rounded-lg active:scale-95 cursor-pointer"
                   title={t.offerwall.reloadTitle}
                 >
                   <RotateCw className="w-4 h-4" />
@@ -640,7 +640,7 @@ export function Offerwall() {
                 <button
                   type="button"
                   onClick={() => openTgLink(activeWallUrl)}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#98A2B3] hover:text-[#F5F7FA] rounded-lg active:scale-95 cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5B6B84] hover:text-[#0B1528] rounded-lg active:scale-95 cursor-pointer"
                   title={t.offerwall.openBrowserTitle}
                 >
                   <ExternalLink className="w-4 h-4" />
@@ -648,11 +648,11 @@ export function Offerwall() {
               </div>
             </div>
 
-            <div className="flex-1 relative bg-[#0B0D10]">
+            <div className="flex-1 relative bg-[#F5F8FF]">
               {iframeLoading && (
-                <div className="absolute inset-0 bg-[#0B0D10] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                  <PayvoraSpinner size="lg" className="text-[#F5F7FA]" />
-                  <p className="text-xs font-medium text-[#98A2B3]">
+                <div className="absolute inset-0 bg-[#F5F8FF] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                  <PayvoraSpinner size="lg" className="text-[#0B1528]" />
+                  <p className="text-xs font-medium text-[#5B6B84]">
                     {t.offerwall.connectingTo(activeWallName)}
                   </p>
                   {iframeSlowHint && (

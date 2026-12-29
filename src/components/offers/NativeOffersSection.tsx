@@ -81,12 +81,12 @@ export function NativeOffersSection({
     <section className="space-y-3">
       <div className="flex items-baseline justify-between gap-2 px-0.5">
         <h2
-          className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em]"
+          className="text-[15px] font-semibold text-[#0B1528] tracking-[-0.015em]"
           style={{ fontFamily: "var(--font-display)" }}
         >
           Direct Offers
         </h2>
-        <span className="text-xs text-[#667085] tabular-nums shrink-0">
+        <span className="text-xs text-[#8A99B0] tabular-nums shrink-0">
           {filteredOffers.length} available
         </span>
       </div>
@@ -98,8 +98,8 @@ export function NativeOffersSection({
             onClick={() => setSelectedCategory("all")}
             className={`px-3 min-h-[34px] rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
               selectedCategory === "all"
-                ? "bg-[#F5F7FA] text-[#0B0D10]"
-                : "bg-[#12151A] border border-white/[0.07] text-[#98A2B3] hover:text-[#F5F7FA]"
+                ? "bg-[#0D5BFF] text-white"
+                : "bg-white border border-[#E3ECFA] text-[#5B6B84] hover:text-[#0B1528]"
             }`}
           >
             All
@@ -114,8 +114,8 @@ export function NativeOffersSection({
                 onClick={() => setSelectedCategory(cat)}
                 className={`px-3 min-h-[34px] rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? "bg-[#F5F7FA] text-[#0B0D10]"
-                    : "bg-[#12151A] border border-white/[0.07] text-[#98A2B3] hover:text-[#F5F7FA]"
+                    ? "bg-[#0D5BFF] text-white"
+                    : "bg-white border border-[#E3ECFA] text-[#5B6B84] hover:text-[#0B1528]"
                 }`}
               >
                 {meta.label}
@@ -125,7 +125,7 @@ export function NativeOffersSection({
         </div>
       )}
 
-      <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+      <div className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
         {filteredOffers.map((offer) => {
           const meta = CATEGORY_META[offer.category] || CATEGORY_META.other;
           const CatIcon = meta.icon;
@@ -141,7 +141,7 @@ export function NativeOffersSection({
               type="button"
               onClick={() => setActiveOffer(offer)}
               disabled={isLaunching}
-              className={`w-full text-left rtl:text-right p-4 flex items-center gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors cursor-pointer ${
+              className={`w-full text-left rtl:text-right p-4 flex items-center gap-3 hover:bg-[#F5F9FF] active:bg-[#F2F6FE] transition-colors cursor-pointer ${
                 offer.eligible ? "" : "opacity-55"
               }`}
             >
@@ -150,42 +150,42 @@ export function NativeOffersSection({
                   src={thumb}
                   alt={offer.title}
                   referrerPolicy="no-referrer"
-                  className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/[0.08] bg-[#181C23]"
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 border border-[#E3ECFA] bg-[#EEF4FF]"
                 />
               ) : (
-                <div className="w-11 h-11 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#98A2B3] shrink-0">
+                <div className="w-11 h-11 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center text-[#5B6B84] shrink-0">
                   <CatIcon className="w-[18px] h-[18px]" strokeWidth={1.8} />
                 </div>
               )}
 
               <div className="flex-1 min-w-0">
-                <h4 className="text-[14px] font-semibold text-[#F5F7FA] truncate tracking-[-0.01em]">
+                <h4 className="text-[14px] font-semibold text-[#0B1528] truncate tracking-[-0.01em]">
                   {offer.title}
                 </h4>
-                <div className="text-xs text-[#98A2B3] truncate mt-0.5">
+                <div className="text-xs text-[#5B6B84] truncate mt-0.5">
                   <span>{offer.provider_name}</span>
-                  <span className="text-[#667085]"> · </span>
+                  <span className="text-[#8A99B0]"> · </span>
                   <span>{meta.label}</span>
                   {isCompleted && (
                     <>
-                      <span className="text-[#667085]"> · </span>
-                      <span className="text-[#22C58B] font-medium">Done</span>
+                      <span className="text-[#8A99B0]"> · </span>
+                      <span className="text-[#059669] font-medium">Done</span>
                     </>
                   )}
                   {isPending && (
                     <>
-                      <span className="text-[#667085]"> · </span>
-                      <span className="text-[#E5A93B] font-medium">Pending</span>
+                      <span className="text-[#8A99B0]"> · </span>
+                      <span className="text-[#D97706] font-medium">Pending</span>
                     </>
                   )}
                   {!isCompleted && !isPending && isStarted && (
                     <>
-                      <span className="text-[#667085]"> · </span>
-                      <span className="text-[#3B82F6] font-medium">Started</span>
+                      <span className="text-[#8A99B0]"> · </span>
+                      <span className="text-[#0D5BFF] font-medium">Started</span>
                     </>
                   )}
                 </div>
-                <div className="text-[11px] text-[#667085] truncate mt-0.5">
+                <div className="text-[11px] text-[#8A99B0] truncate mt-0.5">
                   {offer.eligible
                     ? formatDevicesSummary(offer.device_types)
                     : offer.ineligible_reason || "Not eligible"}
@@ -193,13 +193,13 @@ export function NativeOffersSection({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[13px] font-semibold text-[#22C58B] tabular-nums whitespace-nowrap">
+                <span className="text-[13px] font-semibold text-[#059669] tabular-nums whitespace-nowrap">
                   +{formatCoins(offer.user_reward)}
                 </span>
                 {isLaunching ? (
-                  <PayvoraSpinner size="sm" className="text-[#F5F7FA]" />
+                  <PayvoraSpinner size="sm" className="text-[#0B1528]" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-[#667085] rtl:rotate-180" />
+                  <ChevronRight className="w-4 h-4 text-[#8A99B0] rtl:rotate-180" />
                 )}
               </div>
             </button>
@@ -209,55 +209,55 @@ export function NativeOffersSection({
 
       {activeOffer && (
         <div
-          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#0B1528]/45 flex items-end sm:items-center justify-center p-4"
           onClick={() => setActiveOffer(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[#12151A] border border-white/[0.09] p-5 space-y-4"
+            className="w-full max-w-md rounded-2xl bg-white border border-[#DCE6F7] p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-xs text-[#98A2B3]">
+                <div className="text-xs text-[#5B6B84]">
                   {activeOffer.provider_name} · {(CATEGORY_META[activeOffer.category] || CATEGORY_META.other).label}
                 </div>
-                <h3 className="text-base font-semibold text-[#F5F7FA] mt-1 leading-snug">
+                <h3 className="text-base font-semibold text-[#0B1528] mt-1 leading-snug">
                   {activeOffer.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveOffer(null)}
-                className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-white/[0.06] flex items-center justify-center text-[#98A2B3] shrink-0 cursor-pointer"
+                className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-[#EBF2FF] flex items-center justify-center text-[#5B6B84] shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-xl bg-[#0B0D10] border border-white/[0.07] px-3.5 py-3 flex items-center justify-between gap-2">
-              <span className="text-xs text-[#98A2B3]">Reward</span>
-              <span className="text-base font-semibold text-[#22C58B] tabular-nums">
+            <div className="rounded-xl bg-[#F5F8FF] border border-[#E3ECFA] px-3.5 py-3 flex items-center justify-between gap-2">
+              <span className="text-xs text-[#5B6B84]">Reward</span>
+              <span className="text-base font-semibold text-[#059669] tabular-nums">
                 +{formatCoins(activeOffer.user_reward)}
               </span>
             </div>
 
             {activeOffer.instructions && (
               <div className="space-y-1.5">
-                <div className="text-xs font-semibold text-[#F5F7FA]">Instructions</div>
-                <p className="text-xs text-[#98A2B3] leading-relaxed whitespace-pre-line">
+                <div className="text-xs font-semibold text-[#0B1528]">Instructions</div>
+                <p className="text-xs text-[#5B6B84] leading-relaxed whitespace-pre-line">
                   {activeOffer.instructions}
                 </p>
               </div>
             )}
 
-            <div className="text-xs text-[#667085] flex items-center justify-between border-t border-white/[0.06] pt-3">
+            <div className="text-xs text-[#8A99B0] flex items-center justify-between border-t border-[#EEF3FC] pt-3">
               <span>Device: {formatDevicesSummary(activeOffer.device_types)}</span>
               {activeOffer.new_user_only && <span>New users only</span>}
             </div>
 
             {!activeOffer.eligible && (
-              <div className="rounded-xl bg-[#E55B65]/10 border border-[#E55B65]/25 p-3 flex items-start gap-2 text-xs text-[#F4B4B8]">
-                <AlertCircle className="w-4 h-4 text-[#E55B65] shrink-0 mt-0.5" />
+              <div className="rounded-xl bg-[#DC2626]/10 border border-[#DC2626]/25 p-3 flex items-start gap-2 text-xs text-[#B91C1C]">
+                <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
                 <span>{activeOffer.ineligible_reason || "This offer is not available for your country or device."}</span>
               </div>
             )}

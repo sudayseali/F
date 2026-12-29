@@ -30,21 +30,21 @@ function PartnerBrandBadge({ providerKey, displayName }: { providerKey: string; 
   const accentText = (() => {
     switch (providerKey) {
       case "mylead":
-        return "text-[#22C58B]";
+        return "text-[#059669]";
       case "lootably":
-        return "text-[#E5A93B]";
+        return "text-[#D97706]";
       case "cpagrip":
       case "cpx":
-        return "text-[#3B82F6]";
+        return "text-[#0D5BFF]";
       default:
-        return "text-[#F5F7FA]";
+        return "text-[#0B1528]";
     }
   })();
 
   return (
     <div
       aria-label={displayName}
-      className="w-11 h-11 rounded-xl bg-[#181C23] border border-white/[0.08] flex items-center justify-center shrink-0"
+      className="w-11 h-11 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0"
     >
       <span
         className={`text-xs font-bold tracking-[-0.02em] ${accentText}`}
@@ -77,15 +77,15 @@ export function PartnerWallsSection({
 
   if (loading) {
     return (
-      <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+      <div className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
         {[1, 2, 3].map((i) => (
           <div key={i} className="p-4 flex items-center gap-3.5 animate-pulse">
-            <div className="w-11 h-11 rounded-xl bg-[#181C23] shrink-0" />
+            <div className="w-11 h-11 rounded-xl bg-[#EEF4FF] shrink-0" />
             <div className="flex-1 space-y-2">
-              <div className="h-3.5 w-28 rounded bg-[#181C23]" />
-              <div className="h-3 w-48 rounded bg-[#181C23]" />
+              <div className="h-3.5 w-28 rounded bg-[#EEF4FF]" />
+              <div className="h-3 w-48 rounded bg-[#EEF4FF]" />
             </div>
-            <div className="h-8 w-16 rounded-lg bg-[#181C23]" />
+            <div className="h-8 w-16 rounded-lg bg-[#EEF4FF]" />
           </div>
         ))}
       </div>
@@ -95,10 +95,10 @@ export function PartnerWallsSection({
   if (walls.length === 0) {
     return (
       <div className="surface-card p-6 text-center space-y-2.5">
-        <p className="text-sm font-semibold text-[#F5F7FA]">
+        <p className="text-sm font-semibold text-[#0B1528]">
           {isFiltered ? t.offerwall.noMatchTitle : t.offerwall.noPartnersTitle}
         </p>
-        <p className="text-xs text-[#98A2B3] leading-relaxed">
+        <p className="text-xs text-[#5B6B84] leading-relaxed">
           {isFiltered ? t.offerwall.noMatchDesc : t.offerwall.noPartnersDesc}
         </p>
         {isFiltered && onResetFilters && (
@@ -119,17 +119,17 @@ export function PartnerWallsSection({
     <section className="space-y-3">
       <div className="px-0.5">
         <h2
-          className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em]"
+          className="text-[15px] font-semibold text-[#0B1528] tracking-[-0.015em]"
           style={{ fontFamily: "var(--font-display)" }}
         >
           {t.offerwall.partnersTitle}
         </h2>
-        <p className="text-xs text-[#98A2B3] mt-0.5">
+        <p className="text-xs text-[#5B6B84] mt-0.5">
           {t.offerwall.partnersSub}
         </p>
       </div>
 
-      <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+      <div className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
         {walls.map((wall) => {
           const isLive = wall.status === "active" && wall.configured_for_wall;
           const isLaunching = launchingProvider === wall.provider_key;
@@ -151,20 +151,20 @@ export function PartnerWallsSection({
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5 text-sm">
-                  <h4 className="font-semibold text-[#F5F7FA] truncate">
+                  <h4 className="font-semibold text-[#0B1528] truncate">
                     {wall.display_name}
                   </h4>
-                  <span className="text-[#667085]" aria-hidden="true">·</span>
-                  <span className={`text-[11px] font-medium shrink-0 ${isLive ? "text-[#22C58B]" : "text-[#667085]"}`}>
+                  <span className="text-[#8A99B0]" aria-hidden="true">·</span>
+                  <span className={`text-[11px] font-medium shrink-0 ${isLive ? "text-[#059669]" : "text-[#8A99B0]"}`}>
                     {isLive ? t.offerwall.trustedPartner : t.offerwall.comingSoon}
                   </span>
                 </div>
 
-                <p className="text-xs text-[#98A2B3] mt-0.5 line-clamp-1">
+                <p className="text-xs text-[#5B6B84] mt-0.5 line-clamp-1">
                   {copy.description}
                 </p>
 
-                <div className="text-[11px] text-[#667085] mt-1 truncate">
+                <div className="text-[11px] text-[#8A99B0] mt-1 truncate">
                   {copy.highlight} · {copy.region}
                 </div>
               </div>
@@ -186,7 +186,7 @@ export function PartnerWallsSection({
                   )}
                 </button>
               ) : (
-                <span className="text-[11px] font-medium text-[#667085] shrink-0 whitespace-nowrap px-2">
+                <span className="text-[11px] font-medium text-[#8A99B0] shrink-0 whitespace-nowrap px-2">
                   {t.offerwall.soonBtn}
                 </span>
               )}

@@ -262,7 +262,7 @@ export function Wallet() {
       {/* Balance Header */}
       <section className="pt-2 space-y-1.5">
         <div className="flex items-center gap-1.5">
-          <p className="text-xs font-medium text-[#98A2B3]">
+          <p className="text-xs font-medium text-[#5B6B84]">
             {t.wallet.payvoraBalance}
           </p>
           <button
@@ -272,7 +272,7 @@ export function Wallet() {
               toggleBalanceHidden();
             }}
             aria-label={balanceHidden ? "Show balance" : "Hide balance"}
-            className="min-w-[28px] min-h-[28px] -my-1 rounded-lg flex items-center justify-center text-[#667085] hover:text-[#F5F7FA] hover:bg-white/[0.05] transition cursor-pointer"
+            className="min-w-[28px] min-h-[28px] -my-1 rounded-lg flex items-center justify-center text-[#8A99B0] hover:text-[#0B1528] hover:bg-[#F0F5FF] transition cursor-pointer"
           >
             {balanceHidden ? (
               <EyeOff className="w-3.5 h-3.5" />
@@ -285,18 +285,18 @@ export function Wallet() {
           <BalanceDisplay amount={balance} hidden={balanceHidden} size="hero" />
         </div>
         <div className="flex items-center gap-1.5 text-xs tabular-nums">
-          <span className="text-[#98A2B3]">
+          <span className="text-[#5B6B84]">
             {balanceHidden ? "••••••" : `≈ ${formatCoins(balance)}`}
           </span>
-          <span className="text-[#667085]" aria-hidden="true">·</span>
-          <span className={user?.status === "suspended" ? "text-[#E55B65] font-medium" : "text-[#22C58B] font-medium"}>
+          <span className="text-[#8A99B0]" aria-hidden="true">·</span>
+          <span className={user?.status === "suspended" ? "text-[#DC2626] font-medium" : "text-[#059669] font-medium"}>
             {user?.status === "suspended" ? t.wallet.suspended : t.wallet.verifiedPayout}
           </span>
         </div>
       </section>
 
       {/* Segmented Tabs */}
-      <div className="grid grid-cols-2 gap-1 p-1 bg-[#12151A] rounded-xl border border-white/[0.07]">
+      <div className="grid grid-cols-2 gap-1 p-1 bg-white rounded-xl border border-[#E3ECFA]">
         <button
           type="button"
           onClick={() => {
@@ -305,8 +305,8 @@ export function Wallet() {
           }}
           className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             activeTab === "withdraw"
-              ? "bg-[#1E232C] text-[#F5F7FA]"
-              : "text-[#98A2B3] hover:text-[#F5F7FA]"
+              ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+              : "text-[#5B6B84] hover:text-[#0B1528]"
           }`}
         >
           {t.wallet.withdrawFunds}
@@ -319,8 +319,8 @@ export function Wallet() {
           }}
           className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             activeTab === "history"
-              ? "bg-[#1E232C] text-[#F5F7FA]"
-              : "text-[#98A2B3] hover:text-[#F5F7FA]"
+              ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+              : "text-[#5B6B84] hover:text-[#0B1528]"
           }`}
         >
           {t.wallet.historyTab(transactions.length)}
@@ -336,11 +336,11 @@ export function Wallet() {
           className="surface-card p-5 space-y-5"
         >
           {payoutsPaused && (
-            <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 p-3 flex items-start gap-2.5">
-              <AlertTriangle className="w-4 h-4 text-[#E5A93B] shrink-0 mt-0.5" />
-              <div className="text-xs leading-relaxed text-[#E6EAF0]">
-                <span className="font-semibold block text-[#F5F7FA]">{t.wallet.pausedTitle}</span>
-                <span className="text-[#98A2B3]">
+            <div className="rounded-xl bg-[#D97706]/10 border border-[#D97706]/25 p-3 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+              <div className="text-xs leading-relaxed text-[#24344D]">
+                <span className="font-semibold block text-[#0B1528]">{t.wallet.pausedTitle}</span>
+                <span className="text-[#5B6B84]">
                   {runtimeConfig.maintenanceMode
                     ? (runtimeConfig.maintenanceMessage || t.wallet.maintDefault)
                     : t.wallet.pausedDefault}
@@ -351,18 +351,18 @@ export function Wallet() {
 
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs">
-              <h2 className="font-semibold text-[#F5F7FA]">{t.wallet.selectMethod}</h2>
-              <span className="text-[#667085] tabular-nums">
+              <h2 className="font-semibold text-[#0B1528]">{t.wallet.selectMethod}</h2>
+              <span className="text-[#8A99B0] tabular-nums">
                 {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
               </span>
             </div>
 
             {enabledMethods.length === 0 ? (
-              <div className="py-6 text-center text-xs text-[#98A2B3]">
+              <div className="py-6 text-center text-xs text-[#5B6B84]">
                 {t.wallet.noMethods}
               </div>
             ) : (
-              <div className="rounded-xl border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden">
+              <div className="rounded-xl border border-[#E3ECFA] divide-y divide-[#EEF3FC] overflow-hidden">
                 {enabledMethods.map((m) => {
                   const isSelected = method === m.id;
                   return (
@@ -375,18 +375,18 @@ export function Wallet() {
                       }}
                       className={`w-full text-left rtl:text-right px-3.5 py-3.5 min-h-[58px] transition-colors flex items-center justify-between cursor-pointer ${
                         isSelected
-                          ? "bg-[#181C23]"
-                          : "bg-transparent hover:bg-white/[0.02]"
+                          ? "bg-[#EEF4FF]"
+                          : "bg-transparent hover:bg-[#F5F9FF]"
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
                         <div
                           className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 border ${
                             m.id === "usdt"
-                              ? "bg-[#22C58B]/12 border-[#22C58B]/25 text-[#22C58B]"
+                              ? "bg-[#059669]/12 border-[#059669]/25 text-[#059669]"
                               : m.id === "usdt_bep20"
-                              ? "bg-[#E5A93B]/12 border-[#E5A93B]/25 text-[#E5A93B]"
-                              : "bg-[#E55B65]/12 border-[#E55B65]/25 text-[#E55B65]"
+                              ? "bg-[#D97706]/12 border-[#D97706]/25 text-[#D97706]"
+                              : "bg-[#DC2626]/12 border-[#DC2626]/25 text-[#DC2626]"
                           }`}
                         >
                           {m.id === "trx" ? (
@@ -398,20 +398,20 @@ export function Wallet() {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[13px] font-semibold text-[#F5F7FA] flex items-center gap-1.5">
+                          <div className="text-[13px] font-semibold text-[#0B1528] flex items-center gap-1.5">
                             <span>{m.name}</span>
                             {m.id === "usdt" && (
-                              <span className="text-[11px] font-medium text-[#667085]">
+                              <span className="text-[11px] font-medium text-[#8A99B0]">
                                 · {t.wallet.stablecoin}
                               </span>
                             )}
                             {m.id === "usdt_bep20" && (
-                              <span className="text-[11px] font-medium text-[#667085]">
+                              <span className="text-[11px] font-medium text-[#8A99B0]">
                                 · BSC
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-[#98A2B3] truncate mt-0.5">
+                          <div className="text-[11px] text-[#5B6B84] truncate mt-0.5">
                             {t.wallet.methodDesc[m.id as "usdt" | "usdt_bep20" | "trx"] || t.wallet.methodDesc.trx}
                           </div>
                         </div>
@@ -419,10 +419,10 @@ export function Wallet() {
 
                       <div
                         className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors ${
-                          isSelected ? "border-[#F5F7FA]" : "border-white/20"
+                          isSelected ? "border-[#0D5BFF]" : "border-[#D3E1F7]"
                         }`}
                       >
-                        {isSelected && <span className="w-2 h-2 rounded-full bg-[#F5F7FA]" />}
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-[#0D5BFF]" />}
                       </div>
                     </button>
                   );
@@ -434,7 +434,7 @@ export function Wallet() {
           {method && enabledMethods.length > 0 && (
             <form onSubmit={handleWithdrawSubmit} className="space-y-3.5 pt-1">
               <div>
-                <label className="block text-xs font-medium text-[#98A2B3] mb-1.5">
+                <label className="block text-xs font-medium text-[#5B6B84] mb-1.5">
                   {t.wallet.amountLabel}
                 </label>
                 <div className="relative">
@@ -447,14 +447,14 @@ export function Wallet() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     disabled={payoutsPaused}
-                    className="w-full min-h-[48px] bg-[#0B0D10] border border-white/[0.09] rounded-xl pl-3.5 pr-16 rtl:pr-3.5 rtl:pl-16 py-2.5 text-sm text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25 disabled:opacity-50 tabular-nums"
+                    className="w-full min-h-[48px] bg-[#F5F8FF] border border-[#DCE6F7] rounded-xl pl-3.5 pr-16 rtl:pr-3.5 rtl:pl-16 py-2.5 text-sm text-[#0B1528] placeholder:text-[#8A99B0] focus:outline-none focus:border-[#0D5BFF] disabled:opacity-50 tabular-nums"
                     required
                   />
                   <button
                     type="button"
                     disabled={payoutsPaused}
                     onClick={() => setAmount(formatUsd(Math.floor(balance * 10000 + 1e-9) / 10000))}
-                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 rounded-lg bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.08] text-[11px] font-semibold text-[#F5F7FA] transition disabled:opacity-40 cursor-pointer"
+                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 rounded-lg bg-[#EEF4FF] hover:bg-[#E5EEFF] border border-[#E3ECFA] text-[11px] font-semibold text-[#0B1528] transition disabled:opacity-40 cursor-pointer"
                   >
                     {t.wallet.maxBtn}
                   </button>
@@ -462,7 +462,7 @@ export function Wallet() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#98A2B3] mb-1.5">
+                <label className="block text-xs font-medium text-[#5B6B84] mb-1.5">
                   {t.wallet.addressLabels[method as "usdt" | "usdt_bep20" | "trx"] || t.wallet.addressLabels.trx}
                 </label>
                 <input
@@ -471,7 +471,7 @@ export function Wallet() {
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   disabled={payoutsPaused}
-                  className="w-full min-h-[46px] bg-[#0B0D10] border border-white/[0.09] rounded-xl px-3.5 py-2.5 text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25 font-mono text-xs disabled:opacity-50"
+                  className="w-full min-h-[46px] bg-[#F5F8FF] border border-[#DCE6F7] rounded-xl px-3.5 py-2.5 text-[#0B1528] placeholder:text-[#8A99B0] focus:outline-none focus:border-[#0D5BFF] font-mono text-xs disabled:opacity-50"
                   required
                 />
               </div>
@@ -506,7 +506,7 @@ export function Wallet() {
           className="space-y-3"
         >
           <div className="flex items-center justify-between px-0.5">
-            <h2 className="text-sm font-semibold text-[#F5F7FA]">{t.wallet.txHistory}</h2>
+            <h2 className="text-sm font-semibold text-[#0B1528]">{t.wallet.txHistory}</h2>
             <button
               type="button"
               onClick={() => {
@@ -515,7 +515,7 @@ export function Wallet() {
               }}
               disabled={refreshingHistory}
               aria-label={t.common.refresh}
-              className="min-h-[36px] px-2.5 rounded-lg hover:bg-white/[0.05] text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
+              className="min-h-[36px] px-2.5 rounded-lg hover:bg-[#F0F5FF] text-xs font-medium text-[#5B6B84] hover:text-[#0B1528] flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingHistory ? "animate-spin" : ""}`} />
               <span>{t.common.refresh}</span>
@@ -525,11 +525,11 @@ export function Wallet() {
           {loading ? (
             <PayvoraLoadingState message={t.wallet.loadingHistory} size="md" className="py-10" />
           ) : transactions.length === 0 ? (
-            <div className="surface-card p-8 text-center text-xs text-[#98A2B3]">
+            <div className="surface-card p-8 text-center text-xs text-[#5B6B84]">
               {t.wallet.noTxYet}
             </div>
           ) : (
-            <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+            <div className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
               {visibleTransactions.map((tx) => {
                 const rawAmount = Number(tx.amount || 0);
                 const isWithdrawalTx = tx.type === "withdrawal_request" || tx.type === "withdrawal";
@@ -544,10 +544,10 @@ export function Wallet() {
                 const statusLabel = t.wallet.statusLabels[statusLower] || effectiveStatus;
                 const statusColor =
                   statusLower === "pending" || statusLower === "processing"
-                    ? "text-[#E5A93B]"
+                    ? "text-[#D97706]"
                     : statusLower === "rejected" || statusLower === "reversed" || statusLower === "failed"
-                    ? "text-[#E55B65]"
-                    : "text-[#22C58B]";
+                    ? "text-[#DC2626]"
+                    : "text-[#059669]";
                 const typeLabel =
                   tx.type === "advertiser_referral_commission"
                     ? t.wallet.advRefComm
@@ -559,18 +559,18 @@ export function Wallet() {
                   <div key={tx.id} className="p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-full bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0">
                           {isDebit ? (
-                            <ArrowUpRight className="w-4 h-4 text-[#F5F7FA]" strokeWidth={1.85} />
+                            <ArrowUpRight className="w-4 h-4 text-[#0B1528]" strokeWidth={1.85} />
                           ) : (
-                            <ArrowDownLeft className="w-4 h-4 text-[#22C58B]" strokeWidth={1.85} />
+                            <ArrowDownLeft className="w-4 h-4 text-[#059669]" strokeWidth={1.85} />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-[13px] font-semibold text-[#F5F7FA] capitalize truncate">
+                          <div className="text-[13px] font-semibold text-[#0B1528] capitalize truncate">
                             {typeLabel}
                           </div>
-                          <div className="text-[11px] text-[#667085] mt-0.5 truncate tabular-nums">
+                          <div className="text-[11px] text-[#8A99B0] mt-0.5 truncate tabular-nums">
                             {formatLocaleDate(tx.created_at, lang)}
                             {linkedWithdrawal?.method ? ` · ${linkedWithdrawal.method.toUpperCase()}` : ""}
                             {isAdvRefTx ? ` · $${absAmount}` : ""}
@@ -580,7 +580,7 @@ export function Wallet() {
                       <div className="text-right rtl:text-left shrink-0">
                         <div
                           className={`text-[13px] font-semibold tabular-nums ${
-                            isDebit ? "text-[#F5F7FA]" : "text-[#22C58B]"
+                            isDebit ? "text-[#0B1528]" : "text-[#059669]"
                           }`}
                         >
                           {isWithdrawalTx
@@ -596,19 +596,19 @@ export function Wallet() {
                     </div>
 
                     {linkedWithdrawal?.tx_hash && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0B0D10] border border-white/[0.07] px-3 py-1.5 text-[11px]">
-                        <span className="text-[#98A2B3] font-mono truncate select-text">
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F8FF] border border-[#E3ECFA] px-3 py-1.5 text-[11px]">
+                        <span className="text-[#5B6B84] font-mono truncate select-text">
                           {linkedWithdrawal.tx_hash}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyHash(linkedWithdrawal.tx_hash!)}
-                          className="shrink-0 min-h-[32px] px-2 text-[#F5F7FA] hover:opacity-80 flex items-center gap-1 font-medium cursor-pointer"
+                          className="shrink-0 min-h-[32px] px-2 text-[#0B1528] hover:opacity-80 flex items-center gap-1 font-medium cursor-pointer"
                         >
                           {copiedTxHash === linkedWithdrawal.tx_hash ? (
                             <>
-                              <Check className="w-3.5 h-3.5 text-[#22C58B]" />
-                              <span className="text-[#22C58B]">{t.common.copied}</span>
+                              <Check className="w-3.5 h-3.5 text-[#059669]" />
+                              <span className="text-[#059669]">{t.common.copied}</span>
                             </>
                           ) : (
                             <>
@@ -621,7 +621,7 @@ export function Wallet() {
                     )}
 
                     {linkedWithdrawal?.status === "rejected" && linkedWithdrawal?.admin_note && (
-                      <div className="rounded-lg bg-[#E55B65]/10 border border-[#E55B65]/20 px-3 py-2 text-[11px] text-[#F4B4B8] select-text">
+                      <div className="rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/20 px-3 py-2 text-[11px] text-[#B91C1C] select-text">
                         <span className="font-semibold">{t.common.reasonPrefix} </span>
                         {linkedWithdrawal.admin_note}
                       </div>
@@ -648,8 +648,8 @@ export function Wallet() {
       )}
 
       {/* Quiet Security Notice */}
-      <div className="flex items-start gap-2.5 px-1 text-[#667085]">
-        <ShieldCheck className="w-4 h-4 text-[#22C58B] shrink-0 mt-0.5" strokeWidth={1.8} />
+      <div className="flex items-start gap-2.5 px-1 text-[#8A99B0]">
+        <ShieldCheck className="w-4 h-4 text-[#059669] shrink-0 mt-0.5" strokeWidth={1.8} />
         <p className="text-[11px] leading-relaxed">
           {t.wallet.securityNotice(formatUsd(minWithdrawalUsd), formatCoins(minWithdrawalUsd))}
         </p>

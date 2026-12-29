@@ -40,13 +40,13 @@ function formatAlertDate(iso: string, t: AppTranslations, lang: string): string 
 function getCategoryStyle(category: AlertCategory, t: AppTranslations) {
   switch (category) {
     case "referral":
-      return { icon: Users, box: "bg-[#181C23] text-[#F5F7FA] border-white/[0.08]", label: t.alerts.catReferral };
+      return { icon: Users, box: "bg-[#EEF4FF] text-[#0B1528] border-[#E3ECFA]", label: t.alerts.catReferral };
     case "task":
-      return { icon: CheckSquare, box: "bg-[#181C23] text-[#E5A93B] border-white/[0.08]", label: t.alerts.catTask };
+      return { icon: CheckSquare, box: "bg-[#EEF4FF] text-[#D97706] border-[#E3ECFA]", label: t.alerts.catTask };
     case "offer":
-      return { icon: Gift, box: "bg-[#181C23] text-[#22C58B] border-white/[0.08]", label: t.alerts.catOffer };
+      return { icon: Gift, box: "bg-[#EEF4FF] text-[#059669] border-[#E3ECFA]", label: t.alerts.catOffer };
     default:
-      return { icon: Bell, box: "bg-[#181C23] text-[#94A3B8] border-white/[0.08]", label: t.alerts.catSystem };
+      return { icon: Bell, box: "bg-[#EEF4FF] text-[#5B6B84] border-[#E3ECFA]", label: t.alerts.catSystem };
   }
 }
 
@@ -94,28 +94,28 @@ export function AlertsDrawer() {
       title: t.alerts.prefTgTitle,
       desc: t.alerts.prefTgDesc(APP_CONFIG.telegram.botUsername),
       icon: Send,
-      iconColor: "text-[#3B82F6]",
+      iconColor: "text-[#0D5BFF]",
     },
     {
       key: "referral",
       title: t.alerts.prefRefTitle,
       desc: t.alerts.prefRefDesc,
       icon: Users,
-      iconColor: "text-[#F5F7FA]",
+      iconColor: "text-[#0B1528]",
     },
     {
       key: "task",
       title: t.alerts.prefTaskTitle,
       desc: t.alerts.prefTaskDesc,
       icon: CheckSquare,
-      iconColor: "text-[#E5A93B]",
+      iconColor: "text-[#D97706]",
     },
     {
       key: "offer",
       title: t.alerts.prefOfferTitle,
       desc: t.alerts.prefOfferDesc,
       icon: Gift,
-      iconColor: "text-[#22C58B]",
+      iconColor: "text-[#059669]",
     },
   ];
 
@@ -141,7 +141,7 @@ export function AlertsDrawer() {
             exit={{ opacity: 0 }}
             transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
             onClick={closeAlertsDrawer}
-            className="fixed inset-0 bg-black/70"
+            className="fixed inset-0 bg-[#0B1528]/45"
           />
 
           {/* Sheet Container */}
@@ -153,21 +153,21 @@ export function AlertsDrawer() {
             role="dialog"
             aria-modal="true"
             aria-label="Notifications Inbox & Preferences"
-            className="relative z-10 w-full max-w-md md:max-w-lg max-h-[85dvh] bg-[#12151A] border-t sm:border border-white/[0.08] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden"
+            className="relative z-10 w-full max-w-md md:max-w-lg max-h-[85dvh] bg-white border-t sm:border border-[#E3ECFA] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="px-5 pt-4 pb-3.5 border-b border-white/[0.06] space-y-3.5">
-              <div className="w-9 h-1 rounded-full bg-white/[0.12] mx-auto sm:hidden -mt-1 mb-1" />
+            <div className="px-5 pt-4 pb-3.5 border-b border-[#EEF3FC] space-y-3.5">
+              <div className="w-9 h-1 rounded-full bg-[#DCE7F8] mx-auto sm:hidden -mt-1 mb-1" />
 
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <h2
-                    className="text-base font-semibold text-[#F5F7FA] tracking-tight"
+                    className="text-base font-semibold text-[#0B1528] tracking-tight"
                     style={{ fontFamily: "var(--font-display)" }}
                   >
                     {t.alerts.title}
                   </h2>
-                  <p className="text-xs text-[#94A3B8] truncate mt-0.5">
+                  <p className="text-xs text-[#5B6B84] truncate mt-0.5">
                     {unreadCount > 0
                       ? t.alerts.unreadLabel(unreadCount)
                       : t.alerts.syncedWithBot(APP_CONFIG.telegram.botUsername)}
@@ -178,14 +178,14 @@ export function AlertsDrawer() {
                   type="button"
                   onClick={closeAlertsDrawer}
                   aria-label="Close"
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.07] flex items-center justify-center text-[#94A3B8] hover:text-[#F5F7FA] cursor-pointer transition shrink-0"
+                  className="min-h-[44px] min-w-[44px] rounded-xl bg-[#EEF4FF] hover:bg-[#E5EEFF] border border-[#E3ECFA] flex items-center justify-center text-[#5B6B84] hover:text-[#0B1528] cursor-pointer transition shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Segmented Tabs: Inbox | Preferences */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0B0D10] border border-white/[0.06]">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F5F8FF] border border-[#EEF3FC]">
                 <button
                   type="button"
                   onClick={() => {
@@ -194,14 +194,14 @@ export function AlertsDrawer() {
                   }}
                   className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     drawerTab === "inbox"
-                      ? "bg-[#1E232C] text-[#F5F7FA]"
-                      : "text-[#94A3B8] hover:text-[#F5F7FA]"
+                      ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+                      : "text-[#5B6B84] hover:text-[#0B1528]"
                   }`}
                 >
                   <Bell className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.alerts.inbox}</span>
                   {unreadCount > 0 && (
-                    <span className="text-[11px] font-semibold text-[#3B82F6] tabular-nums">
+                    <span className="text-[11px] font-semibold text-[#0D5BFF] tabular-nums">
                       · {unreadCount}
                     </span>
                   )}
@@ -214,8 +214,8 @@ export function AlertsDrawer() {
                   }}
                   className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     drawerTab === "prefs"
-                      ? "bg-[#1E232C] text-[#F5F7FA]"
-                      : "text-[#94A3B8] hover:text-[#F5F7FA]"
+                      ? "bg-white shadow-[0_1px_4px_rgba(13,91,255,0.08)] text-[#0B1528]"
+                      : "text-[#5B6B84] hover:text-[#0B1528]"
                   }`}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
@@ -228,14 +228,14 @@ export function AlertsDrawer() {
             {drawerTab === "inbox" ? (
               <div className="flex-1 overflow-y-auto">
                 {unreadCount > 0 && (
-                  <div className="flex justify-end px-4 py-2 border-b border-white/[0.06]">
+                  <div className="flex justify-end px-4 py-2 border-b border-[#EEF3FC]">
                     <button
                       type="button"
                       onClick={() => {
                         tgHaptics.selection();
                         markAsRead();
                       }}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-[#3B82F6] hover:text-[#F5F7FA] hover:bg-white/[0.04] cursor-pointer transition"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-[#0D5BFF] hover:text-[#0B1528] hover:bg-[#F0F5FF] cursor-pointer transition"
                     >
                       <CheckCheck className="w-3.5 h-3.5" />
                       <span>{t.alerts.markAllRead}</span>
@@ -247,14 +247,14 @@ export function AlertsDrawer() {
                   <PayvoraLoadingState message={t.alerts.loading} size="md" className="py-12" />
                 ) : notifications.length === 0 ? (
                   <div className="py-14 px-6 text-center space-y-2">
-                    <Bell className="w-7 h-7 text-[#64748B] mx-auto" />
-                    <p className="text-sm font-medium text-[#F5F7FA]">{t.alerts.emptyTitle}</p>
-                    <p className="text-xs text-[#94A3B8] max-w-xs mx-auto leading-relaxed">
+                    <Bell className="w-7 h-7 text-[#8A99B0] mx-auto" />
+                    <p className="text-sm font-medium text-[#0B1528]">{t.alerts.emptyTitle}</p>
+                    <p className="text-xs text-[#5B6B84] max-w-xs mx-auto leading-relaxed">
                       {t.alerts.emptyDesc}
                     </p>
                   </div>
                 ) : (
-                  <div className="divide-y divide-white/[0.06]">
+                  <div className="divide-y divide-[#EEF3FC]">
                     {notifications.map((item) => {
                       const meta = getCategoryStyle(item.category, t);
                       const Icon = meta.icon;
@@ -281,8 +281,8 @@ export function AlertsDrawer() {
                           key={item.id}
                           type="button"
                           onClick={() => void handleNotificationClick(item)}
-                          className={`w-full text-left rtl:text-right px-5 py-4 transition flex items-start gap-3 cursor-pointer hover:bg-white/[0.03] ${
-                            item.is_read ? "bg-transparent" : "bg-[#2563EB]/[0.05]"
+                          className={`w-full text-left rtl:text-right px-5 py-4 transition flex items-start gap-3 cursor-pointer hover:bg-[#F5F9FF] ${
+                            item.is_read ? "bg-transparent" : "bg-[#0D5BFF]/[0.05]"
                           }`}
                         >
                           <div className="relative shrink-0 mt-0.5">
@@ -304,7 +304,7 @@ export function AlertsDrawer() {
                             {!item.is_read && (
                               <span
                                 aria-hidden="true"
-                                className="w-2 h-2 rounded-full bg-[#3B82F6] ring-2 ring-[#12151A] absolute -top-0.5 -right-0.5"
+                                className="w-2 h-2 rounded-full bg-[#0D5BFF] ring-2 ring-white absolute -top-0.5 -right-0.5"
                               />
                             )}
                           </div>
@@ -314,8 +314,8 @@ export function AlertsDrawer() {
                               <span
                                 className={`text-sm truncate ${
                                   item.is_read
-                                    ? "font-medium text-[#CBD5E1]"
-                                    : "font-semibold text-[#F5F7FA]"
+                                    ? "font-medium text-[#24344D]"
+                                    : "font-semibold text-[#0B1528]"
                                 }`}
                               >
                                 {item.title}
@@ -324,8 +324,8 @@ export function AlertsDrawer() {
                                 <span
                                   className={`text-xs font-semibold tabular-nums shrink-0 ${
                                     item.event_key?.startsWith("withdrawal")
-                                      ? "text-[#F5F7FA]"
-                                      : "text-[#22C58B]"
+                                      ? "text-[#0B1528]"
+                                      : "text-[#059669]"
                                   }`}
                                 >
                                   {item.event_key?.startsWith("withdrawal")
@@ -334,16 +334,16 @@ export function AlertsDrawer() {
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed line-clamp-2">
+                            <p className="text-xs text-[#5B6B84] mt-1 leading-relaxed line-clamp-2">
                               {item.message}
                             </p>
-                            <div className="flex items-center justify-between mt-1.5 text-[11px] text-[#64748B] tabular-nums">
+                            <div className="flex items-center justify-between mt-1.5 text-[11px] text-[#8A99B0] tabular-nums">
                               <span>
                                 {meta.label} · {formatAlertDate(item.created_at, t, lang)}
                                 {!item.is_read ? ` · ${t.alerts.unreadTag}` : ""}
                               </span>
                               {item.action_url && (
-                                <ChevronRight className="w-3.5 h-3.5 text-[#64748B] rtl:rotate-180 shrink-0" />
+                                <ChevronRight className="w-3.5 h-3.5 text-[#8A99B0] rtl:rotate-180 shrink-0" />
                               )}
                             </div>
                           </div>
@@ -355,11 +355,11 @@ export function AlertsDrawer() {
               </div>
             ) : (
               <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-                <p className="text-xs text-[#94A3B8] leading-relaxed">
+                <p className="text-xs text-[#5B6B84] leading-relaxed">
                   {t.alerts.prefsInfo(APP_CONFIG.telegram.botUsername)}
                 </p>
 
-                <div className="rounded-xl bg-[#0B0D10] border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden">
+                <div className="rounded-xl bg-[#F5F8FF] border border-[#EEF3FC] divide-y divide-[#EEF3FC] overflow-hidden">
                   {prefRows.map((row) => {
                     const Icon = row.icon;
                     const enabled = prefs[row.key];
@@ -369,14 +369,14 @@ export function AlertsDrawer() {
                         className="px-4 py-3.5 flex items-center justify-between gap-3"
                       >
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center shrink-0">
+                          <div className="w-9 h-9 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0">
                             <Icon className={`w-4 h-4 ${row.iconColor}`} />
                           </div>
                           <div className="min-w-0">
-                            <p className="text-sm font-medium text-[#F5F7FA] truncate">
+                            <p className="text-sm font-medium text-[#0B1528] truncate">
                               {row.title}
                             </p>
-                            <p className="text-xs text-[#94A3B8] leading-snug mt-0.5">
+                            <p className="text-xs text-[#5B6B84] leading-snug mt-0.5">
                               {row.desc}
                             </p>
                           </div>
@@ -391,15 +391,15 @@ export function AlertsDrawer() {
                           onClick={() => updatePrefs({ [row.key]: !enabled })}
                           className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-60 ${
                             enabled
-                              ? "bg-[#F5F7FA] border-[#F5F7FA]"
-                              : "bg-[#181C23] border-white/[0.12]"
+                              ? "bg-[#0D5BFF] border-[#0D5BFF]"
+                              : "bg-[#D9E5F7] border-[#CBDBF5]"
                           }`}
                         >
                           <span
-                            className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                            className={`inline-block h-5 w-5 rounded-full bg-white shadow-[0_1px_3px_rgba(11,21,40,0.18)] transition-transform ${
                               enabled
-                                ? "bg-[#0B0D10] translate-x-6 rtl:-translate-x-6"
-                                : "bg-[#94A3B8] translate-x-1 rtl:-translate-x-1"
+                                ? "translate-x-6 rtl:-translate-x-6"
+                                : "translate-x-1 rtl:-translate-x-1"
                             }`}
                           />
                         </button>
@@ -419,7 +419,7 @@ export function AlertsDrawer() {
                 >
                   <Send className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.alerts.openBotChat(APP_CONFIG.telegram.botUsername)}</span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#64748B]" />
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#8A99B0]" />
                 </button>
               </div>
             )}

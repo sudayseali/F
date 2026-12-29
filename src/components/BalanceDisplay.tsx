@@ -52,11 +52,6 @@ interface BalanceDisplayProps {
   className?: string;
 }
 
-/**
- * Optical financial balance formatting inspired by Revolut, Wise, and Telegram @wallet:
- * splits whole dollars (high contrast, heavier weight) from fractional decimals
- * (slightly softer tone) so users parse balances in under half a second.
- */
 export function BalanceDisplay({
   amount,
   hidden = false,
@@ -66,10 +61,10 @@ export function BalanceDisplay({
   if (hidden) {
     return (
       <span
-        className={`tabular-nums select-none tracking-[0.14em] text-[#F5F7FA] ${
+        className={`tabular-nums select-none tracking-[0.12em] text-[#0B1528] ${
           size === "hero"
-            ? "text-[38px] sm:text-[42px] font-bold leading-[1.08]"
-            : "text-[13px] font-semibold"
+            ? "text-[34px] sm:text-[38px] font-extrabold leading-[1.08]"
+            : "text-[13px] font-bold"
         } ${className}`}
         style={{ fontFamily: "var(--font-display)" }}
         aria-label="Balance hidden"
@@ -90,9 +85,9 @@ export function BalanceDisplay({
         className={`tabular-nums tracking-[-0.015em] ${className}`}
         style={{ fontFamily: "var(--font-display)" }}
       >
-        <span className="font-semibold text-[#F5F7FA]">${whole}</span>
+        <span className="font-bold text-[#0B1528]">${whole}</span>
         {fraction && (
-          <span className="font-medium text-[#98A2B3]">{fraction}</span>
+          <span className="font-semibold text-[#5B6B84]">{fraction}</span>
         )}
       </span>
     );
@@ -103,14 +98,14 @@ export function BalanceDisplay({
       className={`inline-flex items-baseline tabular-nums leading-[1.05] tracking-[-0.035em] ${className}`}
       style={{ fontFamily: "var(--font-display)" }}
     >
-      <span className="text-[26px] sm:text-[30px] font-semibold text-[#98A2B3] mr-0.5 self-start mt-[5px]">
+      <span className="text-[28px] sm:text-[32px] font-extrabold text-[#0B1528] mr-0.5">
         $
       </span>
-      <span className="text-[42px] sm:text-[46px] font-bold text-[#F5F7FA]">
+      <span className="text-[36px] sm:text-[42px] font-extrabold text-[#0B1528]">
         {whole}
       </span>
       {fraction && (
-        <span className="text-[24px] sm:text-[26px] font-semibold text-[#98A2B3] tracking-[-0.02em]">
+        <span className="text-[24px] sm:text-[26px] font-bold text-[#0B1528]/70 tracking-[-0.02em]">
           {fraction}
         </span>
       )}

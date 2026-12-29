@@ -1,22 +1,22 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 @theme {
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-display: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 
-  --color-canvas: #0b0d10;
-  --color-surface: #12151a;
-  --color-surface-elevated: #181c23;
-  --color-surface-hover: #1e232c;
-  --color-brand: #2563eb;
-  --color-brand-soft: #3b82f6;
-  --color-ink: #f5f7fa;
-  --color-ink-secondary: #98a2b3;
-  --color-ink-muted: #667085;
-  --color-positive: #22c58b;
-  --color-warning: #e5a93b;
-  --color-danger: #e55b65;
+  --color-canvas: #f5f8ff;
+  --color-surface: #ffffff;
+  --color-surface-elevated: #eff5ff;
+  --color-surface-hover: #eaf1ff;
+  --color-brand: #0d5bff;
+  --color-brand-soft: #2563eb;
+  --color-ink: #0b1528;
+  --color-ink-secondary: #5b6b84;
+  --color-ink-muted: #8a99b0;
+  --color-positive: #059669;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
 }
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -29,8 +29,8 @@
 
   html,
   body {
-    background-color: #0b0d10;
-    color: #f5f7fa;
+    background-color: #f5f8ff;
+    color: #0b1528;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -47,104 +47,111 @@
 }
 
 .surface-card {
-  background-color: #12151a;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #ffffff;
+  border: 1px solid #e6eef9;
   border-radius: 1rem;
+  box-shadow: 0 2px 12px rgba(13, 91, 255, 0.045);
 }
 
 .card-glass-dark {
-  background-color: #12151a;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #ffffff;
+  border: 1px solid #e6eef9;
   border-radius: 1rem;
+  box-shadow: 0 2px 12px rgba(13, 91, 255, 0.045);
 }
 
 .card-glow-blue {
-  background-color: #12151a;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #eff5ff;
+  border: 1px solid #d9e6ff;
   border-radius: 1rem;
 }
 
 .card-glow-purple {
-  background-color: #12151a;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #f5f8ff;
+  border: 1px solid #e2ebfb;
   border-radius: 1rem;
 }
 
 .hero-balance-card {
-  background-color: #12151a;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 1.25rem;
+  background: linear-gradient(135deg, #ecf4ff 0%, #f5f9ff 58%, #e2eeff 100%);
+  border: 1px solid #d7e5ff;
+  border-radius: 1.5rem;
+  box-shadow: 0 6px 24px rgba(13, 91, 255, 0.08);
 }
 
 .btn-primary {
-  background-color: #f5f7fa;
-  color: #0b0d10;
+  background: linear-gradient(180deg, #1668ff 0%, #0b52eb 100%);
+  color: #ffffff;
   font-weight: 600;
-  transition: opacity 150ms ease, transform 120ms ease, background-color 150ms ease;
+  box-shadow: 0 4px 14px rgba(13, 91, 255, 0.25);
+  transition: opacity 150ms ease, transform 120ms ease, background 150ms ease;
 }
 
 .btn-primary:hover {
-  background-color: #e4e8ee;
+  background: linear-gradient(180deg, #0d5bff 0%, #0645cc 100%);
 }
 
 .btn-primary:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .btn-cyan-glow {
-  background-color: #f5f7fa;
-  color: #0b0d10;
+  background: linear-gradient(180deg, #1668ff 0%, #0b52eb 100%);
+  color: #ffffff;
   font-weight: 600;
-  transition: opacity 150ms ease, transform 120ms ease, background-color 150ms ease;
+  box-shadow: 0 4px 14px rgba(13, 91, 255, 0.25);
+  transition: opacity 150ms ease, transform 120ms ease, background 150ms ease;
 }
 
 .btn-cyan-glow:hover {
-  background-color: #e4e8ee;
+  background: linear-gradient(180deg, #0d5bff 0%, #0645cc 100%);
 }
 
 .btn-cyan-glow:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .btn-brand {
-  background-color: #2563eb;
+  background-color: #0d5bff;
   color: #ffffff;
   font-weight: 600;
+  box-shadow: 0 4px 12px rgba(13, 91, 255, 0.22);
   transition: background-color 150ms ease, transform 120ms ease;
 }
 
 .btn-brand:hover {
-  background-color: #1d4ed8;
+  background-color: #0648d6;
 }
 
 .btn-brand:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .btn-secondary {
-  background-color: #181c23;
-  color: #f5f7fa;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #ffffff;
+  color: #0b1528;
+  border: 1px solid #d9e5f7;
   font-weight: 600;
   transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
 }
 
 .btn-secondary:hover {
-  background-color: #1e232c;
-  border-color: rgba(255, 255, 255, 0.14);
+  background-color: #f0f5ff;
+  border-color: #c2d6f5;
 }
 
 .btn-secondary:active {
-  transform: scale(0.985);
+  transform: scale(0.98);
 }
 
 .nav-dock {
-  background-color: rgba(11, 13, 16, 0.96);
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid #e6eef9;
+  box-shadow: 0 -4px 20px rgba(13, 91, 255, 0.04);
 }
 
 .badge-green-pill {
-  color: #22c58b;
+  color: #059669;
 }
 
 .no-scrollbar {
@@ -174,9 +181,9 @@
 .skeleton-bar {
   background: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.04) 25%,
-    rgba(255, 255, 255, 0.08) 50%,
-    rgba(255, 255, 255, 0.04) 75%
+    #ebf2ff 25%,
+    #dce8fc 50%,
+    #ebf2ff 75%
   );
   background-size: 200% 100%;
   animation: pv-shimmer 1.6s ease-in-out infinite;
@@ -194,7 +201,7 @@
 @media (prefers-reduced-motion: reduce) {
   .skeleton-bar {
     animation: none;
-    background: rgba(255, 255, 255, 0.06);
+    background: #ebf2ff;
   }
 }
 
@@ -208,6 +215,6 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(13, 91, 255, 0.18);
   border-radius: 9999px;
 }

@@ -111,7 +111,7 @@ export function Profile() {
       {/* Clean Profile Header */}
       <section className="pt-2 flex items-center gap-4">
         <div className="relative shrink-0">
-          <div className="w-14 h-14 rounded-full bg-[#181C23] border border-white/[0.1] flex items-center justify-center text-[#F5F7FA] text-xl font-bold">
+          <div className="w-14 h-14 rounded-full bg-[#EEF4FF] border border-[#E0E9F8] flex items-center justify-center text-[#0B1528] text-xl font-bold">
             {initial}
           </div>
         </div>
@@ -119,24 +119,24 @@ export function Profile() {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <h1
-              className="text-xl font-bold text-[#F5F7FA] tracking-[-0.02em] truncate"
+              className="text-xl font-bold text-[#0B1528] tracking-[-0.02em] truncate"
               style={{ fontFamily: "var(--font-display)" }}
             >
               {displayName}
             </h1>
             {isChannelVerified && (
-              <BadgeCheck className="w-4 h-4 text-[#3B82F6] shrink-0" />
+              <BadgeCheck className="w-4 h-4 text-[#0D5BFF] shrink-0" />
             )}
           </div>
-          <p className="text-xs text-[#98A2B3] mt-0.5 tabular-nums select-text">
+          <p className="text-xs text-[#5B6B84] mt-0.5 tabular-nums select-text">
             {t.profile.tgIdPrefix} {user?.id ? user.id.toString() : t.profile.notConnected}
           </p>
           <p className="text-xs mt-1">
-            <span className={`font-medium capitalize ${isActiveUser ? "text-[#22C58B]" : "text-[#E5A93B]"}`}>
+            <span className={`font-medium capitalize ${isActiveUser ? "text-[#059669]" : "text-[#D97706]"}`}>
               {isActiveUser ? t.profile.active : t.profile.suspended}
             </span>
-            <span className="text-[#667085]"> · </span>
-            <span className="text-[#98A2B3]">
+            <span className="text-[#8A99B0]"> · </span>
+            <span className="text-[#5B6B84]">
               {isChannelVerified ? t.profile.channelVerified : t.profile.verificationPending}
             </span>
           </p>
@@ -144,20 +144,20 @@ export function Profile() {
       </section>
 
       {/* Account Summary Strip */}
-      <section className="surface-card grid grid-cols-2 divide-x divide-white/[0.06] rtl:divide-x-reverse overflow-hidden">
+      <section className="surface-card grid grid-cols-2 divide-x divide-[#EEF3FC] rtl:divide-x-reverse overflow-hidden">
         <div className="p-4">
-          <div className="text-xs text-[#98A2B3] font-medium">{t.profile.accountId}</div>
-          <div className="text-sm font-mono font-semibold text-[#F5F7FA] truncate tabular-nums select-text mt-1">
+          <div className="text-xs text-[#5B6B84] font-medium">{t.profile.accountId}</div>
+          <div className="text-sm font-mono font-semibold text-[#0B1528] truncate tabular-nums select-text mt-1">
             {user?.id ? user.id.toString() : "—"}
           </div>
         </div>
 
         <div className="p-4">
-          <div className="text-xs text-[#98A2B3] font-medium">{t.profile.walletBalance}</div>
+          <div className="text-xs text-[#5B6B84] font-medium">{t.profile.walletBalance}</div>
           <div className="mt-1">
             <BalanceDisplay amount={user?.balance || 0} hidden={balanceHidden} size="compact" className="text-sm" />
           </div>
-          <div className="text-[11px] text-[#667085] tabular-nums mt-0.5">
+          <div className="text-[11px] text-[#8A99B0] tabular-nums mt-0.5">
             {balanceHidden ? "••••••" : `≈ ${formatCoins(user?.balance || 0)}`}
           </div>
         </div>
@@ -171,10 +171,10 @@ export function Profile() {
             tgHaptics.selection();
             setIsLangOpen((prev) => !prev);
           }}
-          className="w-full min-h-[60px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-white/[0.025] transition-colors cursor-pointer"
+          className="w-full min-h-[60px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-[#F5F9FF] transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
-            <div className="w-9 h-9 rounded-xl bg-[#181C23] border border-white/[0.07] text-[#F5F7FA] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] text-[#0B1528] flex items-center justify-center shrink-0">
               {isUpdatingLanguage ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
               ) : (
@@ -182,18 +182,18 @@ export function Profile() {
               )}
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-[#F5F7FA]">{t.profile.languageTitle}</div>
-              <div className="text-xs text-[#98A2B3] truncate">{t.profile.languageSubtitle}</div>
+              <div className="text-sm font-semibold text-[#0B1528]">{t.profile.languageTitle}</div>
+              <div className="text-xs text-[#5B6B84] truncate">{t.profile.languageSubtitle}</div>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-medium text-[#98A2B3] flex items-center gap-1.5">
+            <span className="text-xs font-medium text-[#5B6B84] flex items-center gap-1.5">
               <span>{languageMeta.flag}</span>
               <span>{languageMeta.nativeLabel}</span>
             </span>
             <ChevronDown
-              className={`w-4 h-4 text-[#667085] transition-transform ${
+              className={`w-4 h-4 text-[#8A99B0] transition-transform ${
                 isLangOpen ? "rotate-180" : ""
               }`}
             />
@@ -201,14 +201,14 @@ export function Profile() {
         </button>
 
         {langNotice && (
-          <div className="mx-4 mb-3 px-3 py-2 rounded-lg bg-[#22C58B]/10 border border-[#22C58B]/20 text-xs font-medium text-[#22C58B] flex items-center gap-1.5">
+          <div className="mx-4 mb-3 px-3 py-2 rounded-lg bg-[#059669]/10 border border-[#059669]/20 text-xs font-medium text-[#059669] flex items-center gap-1.5">
             <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{langNotice}</span>
           </div>
         )}
 
         {isLangOpen && (
-          <div className="px-4 pb-4 pt-2 border-t border-white/[0.06] space-y-3">
+          <div className="px-4 pb-4 pt-2 border-t border-[#EEF3FC] space-y-3">
             <div className="grid grid-cols-2 gap-2 pt-1">
               {SUPPORTED_LANGUAGES.map((item) => {
                 const isSelected = item.code === lang;
@@ -220,20 +220,20 @@ export function Profile() {
                     onClick={() => void handleSelectLanguage(item.code)}
                     className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-medium flex items-center justify-between gap-1.5 transition cursor-pointer ${
                       isSelected
-                        ? "bg-[#181C23] border-white/25 text-[#F5F7FA]"
-                        : "bg-[#0B0D10] border-white/[0.07] text-[#98A2B3] hover:text-[#F5F7FA] hover:border-white/[0.15]"
+                        ? "bg-[#EEF4FF] border-[#C7D8F3] text-[#0B1528]"
+                        : "bg-[#F5F8FF] border-[#E3ECFA] text-[#5B6B84] hover:text-[#0B1528] hover:border-[#BDD2F5]"
                     }`}
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <span className="shrink-0">{item.flag}</span>
                       <span className="truncate">{item.nativeLabel}</span>
                     </span>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-[#F5F7FA] shrink-0" />}
+                    {isSelected && <Check className="w-3.5 h-3.5 text-[#0B1528] shrink-0" />}
                   </button>
                 );
               })}
             </div>
-            <p className="text-[11px] text-[#667085] text-center">
+            <p className="text-[11px] text-[#8A99B0] text-center">
               {t.profile.languageSyncedHint(APP_CONFIG.telegram.botUsername)}
             </p>
           </div>
@@ -241,7 +241,7 @@ export function Profile() {
       </section>
 
       {/* Settings List */}
-      <section className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+      <section className="surface-card divide-y divide-[#EEF3FC] overflow-hidden">
         {menuItems.map((item) => {
           const Icon = item.icon;
           return (
@@ -252,25 +252,25 @@ export function Profile() {
                 tgHaptics.impact("light");
                 item.action();
               }}
-              className="w-full min-h-[60px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors cursor-pointer"
+              className="w-full min-h-[60px] p-4 flex items-center justify-between text-left rtl:text-right hover:bg-[#F5F9FF] active:bg-[#F2F6FE] transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
-                <div className="w-9 h-9 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
+                <div className="w-9 h-9 rounded-xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center text-[#0B1528] shrink-0">
                   <Icon className="w-[18px] h-[18px]" strokeWidth={1.8} />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#F5F7FA] flex items-center gap-2">
+                  <div className="text-sm font-semibold text-[#0B1528] flex items-center gap-2">
                     <span className="truncate">{item.label}</span>
                     {item.badgeCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-[#2563EB] text-white text-[10px] font-semibold tabular-nums leading-none">
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#0D5BFF] text-white text-[10px] font-semibold tabular-nums leading-none">
                         {item.badgeCount > 99 ? "99+" : item.badgeCount}
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-[#98A2B3] truncate mt-0.5">{item.subtitle}</div>
+                  <div className="text-xs text-[#5B6B84] truncate mt-0.5">{item.subtitle}</div>
                 </div>
               </div>
-              <ChevronRight className="w-4 h-4 text-[#667085] shrink-0 rtl:rotate-180" />
+              <ChevronRight className="w-4 h-4 text-[#8A99B0] shrink-0 rtl:rotate-180" />
             </button>
           );
         })}

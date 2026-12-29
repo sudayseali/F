@@ -74,7 +74,7 @@ export function TelegramModal({
               tgHaptics.impact("light");
               onClose();
             }}
-            className="fixed inset-0 bg-black/70"
+            className="fixed inset-0 bg-[#0B1528]/45"
           />
 
           <motion.div
@@ -86,18 +86,18 @@ export function TelegramModal({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative w-full max-w-sm rounded-2xl bg-[#12151A] border border-white/[0.09] p-5 text-center z-10 overflow-hidden"
+            className="relative w-full max-w-sm rounded-2xl bg-white border border-[#DCE6F7] p-5 text-center z-10 overflow-hidden"
           >
-            <div className="w-11 h-11 rounded-full mx-auto mb-3.5 flex items-center justify-center bg-[#181C23] border border-white/[0.08]">
-              {type === "error" && <AlertCircle className="w-5 h-5 text-[#E55B65]" />}
-              {type === "success" && <CheckCircle2 className="w-5 h-5 text-[#22C58B]" />}
-              {type === "info" && <Info className="w-5 h-5 text-[#F5F7FA]" />}
+            <div className="w-11 h-11 rounded-full mx-auto mb-3.5 flex items-center justify-center bg-[#EEF4FF] border border-[#E3ECFA]">
+              {type === "error" && <AlertCircle className="w-5 h-5 text-[#DC2626]" />}
+              {type === "success" && <CheckCircle2 className="w-5 h-5 text-[#059669]" />}
+              {type === "info" && <Info className="w-5 h-5 text-[#0B1528]" />}
             </div>
 
-            <h3 id={titleId} className="text-base font-semibold text-[#F5F7FA] mb-1.5 tracking-[-0.015em]">
+            <h3 id={titleId} className="text-base font-semibold text-[#0B1528] mb-1.5 tracking-[-0.015em]">
               {title}
             </h3>
-            <p id={descId} className="text-xs text-[#98A2B3] leading-relaxed mb-5 px-1 select-text">
+            <p id={descId} className="text-xs text-[#5B6B84] leading-relaxed mb-5 px-1 select-text">
               {message}
             </p>
 

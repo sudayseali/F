@@ -48,7 +48,7 @@ export function ChannelJoinGate({
   };
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#0B0D10] text-[#F5F7FA] flex flex-col items-center justify-center px-5 py-8">
+    <div className="min-h-[100dvh] w-full bg-[#F5F8FF] text-[#0B1528] flex flex-col items-center justify-center px-5 py-8">
       <motion.div
         initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
@@ -59,7 +59,7 @@ export function ChannelJoinGate({
         <div className="flex items-center gap-2.5 mb-7">
           <Logo className="w-8 h-8" iconClassName="w-4 h-4" />
           <span
-            className="text-xl font-semibold tracking-tight text-[#F5F7FA]"
+            className="text-xl font-semibold tracking-tight text-[#0B1528]"
             style={{ fontFamily: 'var(--font-display)' }}
           >
             Payvora
@@ -69,54 +69,54 @@ export function ChannelJoinGate({
         {/* Main Matte Gate Surface */}
         <div className="w-full surface-card p-6 space-y-6">
           <div className="flex flex-col items-center text-center space-y-3.5">
-            <div className="w-14 h-14 rounded-2xl bg-[#181C23] border border-white/[0.08] flex items-center justify-center">
-              <Users className="w-6 h-6 text-[#F5F7FA]" strokeWidth={1.8} />
+            <div className="w-14 h-14 rounded-2xl bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center">
+              <Users className="w-6 h-6 text-[#0B1528]" strokeWidth={1.8} />
             </div>
 
             <div className="space-y-1.5">
               <h1
-                className="text-xl font-semibold text-[#F5F7FA] tracking-tight"
+                className="text-xl font-semibold text-[#0B1528] tracking-tight"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
                 {t.gates.joinChannelTitle}
               </h1>
-              <p className="text-xs text-[#94A3B8] leading-relaxed max-w-xs mx-auto">
+              <p className="text-xs text-[#5B6B84] leading-relaxed max-w-xs mx-auto">
                 {t.gates.joinChannelBody}
               </p>
             </div>
           </div>
 
           {/* 2-Step Hairline Verification Guide */}
-          <div className="rounded-xl bg-[#0B0D10] border border-white/[0.06] divide-y divide-white/[0.06]">
+          <div className="rounded-xl bg-[#F5F8FF] border border-[#EEF3FC] divide-y divide-[#EEF3FC]">
             <div className="flex items-center gap-3 px-4 py-3.5">
               <div
                 className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-xs font-semibold tabular-nums border ${
                   hasOpenedChannel
-                    ? 'bg-[#22C58B]/10 text-[#22C58B] border-[#22C58B]/25'
-                    : 'bg-[#181C23] text-[#F5F7FA] border-white/[0.08]'
+                    ? 'bg-[#059669]/10 text-[#059669] border-[#059669]/25'
+                    : 'bg-[#EEF4FF] text-[#0B1528] border-[#E3ECFA]'
                 }`}
               >
                 {hasOpenedChannel ? <CheckCircle2 className="w-4 h-4" /> : '1'}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-[#F5F7FA] truncate">
+                <p className="text-xs font-medium text-[#0B1528] truncate">
                   {t.gates.joinHandle(normalizedHandle)}
                 </p>
-                <p className="text-[11px] text-[#94A3B8] truncate mt-0.5">
+                <p className="text-[11px] text-[#5B6B84] truncate mt-0.5">
                   {t.gates.step1Desc}
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 px-4 py-3.5">
-              <div className="w-7 h-7 rounded-lg bg-[#181C23] text-[#94A3B8] border border-white/[0.08] flex items-center justify-center shrink-0 text-xs font-semibold tabular-nums">
+              <div className="w-7 h-7 rounded-lg bg-[#EEF4FF] text-[#5B6B84] border border-[#E3ECFA] flex items-center justify-center shrink-0 text-xs font-semibold tabular-nums">
                 2
               </div>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-[#F5F7FA] truncate">
+                <p className="text-xs font-medium text-[#0B1528] truncate">
                   {t.gates.verifyMembership}
                 </p>
-                <p className="text-[11px] text-[#94A3B8] truncate mt-0.5">
+                <p className="text-[11px] text-[#5B6B84] truncate mt-0.5">
                   {t.gates.step2Desc}
                 </p>
               </div>
@@ -127,7 +127,7 @@ export function ChannelJoinGate({
           {verificationError && (
             <div
               role="alert"
-              className="flex items-start gap-2.5 p-3 rounded-xl bg-[#E5A93B]/[0.08] border border-[#E5A93B]/25 text-[#E5A93B] text-xs leading-relaxed"
+              className="flex items-start gap-2.5 p-3 rounded-xl bg-[#D97706]/[0.08] border border-[#D97706]/25 text-[#D97706] text-xs leading-relaxed"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{verificationError}</span>
@@ -141,9 +141,9 @@ export function ChannelJoinGate({
               onClick={handleJoinChannel}
               className="btn-secondary w-full min-h-[48px] px-4 py-3 text-sm font-medium flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Users className="w-4 h-4 text-[#94A3B8] shrink-0" />
+              <Users className="w-4 h-4 text-[#5B6B84] shrink-0" />
               <span>{t.gates.joinHandle(normalizedHandle)}</span>
-              <ExternalLink className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+              <ExternalLink className="w-3.5 h-3.5 text-[#8A99B0] shrink-0" />
             </button>
 
             <button
@@ -168,8 +168,8 @@ export function ChannelJoinGate({
         </div>
 
         {/* Quiet Security Footer */}
-        <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-[#64748B]">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />
+        <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-[#8A99B0]">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#0D5BFF] shrink-0" />
           <span>{t.gates.verifiedFooter}</span>
         </div>
       </motion.div>

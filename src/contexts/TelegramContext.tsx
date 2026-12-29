@@ -409,9 +409,9 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
         setStartupStage('auth');
         tg.ready?.();
         tg.expand?.();
-        tg.setHeaderColor?.('#0B0D10');
-        tg.setBackgroundColor?.('#0B0D10');
-        tg.setBottomBarColor?.('#0B0D10');
+        tg.setHeaderColor?.('#F5F8FF');
+        tg.setBackgroundColor?.('#F5F8FF');
+        tg.setBottomBarColor?.('#FFFFFF');
         syncTelegramSafeAreas(tg);
         tg.enableClosingConfirmation?.();
 
@@ -671,16 +671,16 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
     mainView = null;
   } else if (isVpnBlock) {
     mainView = (
-      <div className="min-h-[100dvh] flex flex-col items-center justify-center p-6 bg-[#0B0D10] text-center">
-        <div className="w-14 h-14 bg-[#E55B65]/[0.08] text-[#E55B65] rounded-2xl flex items-center justify-center mb-5 border border-[#E55B65]/25">
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center p-6 bg-[#F5F8FF] text-center">
+        <div className="w-14 h-14 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center mb-5 border border-red-200">
           <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
           </svg>
         </div>
-        <h1 className="text-lg font-semibold text-[#F5F7FA] tracking-tight mb-2" style={{ fontFamily: 'var(--font-display)' }}>
+        <h1 className="text-lg font-bold text-[#0B1528] tracking-tight mb-2" style={{ fontFamily: 'var(--font-display)' }}>
           {t.gates.vpnTitle}
         </h1>
-        <p className="text-[#94A3B8] text-sm max-w-xs leading-relaxed">
+        <p className="text-[#5B6B84] text-sm max-w-xs leading-relaxed">
           {t.gates.vpnBody}
         </p>
       </div>
@@ -707,18 +707,18 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
     );
   } else if (!user) {
     mainView = (
-      <div className="min-h-[100dvh] flex flex-col items-center justify-center p-6 bg-[#0B0D10] text-center">
-        <div className="w-14 h-14 bg-[#181C23] text-[#F5F7FA] rounded-2xl flex items-center justify-center mb-5 border border-white/[0.08]">
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center p-6 bg-[#F5F8FF] text-center">
+        <div className="w-14 h-14 bg-[#EEF4FF] text-[#0D5BFF] rounded-2xl flex items-center justify-center mb-5 border border-[#DCE8FF]">
           <svg className="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
             <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8c-.15 1.58-.8 5.42-1.13 7.19-.14.75-.42 1-.68 1.03-.58.05-1.02-.38-1.58-.75-.88-.58-1.38-.94-2.23-1.5-.99-.65-.35-1.01.22-1.59.15-.15 2.71-2.48 2.76-2.69.01-.03.01-.14-.07-.19-.08-.05-.19-.02-.27 0-.11.03-1.84 1.15-5.06 3.28-.47.33-.89.49-1.27.48-.41-.01-1.21-.24-1.8-.43-.49-.16-.88-.24-.85-.51.02-.14.22-.29.62-.46 2.44-1.06 4.07-1.74 4.88-2.07 2.32-.97 2.8-1.14 3.12-1.15.07 0 .22.02.3.09.07.06.09.14.1.23-.01.07-.01.12-.02.21z" />
           </svg>
         </div>
 
-        <h1 className="text-lg font-semibold text-[#F5F7FA] tracking-tight mb-2" style={{ fontFamily: 'var(--font-display)' }}>
+        <h1 className="text-lg font-bold text-[#0B1528] tracking-tight mb-2" style={{ fontFamily: 'var(--font-display)' }}>
           {isInsideTelegram && authError ? t.gates.authFailedTitle : t.gates.openAppTitle}
         </h1>
 
-        <p className="text-[#94A3B8] text-xs max-w-xs mb-6 leading-relaxed">
+        <p className="text-[#5B6B84] text-xs max-w-xs mb-6 leading-relaxed">
           {isInsideTelegram && authError
             ? authError
             : t.gates.openAppBody}
@@ -735,7 +735,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
                 setIsTelegramInitDone(false);
                 initTelegram();
               }}
-              className="btn-secondary w-full min-h-[46px] py-3 text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="btn-secondary w-full min-h-[46px] py-3 rounded-xl text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               {isRetryingAuth ? t.gates.verifying : t.gates.retryVerification}
             </button>
@@ -745,7 +745,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
             href={APP_CONFIG.telegram.botUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn-primary w-full min-h-[46px] py-3 text-xs font-semibold flex items-center justify-center gap-2"
+            className="btn-primary w-full min-h-[46px] py-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-2"
           >
             <span>{t.gates.openInBot(APP_CONFIG.telegram.botUsername)}</span>
           </a>
