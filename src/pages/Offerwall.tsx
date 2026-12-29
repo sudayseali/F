@@ -1,6 +1,8 @@
 import {
-  ArrowLeft, ExternalLink, RotateCw,
-  Layers, History, AlertCircle, Star
+  ArrowLeft,
+  ExternalLink,
+  RotateCw,
+  AlertCircle,
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -8,7 +10,6 @@ import { motion, AnimatePresence } from "motion/react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics, tgBackButton, openTgLink } from "../lib/telegram";
-import { ASSETS_3D } from "../lib/assets";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
 import { OfferHistoryView } from "../components/offers/OfferHistoryView";
@@ -410,48 +411,36 @@ export function Offerwall() {
   };
 
   return (
-    <div className="space-y-4 pb-6">
-      {/* Choose an Offerwall Hero Banner matching mockup layout in Payvora dark colors */}
-      <div className="hero-balance-card p-5 relative overflow-hidden flex items-center justify-between gap-3">
-        <div className="absolute -right-6 -bottom-6 w-36 h-36 bg-sky-400/20 rounded-full blur-2xl pointer-events-none" />
-
-        <div className="flex-1 min-w-0 relative z-10">
-          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300 mb-1.5">
-            <Star className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
-            <span>{t.offerwall.earnMore}</span>
-          </div>
-
-          <h2 className="text-2xl font-black text-white tracking-tight leading-tight">
-            {t.offerwall.chooseOfferwall}
-          </h2>
-          <p className="text-xs text-sky-100/85 mt-1 leading-relaxed max-w-[215px]">
-            {t.offerwall.chooseDesc}
-          </p>
-
-          <div className="mt-2.5 text-[11px] font-semibold text-emerald-300 tabular-nums">
+    <div className="space-y-5 pb-4">
+      {/* Header Summary */}
+      <section className="pt-1 space-y-1.5">
+        <h1
+          className="text-2xl font-bold text-[#F5F7FA] tracking-[-0.025em]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          {t.offerwall.chooseOfferwall}
+        </h1>
+        <p className="text-[13px] text-[#98A2B3] leading-relaxed">
+          {t.offerwall.chooseDesc}
+        </p>
+        <div className="pt-1 flex items-center gap-1.5 text-xs tabular-nums">
+          <span className="font-semibold text-[#22C58B]">
             {t.offerwall.earnedLabel(formatCoins(userSummary.totalEarned))}
-            <span className="text-sky-200/70 font-normal"> · </span>
-            <span className="text-sky-100/90">{t.offerwall.completedLabel(userSummary.completedCount)}</span>
-          </div>
+          </span>
+          <span className="text-[#667085]" aria-hidden="true">·</span>
+          <span className="text-[#98A2B3]">
+            {t.offerwall.completedLabel(userSummary.completedCount)}
+          </span>
         </div>
-
-        <div className="relative shrink-0 w-24 h-24 flex items-center justify-center">
-          <img
-            src={ASSETS_3D.giftBox}
-            alt="Offerwall Rewards"
-            referrerPolicy="no-referrer"
-            className="w-24 h-24 object-contain drop-shadow-[0_12px_24px_rgba(2,132,199,0.6)]"
-          />
-        </div>
-      </div>
+      </section>
 
       {vpnBlockedReason && (
-        <div className="card-glass-dark p-3.5 border-rose-500/40 bg-rose-950/30 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs text-rose-200">
-            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            <div>
-              <div className="font-bold text-rose-100">{t.offerwall.vpnDetectedTitle}</div>
-              <div className="text-[11px] text-rose-200/80">
+        <div className="rounded-xl p-3.5 border border-[#E55B65]/25 bg-[#E55B65]/10 flex items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs min-w-0">
+            <AlertCircle className="w-4 h-4 text-[#E55B65] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <div className="font-semibold text-[#F5F7FA]">{t.offerwall.vpnDetectedTitle}</div>
+              <div className="text-[11px] text-[#F4B4B8] mt-0.5 leading-relaxed">
                 {t.offerwall.vpnDetectedDesc}
               </div>
             </div>
@@ -459,61 +448,54 @@ export function Offerwall() {
           <button
             type="button"
             onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
-            className="px-3.5 min-h-[44px] rounded-xl bg-rose-500/20 border border-rose-400/30 text-xs font-bold text-rose-100 shrink-0 whitespace-nowrap"
+            className="px-3.5 min-h-[40px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-[#F5F7FA] shrink-0 whitespace-nowrap cursor-pointer"
           >
             {t.common.retry}
           </button>
         </div>
       )}
 
-      {/* Clean Section Header & Activity Switcher */}
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-[#38bdf8] shrink-0" />
-            <h3 className="text-base font-extrabold text-white tracking-tight truncate">
-              {mainTab === "partners" ? t.offerwall.partnersTitle : t.offerwall.activityTitle}
-            </h3>
-          </div>
-          <p className="text-xs text-slate-400 mt-0.5 truncate">
-            {mainTab === "partners"
-              ? t.offerwall.partnersSub
-              : t.offerwall.activitySub}
-          </p>
-        </div>
-
+      {/* Segmented Switcher */}
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#12151A] border border-white/[0.07]">
         <button
           type="button"
           onClick={() => {
             tgHaptics.selection();
-            setMainTab((prev) => (prev === "partners" ? "history" : "partners"));
+            setMainTab("partners");
           }}
-          className="px-3.5 min-h-[44px] rounded-xl bg-[#0b1329] border border-white/10 text-xs font-bold text-sky-300 hover:text-white flex items-center gap-1.5 shrink-0 whitespace-nowrap active:scale-95 transition-transform"
+          className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            mainTab === "partners"
+              ? "bg-[#1E232C] text-[#F5F7FA]"
+              : "text-[#98A2B3] hover:text-[#F5F7FA]"
+          }`}
         >
-          {mainTab === "partners" ? (
-            <>
-              <History className="w-3.5 h-3.5" />
-              <span>{t.offerwall.activityBtn}</span>
-            </>
-          ) : (
-            <>
-              <Layers className="w-3.5 h-3.5" />
-              <span>{t.offerwall.partnersBtn}</span>
-            </>
-          )}
+          {t.offerwall.partnersBtn}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            tgHaptics.selection();
+            setMainTab("history");
+          }}
+          className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            mainTab === "history"
+              ? "bg-[#1E232C] text-[#F5F7FA]"
+              : "text-[#98A2B3] hover:text-[#F5F7FA]"
+          }`}
+        >
+          {t.offerwall.activityBtn}
         </button>
       </div>
 
-      {/* PARTNER COMPANIES VIEW */}
       {mainTab === "partners" && (
-        <div className="space-y-3">
+        <div className="space-y-5">
           {category !== "all" && (
-            <div className="flex items-center justify-between px-1 text-xs text-slate-400">
+            <div className="flex items-center justify-between px-0.5 text-xs text-[#98A2B3]">
               <span>{t.offerwall.showingCategory(category)}</span>
               <button
                 type="button"
                 onClick={() => setCategory("all")}
-                className="text-sky-400 font-bold min-h-[44px] px-2"
+                className="text-[#F5F7FA] font-semibold min-h-[36px] px-2 hover:underline cursor-pointer"
               >
                 {t.offerwall.showAll}
               </button>
@@ -521,15 +503,15 @@ export function Offerwall() {
           )}
 
           {partnersError && (
-            <div className="card-glass-dark p-3.5 border-rose-500/30 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 text-xs text-rose-300">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{partnersError}</span>
+            <div className="rounded-xl p-3.5 border border-[#E55B65]/25 bg-[#E55B65]/10 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-[#F4B4B8] min-w-0">
+                <AlertCircle className="w-4 h-4 text-[#E55B65] shrink-0" />
+                <span className="truncate">{partnersError}</span>
               </div>
               <button
                 type="button"
                 onClick={() => void loadPartnerWalls({ silent: false, includeCpagripLive: false })}
-                className="px-3.5 min-h-[44px] rounded-xl bg-white/10 text-xs font-bold text-white shrink-0 whitespace-nowrap"
+                className="px-3.5 min-h-[40px] rounded-xl bg-white/10 text-xs font-semibold text-[#F5F7FA] shrink-0 whitespace-nowrap cursor-pointer"
               >
                 {t.common.retry}
               </button>
@@ -553,7 +535,6 @@ export function Offerwall() {
         </div>
       )}
 
-      {/* USER OFFER ACTIVITY & DISPUTES */}
       {mainTab === "history" && (
         <OfferHistoryView
           progressItems={historyProgress}
@@ -566,12 +547,11 @@ export function Offerwall() {
         />
       )}
 
-      {/* History Dispute Modal */}
       {disputePrompt.open && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#0b1329] border border-white/10 p-4 space-y-3">
-            <h3 className="text-sm font-extrabold text-white">{t.offerwall.reportTitle}</h3>
-            <p className="text-xs text-slate-400">
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#12151A] border border-white/[0.09] p-5 space-y-3.5">
+            <h3 className="text-base font-semibold text-[#F5F7FA]">{t.offerwall.reportTitle}</h3>
+            <p className="text-xs text-[#98A2B3] leading-relaxed">
               {t.offerwall.reportDesc}
             </p>
             <textarea
@@ -579,13 +559,13 @@ export function Offerwall() {
               onChange={(e) => setDisputePrompt((prev) => ({ ...prev, reason: e.target.value }))}
               rows={3}
               placeholder={t.offerwall.reportPlaceholder}
-              className="w-full rounded-xl bg-[#030712] border border-white/10 p-2.5 text-xs text-white focus:outline-none focus:border-sky-500"
+              className="w-full rounded-xl bg-[#0B0D10] border border-white/[0.09] p-3 text-xs text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDisputePrompt((prev) => ({ ...prev, open: false }))}
-                className="px-4 min-h-[44px] text-xs font-bold text-slate-400"
+                className="px-4 min-h-[42px] rounded-xl text-xs font-semibold text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
               >
                 {t.common.cancel}
               </button>
@@ -611,7 +591,7 @@ export function Offerwall() {
                     });
                   }
                 }}
-                className="px-4 min-h-[44px] rounded-xl bg-sky-600 text-xs font-bold text-white disabled:opacity-50"
+                className="btn-primary px-4 min-h-[42px] rounded-xl text-xs disabled:opacity-45 cursor-pointer"
               >
                 {disputePrompt.submitting ? t.offerwall.submitting : t.offerwall.submitReview}
               </button>
@@ -620,31 +600,30 @@ export function Offerwall() {
         </div>
       )}
 
-      {/* Embedded Partner Wall Viewer Modal */}
       <AnimatePresence>
         {activeWallUrl && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.96 }}
-            transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-[#030712] flex flex-col"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 bg-[#0B0D10] flex flex-col"
           >
-            <div className="h-14 bg-[#0c162e] border-b border-white/10 px-3 flex items-center justify-between shrink-0">
+            <div className="h-14 bg-[#0B0D10] border-b border-white/[0.07] px-3 flex items-center justify-between shrink-0">
               <button
                 type="button"
                 onClick={closeWallViewer}
-                className="flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70 min-h-[44px] px-2.5 rounded-lg whitespace-nowrap shrink-0"
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#F5F7FA] active:opacity-70 min-h-[44px] px-2 rounded-lg whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                 <span>{t.common.back}</span>
               </button>
 
-              <div className="text-xs font-bold text-white truncate max-w-[170px]">
+              <div className="text-sm font-semibold text-[#F5F7FA] truncate max-w-[180px]">
                 {activeWallName}
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -653,7 +632,7 @@ export function Offerwall() {
                     setIframeSlowHint(false);
                     setIframeReloadKey((k) => k + 1);
                   }}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-white rounded-lg active:scale-95"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#98A2B3] hover:text-[#F5F7FA] rounded-lg active:scale-95 cursor-pointer"
                   title={t.offerwall.reloadTitle}
                 >
                   <RotateCw className="w-4 h-4" />
@@ -661,7 +640,7 @@ export function Offerwall() {
                 <button
                   type="button"
                   onClick={() => openTgLink(activeWallUrl)}
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-300 hover:text-[#38bdf8] rounded-lg active:scale-95"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#98A2B3] hover:text-[#F5F7FA] rounded-lg active:scale-95 cursor-pointer"
                   title={t.offerwall.openBrowserTitle}
                 >
                   <ExternalLink className="w-4 h-4" />
@@ -669,18 +648,18 @@ export function Offerwall() {
               </div>
             </div>
 
-            <div className="flex-1 relative bg-[#030712]">
+            <div className="flex-1 relative bg-[#0B0D10]">
               {iframeLoading && (
-                <div className="absolute inset-0 bg-[#030712] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                  <PayvoraSpinner size="lg" />
-                  <p className="text-xs font-semibold text-slate-300">
+                <div className="absolute inset-0 bg-[#0B0D10] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                  <PayvoraSpinner size="lg" className="text-[#F5F7FA]" />
+                  <p className="text-xs font-medium text-[#98A2B3]">
                     {t.offerwall.connectingTo(activeWallName)}
                   </p>
                   {iframeSlowHint && (
                     <button
                       type="button"
                       onClick={() => openTgLink(activeWallUrl)}
-                      className="mt-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#0284c7] text-white text-xs font-bold flex items-center gap-1.5 shadow-lg active:scale-95"
+                      className="btn-primary mt-2 min-h-[42px] px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>{t.offerwall.openBrowserTitle}</span>

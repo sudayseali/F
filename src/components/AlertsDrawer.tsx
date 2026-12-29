@@ -40,13 +40,13 @@ function formatAlertDate(iso: string, t: AppTranslations, lang: string): string 
 function getCategoryStyle(category: AlertCategory, t: AppTranslations) {
   switch (category) {
     case "referral":
-      return { icon: Users, box: "bg-purple-500/15 text-purple-300 border-purple-500/25", label: t.alerts.catReferral };
+      return { icon: Users, box: "bg-[#181C23] text-[#F5F7FA] border-white/[0.08]", label: t.alerts.catReferral };
     case "task":
-      return { icon: CheckSquare, box: "bg-amber-500/15 text-amber-300 border-amber-500/25", label: t.alerts.catTask };
+      return { icon: CheckSquare, box: "bg-[#181C23] text-[#E5A93B] border-white/[0.08]", label: t.alerts.catTask };
     case "offer":
-      return { icon: Gift, box: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25", label: t.alerts.catOffer };
+      return { icon: Gift, box: "bg-[#181C23] text-[#22C58B] border-white/[0.08]", label: t.alerts.catOffer };
     default:
-      return { icon: Bell, box: "bg-sky-500/15 text-sky-300 border-sky-500/25", label: t.alerts.catSystem };
+      return { icon: Bell, box: "bg-[#181C23] text-[#94A3B8] border-white/[0.08]", label: t.alerts.catSystem };
   }
 }
 
@@ -82,35 +82,35 @@ export function AlertsDrawer() {
     title: string;
     desc: string;
     icon: React.ComponentType<{ className?: string }>;
-    accent: string;
+    iconColor: string;
   }[] = [
     {
       key: "telegram_push",
       title: t.alerts.prefTgTitle,
       desc: t.alerts.prefTgDesc(APP_CONFIG.telegram.botUsername),
       icon: Send,
-      accent: "bg-sky-500/15 text-sky-300 border-sky-500/25",
+      iconColor: "text-[#3B82F6]",
     },
     {
       key: "referral",
       title: t.alerts.prefRefTitle,
       desc: t.alerts.prefRefDesc,
       icon: Users,
-      accent: "bg-purple-500/15 text-purple-300 border-purple-500/25",
+      iconColor: "text-[#F5F7FA]",
     },
     {
       key: "task",
       title: t.alerts.prefTaskTitle,
       desc: t.alerts.prefTaskDesc,
       icon: CheckSquare,
-      accent: "bg-amber-500/15 text-amber-300 border-amber-500/25",
+      iconColor: "text-[#E5A93B]",
     },
     {
       key: "offer",
       title: t.alerts.prefOfferTitle,
       desc: t.alerts.prefOfferDesc,
       icon: Gift,
-      accent: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
+      iconColor: "text-[#22C58B]",
     },
   ];
 
@@ -134,71 +134,70 @@ export function AlertsDrawer() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
             onClick={closeAlertsDrawer}
-            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/70"
           />
 
           {/* Sheet Container */}
           <motion.div
-            initial={prefersReducedMotion ? false : { y: "100%", opacity: 0.8 }}
+            initial={prefersReducedMotion ? false : { y: "100%", opacity: 0.92 }}
             animate={{ y: 0, opacity: 1 }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { y: "100%", opacity: 0 }}
-            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            exit={prefersReducedMotion ? { opacity: 0 } : { y: "100%", opacity: 0.92 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
             role="dialog"
             aria-modal="true"
             aria-label="Notifications Inbox & Preferences"
-            className="relative z-10 w-full max-w-md md:max-w-lg max-h-[85dvh] bg-[#060c1a] border-t sm:border border-white/[0.1] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
+            className="relative z-10 w-full max-w-md md:max-w-lg max-h-[85dvh] bg-[#12151A] border-t sm:border border-white/[0.08] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden"
           >
             {/* Header */}
-            <div className="px-5 pt-4 pb-3 border-b border-white/[0.07] space-y-3">
+            <div className="px-5 pt-4 pb-3.5 border-b border-white/[0.06] space-y-3.5">
+              <div className="w-9 h-1 rounded-full bg-white/[0.12] mx-auto sm:hidden -mt-1 mb-1" />
+
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-[#38bdf8]">
-                    <Bell className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h2
-                      className="text-base font-extrabold text-white tracking-tight"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      {t.alerts.title}
-                    </h2>
-                    <p className="text-[11px] text-slate-400">
-                      {unreadCount > 0 ? t.alerts.unreadLabel(unreadCount) : t.alerts.syncedWithBot(APP_CONFIG.telegram.botUsername)}
-                    </p>
-                  </div>
+                <div className="min-w-0">
+                  <h2
+                    className="text-base font-semibold text-[#F5F7FA] tracking-tight"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    {t.alerts.title}
+                  </h2>
+                  <p className="text-xs text-[#94A3B8] truncate mt-0.5">
+                    {unreadCount > 0
+                      ? t.alerts.unreadLabel(unreadCount)
+                      : t.alerts.syncedWithBot(APP_CONFIG.telegram.botUsername)}
+                  </p>
                 </div>
 
                 <button
                   type="button"
                   onClick={closeAlertsDrawer}
                   aria-label="Close"
-                  className="min-h-[44px] min-w-[44px] rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] flex items-center justify-center text-slate-300 cursor-pointer transition"
+                  className="min-h-[44px] min-w-[44px] rounded-xl bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.07] flex items-center justify-center text-[#94A3B8] hover:text-[#F5F7FA] cursor-pointer transition shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               {/* Segmented Tabs: Inbox | Preferences */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0c162e] border border-white/10">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0B0D10] border border-white/[0.06]">
                 <button
                   type="button"
                   onClick={() => {
                     tgHaptics.selection();
                     setDrawerTab("inbox");
                   }}
-                  className={`min-h-[44px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     drawerTab === "inbox"
-                      ? "bg-[#0284c7] text-white shadow-sm"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-[#1E232C] text-[#F5F7FA]"
+                      : "text-[#94A3B8] hover:text-[#F5F7FA]"
                   }`}
                 >
-                  <Bell className="w-3.5 h-3.5" />
+                  <Bell className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.alerts.inbox}</span>
                   {unreadCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-extrabold tabular-nums">
-                      {unreadCount}
+                    <span className="text-[11px] font-semibold text-[#3B82F6] tabular-nums">
+                      · {unreadCount}
                     </span>
                   )}
                 </button>
@@ -208,13 +207,13 @@ export function AlertsDrawer() {
                     tgHaptics.selection();
                     setDrawerTab("prefs");
                   }}
-                  className={`min-h-[44px] rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[40px] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                     drawerTab === "prefs"
-                      ? "bg-[#0284c7] text-white shadow-sm"
-                      : "text-slate-400 hover:text-white"
+                      ? "bg-[#1E232C] text-[#F5F7FA]"
+                      : "text-[#94A3B8] hover:text-[#F5F7FA]"
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.alerts.preferences}</span>
                 </button>
               </div>
@@ -222,16 +221,16 @@ export function AlertsDrawer() {
 
             {/* Body */}
             {drawerTab === "inbox" ? (
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2.5">
+              <div className="flex-1 overflow-y-auto">
                 {unreadCount > 0 && (
-                  <div className="flex justify-end">
+                  <div className="flex justify-end px-4 py-2 border-b border-white/[0.06]">
                     <button
                       type="button"
                       onClick={() => {
                         tgHaptics.selection();
                         markAsRead();
                       }}
-                      className="inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[11px] font-bold text-sky-300 cursor-pointer transition"
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-lg text-xs font-medium text-[#3B82F6] hover:text-[#F5F7FA] hover:bg-white/[0.04] cursor-pointer transition"
                     >
                       <CheckCheck className="w-3.5 h-3.5" />
                       <span>{t.alerts.markAllRead}</span>
@@ -240,133 +239,169 @@ export function AlertsDrawer() {
                 )}
 
                 {loading && notifications.length === 0 ? (
-                  <PayvoraLoadingState message={t.alerts.loading} size="md" className="py-10" />
+                  <PayvoraLoadingState message={t.alerts.loading} size="md" className="py-12" />
                 ) : notifications.length === 0 ? (
-                  <div className="py-12 text-center space-y-2">
-                    <Bell className="w-8 h-8 text-slate-500 mx-auto" />
-                    <p className="text-xs font-bold text-white">{t.alerts.emptyTitle}</p>
-                    <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                  <div className="py-14 px-6 text-center space-y-2">
+                    <Bell className="w-7 h-7 text-[#64748B] mx-auto" />
+                    <p className="text-sm font-medium text-[#F5F7FA]">{t.alerts.emptyTitle}</p>
+                    <p className="text-xs text-[#94A3B8] max-w-xs mx-auto leading-relaxed">
                       {t.alerts.emptyDesc}
                     </p>
                   </div>
                 ) : (
-                  notifications.map((item) => {
-                    const meta = getCategoryStyle(item.category, t);
-                    const Icon = meta.icon;
-                    const taskMetaCat = typeof item.metadata?.category === "string" ? item.metadata.category : undefined;
-                    const taskMetaUrl = typeof item.metadata?.target_url === "string" ? item.metadata.target_url : undefined;
-                    const taskPlatform =
-                      item.category === "task"
-                        ? detectTaskPlatform({
-                            category: taskMetaCat,
-                            title: item.title,
-                            description: item.message,
-                            targetUrl: taskMetaUrl,
-                          })
-                        : null;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => void handleNotificationClick(item)}
-                        className={`w-full text-left rtl:text-right p-3.5 rounded-2xl border transition flex items-start gap-3 cursor-pointer ${
-                          item.is_read
-                            ? "bg-[#0c162e]/70 border-white/5 hover:border-white/15"
-                            : "bg-sky-500/10 border-sky-400/30 hover:border-sky-400/50"
-                        }`}
-                      >
-                        {taskPlatform && taskPlatform !== "other" ? (
-                          <TaskPlatformBadge
-                            category={taskMetaCat}
-                            title={item.title}
-                            description={item.message}
-                            targetUrl={taskMetaUrl}
-                            size="sm"
-                          />
-                        ) : (
-                          <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${meta.box}`}>
-                            <Icon className="w-4 h-4" />
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-white truncate">
-                              {item.title}
-                            </span>
-                            {typeof item.amount === "number" && item.amount > 0 && (
-                              <span className="text-[11px] font-extrabold text-emerald-400 tabular-nums shrink-0">
-                                {item.event_key?.startsWith("withdrawal")
-                                  ? `-$${formatUsd(item.amount)}`
-                                  : `+${formatCoins(item.amount)}`}
-                              </span>
+                  <div className="divide-y divide-white/[0.06]">
+                    {notifications.map((item) => {
+                      const meta = getCategoryStyle(item.category, t);
+                      const Icon = meta.icon;
+                      const taskMetaCat =
+                        typeof item.metadata?.category === "string"
+                          ? item.metadata.category
+                          : undefined;
+                      const taskMetaUrl =
+                        typeof item.metadata?.target_url === "string"
+                          ? item.metadata.target_url
+                          : undefined;
+                      const taskPlatform =
+                        item.category === "task"
+                          ? detectTaskPlatform({
+                              category: taskMetaCat,
+                              title: item.title,
+                              description: item.message,
+                              targetUrl: taskMetaUrl,
+                            })
+                          : null;
+
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => void handleNotificationClick(item)}
+                          className={`w-full text-left rtl:text-right px-5 py-4 transition flex items-start gap-3 cursor-pointer hover:bg-white/[0.03] ${
+                            item.is_read ? "bg-transparent" : "bg-[#2563EB]/[0.05]"
+                          }`}
+                        >
+                          <div className="relative shrink-0 mt-0.5">
+                            {taskPlatform && taskPlatform !== "other" ? (
+                              <TaskPlatformBadge
+                                category={taskMetaCat}
+                                title={item.title}
+                                description={item.message}
+                                targetUrl={taskMetaUrl}
+                                size="sm"
+                              />
+                            ) : (
+                              <div
+                                className={`w-9 h-9 rounded-xl border flex items-center justify-center ${meta.box}`}
+                              >
+                                <Icon className="w-4 h-4" />
+                              </div>
+                            )}
+                            {!item.is_read && (
+                              <span
+                                aria-hidden="true"
+                                className="w-2 h-2 rounded-full bg-[#3B82F6] ring-2 ring-[#12151A] absolute -top-0.5 -right-0.5"
+                              />
                             )}
                           </div>
-                          <p className="text-[11px] text-slate-300 mt-0.5 leading-snug line-clamp-2">
-                            {item.message}
-                          </p>
-                          <div className="flex items-center justify-between mt-1.5 text-[11px] text-slate-400">
-                            <span>
-                              {meta.label} · {formatAlertDate(item.created_at, t, lang)}
-                              {!item.is_read ? ` · ${t.alerts.unreadTag}` : ""}
-                            </span>
-                            {item.action_url && <ChevronRight className="w-3.5 h-3.5 text-slate-400 rtl:rotate-180" />}
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-sm truncate ${
+                                  item.is_read
+                                    ? "font-medium text-[#CBD5E1]"
+                                    : "font-semibold text-[#F5F7FA]"
+                                }`}
+                              >
+                                {item.title}
+                              </span>
+                              {typeof item.amount === "number" && item.amount > 0 && (
+                                <span
+                                  className={`text-xs font-semibold tabular-nums shrink-0 ${
+                                    item.event_key?.startsWith("withdrawal")
+                                      ? "text-[#F5F7FA]"
+                                      : "text-[#22C58B]"
+                                  }`}
+                                >
+                                  {item.event_key?.startsWith("withdrawal")
+                                    ? `-$${formatUsd(item.amount)}`
+                                    : `+${formatCoins(item.amount)}`}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed line-clamp-2">
+                              {item.message}
+                            </p>
+                            <div className="flex items-center justify-between mt-1.5 text-[11px] text-[#64748B] tabular-nums">
+                              <span>
+                                {meta.label} · {formatAlertDate(item.created_at, t, lang)}
+                                {!item.is_read ? ` · ${t.alerts.unreadTag}` : ""}
+                              </span>
+                              {item.action_url && (
+                                <ChevronRight className="w-3.5 h-3.5 text-[#64748B] rtl:rotate-180 shrink-0" />
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      </button>
-                    );
-                  })
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             ) : (
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-                <div className="p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/20 text-xs text-slate-300 leading-relaxed">
+              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+                <p className="text-xs text-[#94A3B8] leading-relaxed">
                   {t.alerts.prefsInfo(APP_CONFIG.telegram.botUsername)}
-                </div>
+                </p>
 
-                {prefRows.map((row) => {
-                  const Icon = row.icon;
-                  const enabled = prefs[row.key];
-                  return (
-                    <div
-                      key={row.key}
-                      className="card-glass-dark p-4 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${row.accent}`}
-                        >
-                          <Icon className="w-4 h-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-white truncate">{row.title}</p>
-                          <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
-                            {row.desc}
-                          </p>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={enabled}
-                        aria-label={row.title}
-                        disabled={savingPrefs}
-                        onClick={() => updatePrefs({ [row.key]: !enabled })}
-                        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-                          enabled
-                            ? "bg-[#0284c7] border-sky-400/50"
-                            : "bg-slate-800 border-white/10"
-                        }`}
+                <div className="rounded-xl bg-[#0B0D10] border border-white/[0.06] divide-y divide-white/[0.06] overflow-hidden">
+                  {prefRows.map((row) => {
+                    const Icon = row.icon;
+                    const enabled = prefs[row.key];
+                    return (
+                      <div
+                        key={row.key}
+                        className="px-4 py-3.5 flex items-center justify-between gap-3"
                       >
-                        <span
-                          className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
-                            enabled ? "translate-x-6 rtl:-translate-x-6" : "translate-x-1 rtl:-translate-x-1"
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center shrink-0">
+                            <Icon className={`w-4 h-4 ${row.iconColor}`} />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-[#F5F7FA] truncate">
+                              {row.title}
+                            </p>
+                            <p className="text-xs text-[#94A3B8] leading-snug mt-0.5">
+                              {row.desc}
+                            </p>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={enabled}
+                          aria-label={row.title}
+                          disabled={savingPrefs}
+                          onClick={() => updatePrefs({ [row.key]: !enabled })}
+                          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-60 ${
+                            enabled
+                              ? "bg-[#F5F7FA] border-[#F5F7FA]"
+                              : "bg-[#181C23] border-white/[0.12]"
                           }`}
-                        />
-                      </button>
-                    </div>
-                  );
-                })}
+                        >
+                          <span
+                            className={`inline-block h-5 w-5 rounded-full transition-transform ${
+                              enabled
+                                ? "bg-[#0B0D10] translate-x-6 rtl:-translate-x-6"
+                                : "bg-[#94A3B8] translate-x-1 rtl:-translate-x-1"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
 
                 <button
                   type="button"
@@ -375,11 +410,11 @@ export function AlertsDrawer() {
                     closeAlertsDrawer();
                     openTgLink(APP_CONFIG.telegram.botUrl);
                   }}
-                  className="w-full min-h-[44px] py-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-extrabold text-[#38bdf8] flex items-center justify-center gap-1.5 transition active:scale-98 cursor-pointer"
+                  className="btn-secondary w-full min-h-[46px] px-4 py-2.5 text-xs font-medium flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3.5 h-3.5 shrink-0" />
                   <span>{t.alerts.openBotChat(APP_CONFIG.telegram.botUsername)}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#64748B]" />
                 </button>
               </div>
             )}

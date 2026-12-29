@@ -477,7 +477,7 @@ export function TaskPlatformBadge({
       <div
         data-task-platform="signup"
         aria-label="Sign Up"
-        className={`${dims.box} bg-violet-500/15 border border-violet-400/30 text-violet-300 flex items-center justify-center shrink-0 ${className}`}
+        className={`${dims.box} bg-[#181C23] border border-white/[0.1] text-[#3B82F6] flex items-center justify-center shrink-0 ${className}`}
       >
         <UserPlus className={dims.icon} />
       </div>

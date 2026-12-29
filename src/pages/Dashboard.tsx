@@ -1,12 +1,22 @@
 import {
-  Clock, Wallet, CheckCircle, TrendingUp, ArrowRight, ChevronRight, AlertTriangle
+  Clock,
+  CheckCircle2,
+  ArrowUpRight,
+  ChevronRight,
+  AlertTriangle,
+  Layers,
+  CheckSquare,
+  Users,
+  CalendarCheck2,
+  ClipboardList,
+  Gamepad2,
+  Gift,
 } from "lucide-react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { useState, useEffect } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { Link } from "react-router-dom";
 import { tgHaptics } from "../lib/telegram";
-import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
@@ -40,7 +50,7 @@ export function Dashboard() {
     isOpen: false,
     title: "",
     message: "",
-    type: "info"
+    type: "info",
   });
 
   useEffect(() => {
@@ -72,7 +82,6 @@ export function Dashboard() {
           return;
         }
 
-        // Graceful fallback if migration 20260611 is not yet applied
         const [subsRes, userRes] = await Promise.all([
           supabase
             .from("submissions")
@@ -115,7 +124,7 @@ export function Dashboard() {
         isOpen: true,
         title: t.dashboard.authReqTitle,
         message: t.dashboard.authReqMsg(APP_CONFIG.telegram.botUsername),
-        type: "error"
+        type: "error",
       });
       return;
     }
@@ -134,7 +143,7 @@ export function Dashboard() {
         isOpen: true,
         title: t.dashboard.dailySuccessTitle,
         message: t.dashboard.dailySuccessMsg(claimedPts.toLocaleString("en-US"), unit),
-        type: "success"
+        type: "success",
       });
     } catch (err: any) {
       const rawMsg = err?.message || "";
@@ -150,7 +159,7 @@ export function Dashboard() {
           isOpen: true,
           title: t.dashboard.dailyCheckIn,
           message: rawMsg || t.dashboard.dailyAlreadyMsg,
-          type: "info"
+          type: "info",
         });
       } else {
         const isAuthIssue =
@@ -164,7 +173,7 @@ export function Dashboard() {
           message: isAuthIssue
             ? t.dashboard.sessionExpiredMsg(APP_CONFIG.telegram.botUsername)
             : (rawMsg || t.dashboard.dailyErrMsg),
-          type: "error"
+          type: "error",
         });
       }
     } finally {
@@ -173,140 +182,161 @@ export function Dashboard() {
   };
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="space-y-5 pb-4">
       {runtimeConfig.maintenanceMode && (
-        <div className="rounded-2xl bg-amber-500/15 border border-amber-500/30 px-4 py-3 flex items-start gap-2.5 text-amber-200">
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-          <p className="text-xs leading-snug">
+        <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 px-3.5 py-3 flex items-start gap-2.5 text-[#F2C15A]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p className="text-xs leading-relaxed text-[#E6EAF0]">
             {runtimeConfig.maintenanceMessage || t.dashboard.maintenanceDefault}
           </p>
         </div>
       )}
 
-      {/* Hero Balance Card */}
-      <div className="hero-balance-card p-5 relative overflow-hidden flex items-center justify-between">
-        <div className="absolute top-0 right-0 w-44 h-44 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
+      {/* Primary Balance Summary */}
+      <section className="pt-2 pb-1 space-y-5">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[#98A2B3]">
+              {t.dashboard.availableBalance}
+            </p>
+            <div
+              className="text-[40px] sm:text-[44px] font-bold text-[#F5F7FA] tracking-[-0.035em] leading-[1.08] tabular-nums mt-1.5"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              ${formatUsd(balance)}
+            </div>
+            <p className="text-xs text-[#667085] mt-1.5 tabular-nums">
+              ≈ {formatCoins(balance)}
+            </p>
+          </div>
 
-        <div className="shrink-0 -ml-2 -my-2 relative">
-          <img
-            src={ASSETS_3D.telegramWallet}
-            alt="3D Telegram Wallet"
-            className="w-28 h-28 object-contain drop-shadow-[0_12px_28px_rgba(0,136,204,0.65)] transform -rotate-2 hover:rotate-0 transition-transform duration-300"
-          />
+          <Link
+            to="/wallet"
+            onClick={() => tgHaptics.selection()}
+            className="btn-primary min-h-[40px] px-4 rounded-full text-xs flex items-center gap-1.5 shrink-0 mt-1"
+          >
+            <span>{t.dashboard.withdraw}</span>
+            <ArrowUpRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
+          </Link>
         </div>
 
-        <div className="flex-1 pl-3 rtl:pl-0 rtl:pr-3 text-right rtl:text-left">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-white/90 mb-1 border border-white/10 shadow-sm">
-            <Wallet className="w-3.5 h-3.5 text-sky-200" />
-            <span>{t.dashboard.availableBalance}</span>
-          </div>
+        {/* Clean 4-Action Fintech Row */}
+        <div className="grid grid-cols-4 gap-2">
+          <Link
+            to="/offerwall"
+            onClick={() => tgHaptics.selection()}
+            onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
+            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+          >
+            <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
+              <Layers className="w-[18px] h-[18px]" strokeWidth={1.85} />
+            </div>
+            <span className="text-xs font-medium text-[#E6EAF0] truncate max-w-full">
+              {t.dashboard.offers}
+            </span>
+          </Link>
 
-          <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
-            ${formatUsd(balance)}
-          </div>
+          <Link
+            to="/tasks"
+            onClick={() => tgHaptics.selection()}
+            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+          >
+            <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
+              <CheckSquare className="w-[18px] h-[18px]" strokeWidth={1.85} />
+            </div>
+            <span className="text-xs font-medium text-[#E6EAF0] truncate max-w-full">
+              {t.dashboard.tasks}
+            </span>
+          </Link>
 
-          <div className="flex items-center justify-end rtl:justify-start gap-1 text-xs text-sky-200/90 font-medium">
-            <span className="text-amber-300">⭐</span>
-            <span>≈ {formatCoins(balance)}</span>
-          </div>
+          <Link
+            to="/wallet"
+            onClick={() => tgHaptics.selection()}
+            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+          >
+            <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
+              <ArrowUpRight className="w-[18px] h-[18px] rtl:-scale-x-100" strokeWidth={1.85} />
+            </div>
+            <span className="text-xs font-medium text-[#E6EAF0] truncate max-w-full">
+              {t.dashboard.withdraw}
+            </span>
+          </Link>
+
+          <Link
+            to="/referrals"
+            onClick={() => tgHaptics.selection()}
+            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+          >
+            <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
+              <Users className="w-[18px] h-[18px]" strokeWidth={1.85} />
+            </div>
+            <span className="text-xs font-medium text-[#E6EAF0] truncate max-w-full">
+              {t.dashboard.friends}
+            </span>
+          </Link>
         </div>
+      </section>
 
+      {/* Task Activity Summary Strip */}
+      <section className="surface-card grid grid-cols-2 divide-x divide-white/[0.06] rtl:divide-x-reverse overflow-hidden">
         <Link
-          to="/wallet"
+          to="/tasks"
           onClick={() => tgHaptics.selection()}
-          className="ml-3 rtl:ml-0 rtl:mr-3 w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white transition active:scale-90 shrink-0 border border-white/10 shadow-sm"
+          className="p-4 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
         >
-          <ChevronRight className="w-5 h-5 rtl:rotate-180" />
-        </Link>
-      </div>
-
-      {/* 4 Quick Action Buttons */}
-      <div className="grid grid-cols-4 gap-2.5">
-        <Link
-          to="/offerwall"
-          onClick={() => tgHaptics.selection()}
-          onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
-          onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
-          onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-          className="card-glass-dark p-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 hover:border-sky-400/40 transition active:scale-95 group shadow-lg"
-        >
-          <div className="w-11 h-11 rounded-xl bg-purple-500/15 flex items-center justify-center group-hover:scale-105 transition-transform">
-            <img
-              src={ASSETS_3D.giftBox}
-              alt="3D Offers Gift"
-              className="w-8 h-8 object-contain drop-shadow-sm"
-            />
+          <div className="min-w-0">
+            <div className="text-xs text-[#98A2B3] font-medium truncate">
+              {t.dashboard.approvedTasks}
+            </div>
+            <div
+              className="text-2xl font-bold text-[#F5F7FA] tabular-nums mt-1"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {loading ? "—" : stats.completed}
+            </div>
           </div>
-          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.offers}</span>
+          <CheckCircle2 className="w-5 h-5 text-[#22C58B] shrink-0" strokeWidth={1.8} />
         </Link>
 
         <Link
           to="/tasks"
           onClick={() => tgHaptics.selection()}
-          className="card-glass-dark p-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 hover:border-emerald-400/40 transition active:scale-95 group shadow-lg"
+          className="p-4 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
         >
-          <div className="w-11 h-11 rounded-xl bg-emerald-500/15 flex items-center justify-center group-hover:scale-105 transition-transform">
-            <img
-              src={ASSETS_3D.tasksClipboard}
-              alt="3D Tasks"
-              className="w-8 h-8 object-contain drop-shadow-sm"
-            />
+          <div className="min-w-0">
+            <div className="text-xs text-[#98A2B3] font-medium truncate">
+              {t.dashboard.pendingReview}
+            </div>
+            <div
+              className="text-2xl font-bold text-[#F5F7FA] tabular-nums mt-1"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              {loading ? "—" : stats.pending}
+            </div>
           </div>
-          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.tasks}</span>
+          <Clock className="w-5 h-5 text-[#E5A93B] shrink-0" strokeWidth={1.8} />
         </Link>
+      </section>
 
-        <Link
-          to="/wallet"
-          onClick={() => tgHaptics.selection()}
-          className="card-glass-dark p-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 hover:border-amber-400/40 transition active:scale-95 group shadow-lg"
-        >
-          <div className="w-11 h-11 rounded-xl bg-amber-500/15 flex items-center justify-center group-hover:scale-105 transition-transform">
-            <img
-              src={ASSETS_3D.walletCoins}
-              alt="3D Wallet"
-              className="w-8 h-8 object-contain drop-shadow-sm"
-            />
+      {/* Daily Check-In Row */}
+      <section className="surface-card p-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#3B82F6] shrink-0">
+            <CalendarCheck2 className="w-[18px] h-[18px]" strokeWidth={1.85} />
           </div>
-          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.withdraw}</span>
-        </Link>
-
-        <Link
-          to="/referrals"
-          onClick={() => tgHaptics.selection()}
-          className="card-glass-dark p-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 hover:border-purple-400/40 transition active:scale-95 group shadow-lg"
-        >
-          <div className="w-11 h-11 rounded-xl bg-purple-500/15 flex items-center justify-center group-hover:scale-105 transition-transform">
-            <img
-              src={ASSETS_3D.communityUsers}
-              alt="3D Friends"
-              className="w-8 h-8 object-contain drop-shadow-sm"
-            />
-          </div>
-          <span className="text-xs font-bold text-white tracking-tight truncate max-w-full">{t.dashboard.friends}</span>
-        </Link>
-      </div>
-
-      {/* Daily Check-In Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#0369a1] via-[#1d4ed8] to-[#2563eb] p-3.5 flex items-center justify-between border border-sky-400/30 shadow-lg">
-        <div className="absolute right-16 top-2 text-sky-200/40 text-xs select-none">✦</div>
-        <div className="absolute right-24 bottom-2 text-sky-200/40 text-[10px] select-none">✦</div>
-
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#0284c7]/30 border border-sky-400/40 flex items-center justify-center shadow-inner shrink-0">
-            <img
-              src={ASSETS_3D.calendarCheck}
-              alt="3D Calendar"
-              className="w-9 h-9 object-contain drop-shadow-md"
-            />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-white">{t.dashboard.dailyCheckIn}</h3>
-              <span className="bg-amber-400/20 text-amber-300 border border-amber-400/30 text-[11px] font-extrabold px-2 py-0.5 rounded-md tabular-nums">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap text-sm">
+              <h3 className="font-semibold text-[#F5F7FA] tracking-[-0.01em]">
+                {t.dashboard.dailyCheckIn}
+              </h3>
+              <span className="text-[#667085]" aria-hidden="true">·</span>
+              <span className="text-xs font-semibold text-[#22C58B] tabular-nums">
                 +{dailyPts.toLocaleString("en-US")} {dailyPts === 1 ? t.dashboard.coinSingular : t.dashboard.coinPlural}
               </span>
             </div>
-            <p className="text-[11px] text-sky-100/80 mt-0.5 tabular-nums">
+            <p className="text-xs text-[#98A2B3] mt-0.5 truncate tabular-nums">
               {dailyEnabled
                 ? t.dashboard.dailySubActive(dailyPts.toLocaleString("en-US"))
                 : t.dashboard.dailySubPaused}
@@ -318,8 +348,10 @@ export function Dashboard() {
           type="button"
           onClick={handleClaimDaily}
           disabled={!dailyEnabled || dailyClaimed || isClaiming}
-          className={`btn-cyan-glow min-h-[44px] px-5 py-2 rounded-xl text-xs font-extrabold text-white shrink-0 shadow-lg flex items-center justify-center gap-1.5 ${
-            !dailyEnabled || dailyClaimed || isClaiming ? "opacity-60 cursor-not-allowed" : "hover:brightness-110 active:scale-95"
+          className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold shrink-0 flex items-center justify-center gap-1.5 transition cursor-pointer ${
+            !dailyEnabled || dailyClaimed || isClaiming
+              ? "bg-[#181C23] text-[#667085] border border-white/[0.06] cursor-not-allowed"
+              : "btn-primary"
           }`}
         >
           {isClaiming ? (
@@ -327,65 +359,67 @@ export function Dashboard() {
               <PayvoraSpinner size="xs" />
               <span>{t.dashboard.claiming}</span>
             </>
-          ) : !dailyEnabled ? t.dashboard.paused : dailyClaimed ? t.dashboard.claimed : t.dashboard.claim}
+          ) : !dailyEnabled ? (
+            t.dashboard.paused
+          ) : dailyClaimed ? (
+            t.dashboard.claimed
+          ) : (
+            t.dashboard.claim
+          )}
         </button>
-      </div>
+      </section>
 
-      {/* Featured Partner Offerwalls Section */}
-      <div className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-1.5">
-            <span className="text-[#38bdf8] text-base">⭐</span>
-            <span className="text-base font-bold text-white tracking-tight">{t.dashboard.partnerOfferwalls}</span>
-          </div>
+      {/* Partner Offerwalls Section */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <h2
+            className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {t.dashboard.partnerOfferwalls}
+          </h2>
           <Link
             to="/offerwall"
             onClick={() => tgHaptics.selection()}
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="text-xs font-bold text-[#38bdf8] hover:text-sky-300 flex items-center gap-0.5 min-h-[44px]"
+            className="text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] flex items-center gap-0.5 min-h-[36px] transition-colors"
           >
             <span>{t.dashboard.viewPartners}</span>
-            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+            <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
           <Link
             to="/offerwall?category=surveys"
             onClick={() => tgHaptics.selection()}
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="card-glow-blue p-4 rounded-2xl relative overflow-hidden flex flex-col justify-between cursor-pointer group hover:border-sky-400/50 transition-all active:scale-98"
+            className="p-4 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors"
           >
-            <div className="absolute -right-2 -bottom-2 opacity-15 pointer-events-none">
-              <img src={ASSETS_3D.surveyPencil} alt="" className="w-20 h-20 object-contain" />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="w-10 h-10 rounded-xl bg-sky-500/20 flex items-center justify-center border border-sky-500/30 shadow-sm">
-                  <img src={ASSETS_3D.surveyPencil} alt="Surveys" className="w-7 h-7 object-contain" />
-                </div>
-                <span className="text-[10px] font-extrabold text-sky-300 uppercase tracking-wider">
-                  {t.dashboard.surveysBadge}
-                </span>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
+                <ClipboardList className="w-[18px] h-[18px]" strokeWidth={1.85} />
               </div>
-
-              <h4 className="text-sm font-bold text-white group-hover:text-[#38bdf8] transition-colors">
-                {t.dashboard.paidSurveys}
-              </h4>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {t.dashboard.paidSurveysDesc}
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-sm">
+                  <h4 className="font-semibold text-[#F5F7FA] truncate">
+                    {t.dashboard.paidSurveys}
+                  </h4>
+                  <span className="text-[#667085]" aria-hidden="true">·</span>
+                  <span className="text-[11px] font-medium text-[#98A2B3] shrink-0">
+                    {t.dashboard.surveysBadge}
+                  </span>
+                </div>
+                <p className="text-xs text-[#98A2B3] mt-0.5 truncate">
+                  {t.dashboard.paidSurveysDesc}
+                </p>
+              </div>
             </div>
-
-            <div className="text-xs font-extrabold text-emerald-400 flex items-center gap-1 mt-3">
-              <span>{t.dashboard.openSurveyWalls}</span>
-              <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
-            </div>
+            <ChevronRight className="w-4 h-4 text-[#667085] shrink-0 rtl:rotate-180" />
           </Link>
 
           <Link
@@ -394,86 +428,43 @@ export function Dashboard() {
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="card-glow-purple p-4 rounded-2xl relative overflow-hidden flex flex-col justify-between cursor-pointer group hover:border-purple-400/50 transition-all active:scale-98"
+            className="p-4 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors"
           >
-            <div className="absolute -right-2 -bottom-2 opacity-15 pointer-events-none">
-              <img src={ASSETS_3D.gameController} alt="" className="w-20 h-20 object-contain" />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-500/20 flex items-center justify-center border border-purple-500/30 shadow-sm">
-                  <img src={ASSETS_3D.gameController} alt="Games" className="w-7 h-7 object-contain" />
-                </div>
-                <span className="text-[10px] font-extrabold text-purple-300 uppercase tracking-wider">
-                  {t.dashboard.gamesAppsBadge}
-                </span>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
+                <Gamepad2 className="w-[18px] h-[18px]" strokeWidth={1.85} />
               </div>
-
-              <h4 className="text-sm font-bold text-white group-hover:text-[#c084fc] transition-colors">
-                {t.dashboard.offerPartners}
-              </h4>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                {t.dashboard.offerPartnersDesc}
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-sm">
+                  <h4 className="font-semibold text-[#F5F7FA] truncate">
+                    {t.dashboard.offerPartners}
+                  </h4>
+                  <span className="text-[#667085]" aria-hidden="true">·</span>
+                  <span className="text-[11px] font-medium text-[#98A2B3] shrink-0">
+                    {t.dashboard.gamesAppsBadge}
+                  </span>
+                </div>
+                <p className="text-xs text-[#98A2B3] mt-0.5 truncate">
+                  {t.dashboard.offerPartnersDesc}
+                </p>
+              </div>
             </div>
-
-            <div className="text-xs font-extrabold text-emerald-400 flex items-center gap-1 mt-3">
-              <span>{t.dashboard.openOfferwalls}</span>
-              <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
-            </div>
+            <ChevronRight className="w-4 h-4 text-[#667085] shrink-0 rtl:rotate-180" />
           </Link>
         </div>
-      </div>
+      </section>
 
-      {/* Stats Row */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="card-glass-dark p-3.5 rounded-2xl flex items-center justify-between relative overflow-hidden">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 text-[#34d399] flex items-center justify-center border border-emerald-500/20 shrink-0">
-              <CheckCircle className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400 font-medium">{t.dashboard.approvedTasks}</div>
-              <div className="text-xl font-black text-white tabular-nums">
-                {loading ? "-" : stats.completed}
-              </div>
-            </div>
-          </div>
-          <TrendingUp className="w-6 h-6 text-sky-500/30" />
-        </div>
-
-        <div className="card-glass-dark p-3.5 rounded-2xl flex items-center justify-between relative overflow-hidden">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-[#fbbf24] flex items-center justify-center border border-amber-500/20 shrink-0">
-              <Clock className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="text-[11px] text-slate-400 font-medium">{t.dashboard.pendingReview}</div>
-              <div className="text-xl font-black text-white tabular-nums">
-                {loading ? "-" : stats.pending}
-              </div>
-            </div>
-          </div>
-          <Clock className="w-6 h-6 text-slate-600/30" />
-        </div>
-      </div>
-
-      {/* Invite Friends & Earn Banner */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#4c1d95] via-[#3b0764] to-[#1e1b4b] border border-purple-500/30 p-4 flex items-center justify-between shadow-xl gap-2">
-        <div className="absolute left-1/3 top-2 text-purple-300/40 text-xs">✦</div>
-
+      {/* Referral Invite Row */}
+      <section className="surface-card p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <img
-            src={ASSETS_3D.giftPurple}
-            alt="3D Purple Gift Box"
-            className="w-13 h-13 object-contain drop-shadow-[0_8px_16px_rgba(168,85,247,0.5)] shrink-0"
-          />
+          <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#22C58B] shrink-0">
+            <Gift className="w-[18px] h-[18px]" strokeWidth={1.85} />
+          </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-white tracking-tight">
+            <h3 className="text-sm font-semibold text-[#F5F7FA] tracking-[-0.01em] truncate">
               {t.dashboard.inviteTitle}
             </h3>
-            <p className="text-[11px] text-purple-200/80 mt-0.5">
+            <p className="text-xs text-[#98A2B3] mt-0.5 truncate">
               {runtimeConfig.referralActive
                 ? t.dashboard.inviteBonus(referralPct)
                 : t.dashboard.inviteFallback}
@@ -484,12 +475,12 @@ export function Dashboard() {
         <Link
           to="/referrals"
           onClick={() => tgHaptics.selection()}
-          className="bg-white hover:bg-slate-100 text-slate-950 font-extrabold text-xs min-h-[44px] px-4 py-2 rounded-xl shadow-lg flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+          className="btn-secondary min-h-[40px] px-3.5 rounded-xl text-xs flex items-center gap-1 shrink-0 whitespace-nowrap"
         >
           <span>{t.dashboard.inviteNow}</span>
-          <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+          <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
         </Link>
-      </div>
+      </section>
 
       <TelegramModal
         isOpen={modalState.isOpen}

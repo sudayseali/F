@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { Bot, ExternalLink, Headphones, Send, ShieldCheck, X } from "lucide-react";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics } from "../lib/telegram";
-import { ASSETS_3D } from "../lib/assets";
 import { formatLocaleDate } from "../lib/utils";
 import { useTelegram } from "../contexts/TelegramContext";
 import { useAlerts } from "../contexts/AlertsContext";
@@ -56,14 +55,14 @@ function buildAutoSubject(topicLabel: string, message: string): string {
 }
 
 export function SupportBotAvatar({ size = "sm" }: { size?: "sm" | "md" }) {
-  const dim = size === "md" ? "w-10 h-10" : "w-8 h-8";
-  const iconDim = size === "md" ? "w-5 h-5" : "w-4 h-4";
+  const dim = size === "md" ? "w-9 h-9" : "w-8 h-8";
+  const iconDim = size === "md" ? "w-4.5 h-4.5" : "w-4 h-4";
   return (
     <div
       aria-hidden="true"
-      className={`${dim} rounded-full shrink-0 bg-gradient-to-br from-[#0284c7] via-[#0ea5e9] to-[#4f46e5] border border-sky-300/35 flex items-center justify-center text-white shadow-md shadow-sky-900/40`}
+      className={`${dim} rounded-xl shrink-0 bg-[#181C23] border border-white/[0.1] flex items-center justify-center text-[#F5F7FA]`}
     >
-      <Bot className={iconDim} strokeWidth={2.2} />
+      <Bot className={iconDim} strokeWidth={1.9} />
     </div>
   );
 }
@@ -79,7 +78,6 @@ export function SupportChatDrawer() {
   const botCopy = useMemo(() => getSupportBotCopy(lang), [lang]);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [iconFallback, setIconFallback] = useState(false);
   const [topic, setTopic] = useState<SupportTopicKey>("general");
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
@@ -150,7 +148,6 @@ export function SupportChatDrawer() {
       setSessionBubbles((prev) =>
         prev.filter((bubble) => !bubble.reference || !fetchedRefs.has(bubble.reference))
       );
-      // Show oldest-to-newest inside the chat thread (capped to recent 12 so the drawer stays snappy)
       setTickets(list.slice(0, 12).reverse());
     } catch {
       // Soft failure so chat composer stays ready
@@ -260,27 +257,17 @@ export function SupportChatDrawer() {
 
   return (
     <>
-      {/* Subtle compact floating Support launcher anchored inside the app column above bottom nav */}
+      {/* Compact matte floating Support launcher anchored inside the app column above bottom nav */}
       {!isOpen && !isAlertsOpen && (
-        <div className="fixed bottom-[78px] left-1/2 -translate-x-1/2 w-full max-w-md md:max-w-2xl pointer-events-none z-30 px-4 flex justify-end rtl:justify-start">
+        <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 w-full max-w-lg md:max-w-2xl pointer-events-none z-30 px-4 flex justify-end rtl:justify-start">
           <button
             type="button"
             onClick={handleOpen}
             aria-label={botCopy.openAria}
             title={t.support.title}
-            className="pointer-events-auto w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#0b1733]/95 border border-sky-400/45 shadow-[0_8px_24px_rgba(2,132,199,0.35)] hover:border-sky-300 active:scale-95 transition-all duration-150 flex items-center justify-center backdrop-blur-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 cursor-pointer"
+            className="pointer-events-auto w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#181C23] border border-white/[0.14] text-[#F5F7FA] hover:bg-[#1E232C] active:scale-95 transition flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 cursor-pointer"
           >
-            {iconFallback ? (
-              <Headphones className="w-5 h-5 text-sky-300" />
-            ) : (
-              <img
-                src={ASSETS_3D.supportHeadset}
-                alt={t.support.title}
-                referrerPolicy="no-referrer"
-                onError={() => setIconFallback(true)}
-                className="w-7 h-7 object-contain drop-shadow-[0_2px_6px_rgba(56,189,248,0.5)]"
-              />
-            )}
+            <Headphones className="w-5 h-5" strokeWidth={1.9} />
           </button>
         </div>
       )}
@@ -300,7 +287,7 @@ export function SupportChatDrawer() {
               exit={{ opacity: 0 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
               onClick={() => setIsOpen(false)}
-              className="fixed inset-0 bg-black/65 backdrop-blur-sm"
+              className="fixed inset-0 bg-black/70"
             />
 
             {/* Bottom-Sheet Chat Panel */}
@@ -309,22 +296,25 @@ export function SupportChatDrawer() {
               animate={prefersReducedMotion ? { opacity: 1 } : { y: 0, opacity: 1 }}
               exit={prefersReducedMotion ? { opacity: 0 } : { y: "100%", opacity: 0.96 }}
               transition={{ duration: prefersReducedMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-md md:max-w-2xl h-[82vh] max-h-[680px] rounded-t-3xl bg-[#070f22] border-t border-x border-white/10 shadow-2xl flex flex-col overflow-hidden"
+              className="relative z-10 w-full max-w-lg md:max-w-2xl h-[82vh] max-h-[680px] rounded-t-2xl bg-[#12151A] border-t border-x border-white/[0.08] flex flex-col overflow-hidden"
             >
               {/* Drag Handle */}
               <div className="pt-2.5 pb-1 flex justify-center shrink-0">
-                <div className="w-10 h-1 rounded-full bg-white/15" />
+                <div className="w-9 h-1 rounded-full bg-white/[0.12]" />
               </div>
 
               {/* Header */}
-              <div className="px-4 py-2.5 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
+              <div className="px-4 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <SupportBotAvatar size="md" />
                   <div className="min-w-0">
-                    <h2 className="text-sm font-extrabold text-white tracking-tight truncate">
+                    <h2
+                      className="text-sm font-semibold text-[#F5F7FA] tracking-tight truncate"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
                       {botCopy.botName}
                     </h2>
-                    <p className="text-[11px] text-slate-400 truncate">
+                    <p className="text-xs text-[#94A3B8] truncate">
                       {botCopy.chatSubtitle}
                     </p>
                   </div>
@@ -338,16 +328,16 @@ export function SupportChatDrawer() {
                       setIsOpen(false);
                       navigate("/support");
                     }}
-                    className="min-h-[40px] px-2.5 rounded-xl text-[11px] font-semibold text-sky-300 hover:bg-sky-500/10 transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                    className="min-h-[40px] px-2.5 rounded-lg text-xs font-medium text-[#94A3B8] hover:text-[#F5F7FA] hover:bg-white/[0.05] transition inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
                   >
                     <span>{botCopy.allTicketsBtn}</span>
-                    <ExternalLink className="w-3 h-3" />
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setIsOpen(false)}
                     aria-label={botCopy.closeAria}
-                    className="min-w-[44px] min-h-[44px] rounded-xl text-slate-400 hover:text-white hover:bg-white/[0.06] flex items-center justify-center transition cursor-pointer"
+                    className="min-w-[44px] min-h-[44px] rounded-xl text-[#94A3B8] hover:text-[#F5F7FA] hover:bg-white/[0.05] flex items-center justify-center transition cursor-pointer"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -360,12 +350,12 @@ export function SupportChatDrawer() {
                 <div className="flex items-start gap-2.5 max-w-[92%]">
                   <SupportBotAvatar size="sm" />
                   <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                      <span className="font-bold text-sky-300">{botCopy.botName}</span>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                      <span className="font-medium text-[#CBD5E1]">{botCopy.botName}</span>
                       <span aria-hidden="true">·</span>
                       <span>{botCopy.justNow}</span>
                     </div>
-                    <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#0f1c38] border border-white/[0.08] text-[13px] text-slate-100 leading-relaxed select-text">
+                    <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#181C23] border border-white/[0.07] text-[13px] text-[#F5F7FA] leading-relaxed select-text">
                       {botCopy.welcomeMessage(user.first_name)}
                     </div>
                   </div>
@@ -384,10 +374,10 @@ export function SupportChatDrawer() {
                         {/* User message */}
                         <div className="flex justify-end">
                           <div className="max-w-[85%] space-y-1 flex flex-col items-end">
-                            <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md rtl:rounded-tr-2xl rtl:rounded-tl-md bg-gradient-to-br from-[#0284c7] to-[#1d4ed8] text-[13px] text-white leading-relaxed whitespace-pre-wrap break-words select-text shadow-sm">
+                            <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md rtl:rounded-tr-2xl rtl:rounded-tl-md bg-[#F5F7FA] text-[#0B0D10] text-[13px] font-medium leading-relaxed whitespace-pre-wrap break-words select-text">
                               {ticket.message}
                             </div>
-                            <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                            <div className="text-[11px] text-[#64748B] font-mono tabular-nums">
                               {ticket.reference} · {catLabel} ·{" "}
                               {formatLocaleDate(ticket.created_at, lang)}
                             </div>
@@ -398,12 +388,12 @@ export function SupportChatDrawer() {
                         <div className="flex items-start gap-2.5 max-w-[92%]">
                           <SupportBotAvatar size="sm" />
                           <div className="min-w-0 space-y-1">
-                            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                              <span className="font-bold text-sky-300">{botCopy.botName}</span>
+                            <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                              <span className="font-medium text-[#CBD5E1]">{botCopy.botName}</span>
                               <span aria-hidden="true">·</span>
                               <span>{botCopy.autoReplyMeta}</span>
                             </div>
-                            <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#0f1c38] border border-white/[0.08] text-[13px] text-slate-200 leading-relaxed select-text">
+                            <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#181C23] border border-white/[0.07] text-[13px] text-[#CBD5E1] leading-relaxed select-text">
                               {botCopy.encouragingReply(ticket.reference, topicKey)}
                             </div>
                           </div>
@@ -414,13 +404,13 @@ export function SupportChatDrawer() {
                           <div className="flex items-start gap-2.5 max-w-[92%]">
                             <div
                               aria-hidden="true"
-                              className="w-8 h-8 rounded-full shrink-0 bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300"
+                              className="w-8 h-8 rounded-xl shrink-0 bg-[#22C58B]/10 border border-[#22C58B]/25 flex items-center justify-center text-[#22C58B]"
                             >
                               <ShieldCheck className="w-4 h-4" />
                             </div>
                             <div className="min-w-0 space-y-1">
-                              <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                                <span className="font-bold text-emerald-300">
+                              <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                                <span className="font-medium text-[#22C58B]">
                                   {botCopy.adminName}
                                 </span>
                                 {ticket.replied_at && (
@@ -432,7 +422,7 @@ export function SupportChatDrawer() {
                                   </>
                                 )}
                               </div>
-                              <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-emerald-500/10 border border-emerald-400/25 text-[13px] text-slate-100 leading-relaxed whitespace-pre-wrap break-words select-text">
+                              <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#22C58B]/[0.07] border border-[#22C58B]/20 text-[13px] text-[#F5F7FA] leading-relaxed whitespace-pre-wrap break-words select-text">
                                 {ticket.admin_reply}
                               </div>
                             </div>
@@ -447,10 +437,10 @@ export function SupportChatDrawer() {
                   item.role === "user" ? (
                     <div key={item.id} className="flex justify-end">
                       <div className="max-w-[85%] space-y-1 flex flex-col items-end">
-                        <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md rtl:rounded-tr-2xl rtl:rounded-tl-md bg-gradient-to-br from-[#0284c7] to-[#1d4ed8] text-[13px] text-white leading-relaxed whitespace-pre-wrap break-words select-text shadow-sm">
+                        <div className="px-3.5 py-2.5 rounded-2xl rounded-tr-md rtl:rounded-tr-2xl rtl:rounded-tl-md bg-[#F5F7FA] text-[#0B0D10] text-[13px] font-medium leading-relaxed whitespace-pre-wrap break-words select-text">
                           {item.text}
                         </div>
-                        <div className="text-[11px] text-slate-400 font-mono tabular-nums">
+                        <div className="text-[11px] text-[#64748B] font-mono tabular-nums">
                           {item.reference ? `${item.reference} · ` : ""}
                           {botCopy.justNow}
                         </div>
@@ -460,12 +450,12 @@ export function SupportChatDrawer() {
                     <div key={item.id} className="flex items-start gap-2.5 max-w-[92%]">
                       <SupportBotAvatar size="sm" />
                       <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                          <span className="font-bold text-sky-300">{botCopy.botName}</span>
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                          <span className="font-medium text-[#CBD5E1]">{botCopy.botName}</span>
                           <span aria-hidden="true">·</span>
                           <span>{botCopy.autoReplyMeta}</span>
                         </div>
-                        <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#0f1c38] border border-sky-400/25 text-[13px] text-slate-100 leading-relaxed select-text">
+                        <div className="px-3.5 py-2.5 rounded-2xl rounded-tl-md rtl:rounded-tl-2xl rtl:rounded-tr-md bg-[#181C23] border border-white/[0.1] text-[13px] text-[#F5F7FA] leading-relaxed select-text">
                           {item.text}
                         </div>
                       </div>
@@ -478,13 +468,13 @@ export function SupportChatDrawer() {
                   <div className="flex items-start gap-2.5 max-w-[85%]">
                     <SupportBotAvatar size="sm" />
                     <div className="space-y-1">
-                      <span className="block text-[11px] font-bold text-sky-300">
+                      <span className="block text-[11px] font-medium text-[#94A3B8]">
                         {botCopy.typingLabel}
                       </span>
-                      <div className="px-4 py-3 rounded-2xl rounded-tl-md bg-[#0f1c38] border border-white/[0.08] inline-flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-sky-300 animate-bounce [animation-delay:0ms]" />
-                        <span className="w-1.5 h-1.5 rounded-full bg-sky-300 animate-bounce [animation-delay:120ms]" />
-                        <span className="w-1.5 h-1.5 rounded-full bg-sky-300 animate-bounce [animation-delay:240ms]" />
+                      <div className="px-4 py-3 rounded-2xl rounded-tl-md bg-[#181C23] border border-white/[0.07] inline-flex items-center gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#94A3B8] animate-bounce [animation-delay:0ms]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#94A3B8] animate-bounce [animation-delay:120ms]" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#94A3B8] animate-bounce [animation-delay:240ms]" />
                       </div>
                     </div>
                   </div>
@@ -494,9 +484,8 @@ export function SupportChatDrawer() {
               </div>
 
               {/* Topic Selector + Composer */}
-              <div className="border-t border-white/[0.08] bg-[#050b18] px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2 shrink-0">
-                {/* Smart interactive topic tabs */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              <div className="border-t border-white/[0.06] bg-[#0B0D10] px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-2.5 shrink-0">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                   {TOPICS.map((item) => {
                     const active = topic === item;
                     return (
@@ -507,10 +496,10 @@ export function SupportChatDrawer() {
                           tgHaptics.selection();
                           setTopic(item);
                         }}
-                        className={`shrink-0 px-3 py-1.5 rounded-lg text-[11px] font-semibold border transition whitespace-nowrap cursor-pointer ${
+                        className={`shrink-0 px-3 py-1.5 rounded-lg text-xs font-medium border transition whitespace-nowrap cursor-pointer ${
                           active
-                            ? "bg-sky-500/20 border-sky-400/60 text-sky-300"
-                            : "bg-white/[0.03] border-white/[0.08] text-slate-400 hover:text-slate-200"
+                            ? "bg-[#1E232C] border-white/[0.16] text-[#F5F7FA]"
+                            : "bg-transparent border-white/[0.07] text-[#94A3B8] hover:text-[#F5F7FA]"
                         }`}
                       >
                         {t.support.topics[item]}
@@ -520,7 +509,7 @@ export function SupportChatDrawer() {
                 </div>
 
                 {errorMsg && (
-                  <p className="text-[11px] font-medium text-red-300 px-1" role="alert">
+                  <p className="text-xs font-medium text-[#E55B65] px-1" role="alert">
                     {errorMsg}
                   </p>
                 )}
@@ -542,16 +531,16 @@ export function SupportChatDrawer() {
                       }
                     }}
                     placeholder={botCopy.composerPlaceholder}
-                    className="flex-1 min-h-[44px] max-h-[110px] px-3.5 py-2.5 rounded-2xl bg-[#0b1329] border border-white/10 focus:border-sky-400/70 focus:outline-none text-sm text-white placeholder:text-slate-500 resize-none select-text leading-snug"
+                    className="flex-1 min-h-[44px] max-h-[110px] px-3.5 py-2.5 rounded-xl bg-[#12151A] border border-white/[0.09] focus:border-white/25 focus:outline-none text-sm text-[#F5F7FA] placeholder:text-[#64748B] resize-none select-text leading-snug"
                   />
                   <button
                     type="submit"
                     disabled={sending || draft.trim().length === 0}
                     aria-label={botCopy.sendAria}
-                    className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-2xl btn-cyan-glow text-white flex items-center justify-center shrink-0 transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    className="btn-primary w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center shrink-0 transition disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     {sending ? (
-                      <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      <span className="w-4 h-4 border-2 border-[#0B0D10]/25 border-t-[#0B0D10] rounded-full animate-spin" />
                     ) : (
                       <Send className="w-4 h-4 rtl:-scale-x-100" />
                     )}

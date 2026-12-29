@@ -1,10 +1,9 @@
-import { Copy, Share2, CheckCircle2, ArrowLeft, Coins, Clock } from "lucide-react";
+import { Copy, Share2, Check, ArrowLeft, Coins, Clock, Users } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { supabase } from "../lib/supabase";
 import { useNavigate } from "react-router-dom";
 import { tgHaptics, openTgLink, tgBackButton } from "../lib/telegram";
-import { ASSETS_3D } from "../lib/assets";
 import { PayvoraLoadingState } from "../components";
 import { APP_CONFIG } from "../config/appConfig";
 import { COINS_PER_USD, copyTextToClipboard, formatCoins, formatLocaleDate } from "../lib/utils";
@@ -114,105 +113,102 @@ export function Referrals() {
   const hasMoreReferrals = referrals.length > visibleCount;
 
   return (
-    <div className="space-y-4 pb-6">
-      {/* Top Back Nav */}
+    <div className="space-y-5 pb-4">
       <button
         type="button"
         onClick={() => {
           tgHaptics.impact("light");
           navigate(-1);
         }}
-        className="min-h-[44px] flex items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+        className="min-h-[40px] flex items-center gap-1.5 text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         <span>{t.common.back}</span>
       </button>
 
-      {/* Hero Invite Card */}
-      <div className="relative rounded-3xl bg-gradient-to-r from-[#4c1d95] via-[#3b0764] to-[#1e1b4b] border border-purple-500/40 p-5 text-center shadow-2xl overflow-hidden">
-        <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/20 rounded-full blur-2xl pointer-events-none" />
-
-        <div className="mx-auto mb-2 flex justify-center">
-          <div className="w-16 h-16 rounded-full bg-purple-500/30 border border-purple-400/40 flex items-center justify-center shadow-inner">
-            <img
-              src={ASSETS_3D.giftBox}
-              alt="3D Purple Gift Box"
-              className="w-12 h-12 object-contain drop-shadow-[0_8px_16px_rgba(168,85,247,0.55)]"
-            />
-          </div>
+      {/* Invite Summary */}
+      <section className="space-y-4">
+        <div className="space-y-1.5">
+          <h1
+            className="text-2xl font-bold text-[#F5F7FA] tracking-[-0.025em]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {t.referrals.inviteTitle}
+          </h1>
+          <p className="text-[13px] text-[#98A2B3] leading-relaxed">
+            {runtimeConfig.referralActive
+              ? t.referrals.inviteDesc(runtimeConfig.referralBonusPercent)
+              : t.referrals.invitePausedDesc}
+          </p>
         </div>
 
-        <h2 className="text-xl font-black text-white tracking-tight mb-1">
-          {t.referrals.inviteTitle}
-        </h2>
-        <p className="text-xs text-purple-200/90 max-w-xs mx-auto mb-4 leading-relaxed">
-          {runtimeConfig.referralActive
-            ? t.referrals.inviteDesc(runtimeConfig.referralBonusPercent)
-            : t.referrals.invitePausedDesc}
-        </p>
-
-        {/* Share buttons */}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={shareToTelegram}
-            className="flex-1 min-h-[44px] py-3 px-4 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg transition active:scale-98 flex items-center justify-center gap-2"
-          >
-            <Share2 className="w-4 h-4" />
-            <span>{t.referrals.inviteFriendsBtn}</span>
-          </button>
-
+        <div className="surface-card p-3 flex items-center justify-between gap-2">
+          <span className="text-xs font-mono text-[#98A2B3] truncate select-all px-1">
+            {refLink}
+          </span>
           <button
             type="button"
             onClick={copyToClipboard}
-            className="min-h-[44px] py-3 px-4 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs border border-white/15 transition active:scale-98 flex items-center justify-center gap-1.5"
+            className="btn-secondary min-h-[38px] px-3 rounded-lg text-xs shrink-0 flex items-center gap-1.5 cursor-pointer"
           >
             {copied ? (
               <>
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span className="text-emerald-400">{t.common.copied}</span>
+                <Check className="w-3.5 h-3.5 text-[#22C58B]" />
+                <span className="text-[#22C58B]">{t.common.copied}</span>
               </>
             ) : (
               <>
-                <Copy className="w-4 h-4 text-purple-200" />
+                <Copy className="w-3.5 h-3.5" />
                 <span>{t.referrals.copyLinkBtn}</span>
               </>
             )}
           </button>
         </div>
-      </div>
 
-      {/* Offerwall & Task Referral Stats */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="card-glass-dark p-3.5 rounded-2xl">
-          <div className="text-[11px] text-slate-400 font-medium mb-0.5">{t.referrals.friendsInvited}</div>
-          <div className="text-2xl font-black text-white tabular-nums">{referrals.length}</div>
-        </div>
+        <button
+          type="button"
+          onClick={shareToTelegram}
+          className="btn-primary w-full min-h-[46px] rounded-xl text-sm flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Share2 className="w-4 h-4" />
+          <span>{t.referrals.inviteFriendsBtn}</span>
+        </button>
+      </section>
 
-        <div className="card-glass-dark p-3.5 rounded-2xl">
-          <div className="text-[11px] text-slate-400 font-medium mb-0.5">{t.referrals.offerwallCommission}</div>
-          <div className="flex items-center gap-1.5 text-xl sm:text-2xl font-black text-emerald-400 tabular-nums">
-            <img
-              src={ASSETS_3D.starCoin}
-              alt="Coins"
-              className="w-5 h-5 object-contain shrink-0 drop-shadow-[0_2px_8px_rgba(251,191,36,0.45)]"
-            />
-            <span className="truncate">{formatCoins(combinedEarnedUsd)}</span>
+      {/* Stats Strip */}
+      <section className="surface-card grid grid-cols-2 divide-x divide-white/[0.06] rtl:divide-x-reverse overflow-hidden">
+        <div className="p-4">
+          <div className="text-xs text-[#98A2B3] font-medium">{t.referrals.friendsInvited}</div>
+          <div
+            className="text-2xl font-bold text-[#F5F7FA] tabular-nums mt-1"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {referrals.length}
           </div>
         </div>
-      </div>
+
+        <div className="p-4">
+          <div className="text-xs text-[#98A2B3] font-medium">{t.referrals.offerwallCommission}</div>
+          <div
+            className="text-2xl font-bold text-[#22C58B] tabular-nums mt-1 truncate"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            {formatCoins(combinedEarnedUsd)}
+          </div>
+        </div>
+      </section>
 
       {(summary.fractionalRemainderUsd >= 0.000001 || summary.pendingUsd > 0) && (
-        <div className="card-glass-dark px-3.5 py-2.5 rounded-2xl space-y-1.5 border border-amber-400/15">
+        <div className="surface-card px-4 py-3 space-y-1.5 text-xs">
           {summary.fractionalRemainderUsd >= 0.000001 && (
-            <div className="flex items-center gap-2 text-[11px] text-amber-300 font-medium">
-              <Coins className="w-3.5 h-3.5 shrink-0 text-amber-400" />
+            <div className="flex items-center gap-2 text-[#E5A93B]">
+              <Coins className="w-3.5 h-3.5 shrink-0" />
               <span>{t.referrals.accruingRemainder(formatSubCoins(summary.fractionalRemainderUsd))}</span>
             </div>
           )}
           {summary.pendingUsd > 0 && (
-            <div className="flex items-center gap-2 text-[11px] text-sky-300 font-medium">
-              <Clock className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+            <div className="flex items-center gap-2 text-[#98A2B3]">
+              <Clock className="w-3.5 h-3.5 shrink-0 text-[#3B82F6]" />
               <span>{t.referrals.pendingAdvBonus(formatCoins(summary.pendingUsd))}</span>
             </div>
           )}
@@ -220,91 +216,73 @@ export function Referrals() {
       )}
 
       {/* Friends List */}
-      <div className="card-glass-dark p-4 space-y-3 rounded-2xl">
-        <h3 className="text-xs font-bold text-white tracking-tight">
+      <section className="space-y-2.5">
+        <h2
+          className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em] px-0.5"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
           {t.referrals.myReferralsTitle(referrals.length)}
-        </h3>
+        </h2>
 
         {loading ? (
-          <PayvoraLoadingState message={t.referrals.loadingReferrals} size="md" className="py-6" />
+          <PayvoraLoadingState message={t.referrals.loadingReferrals} size="md" className="py-8" />
         ) : referrals.length === 0 ? (
-          <div className="py-8 text-center space-y-2">
-            <img
-              src={ASSETS_3D.communityUsers}
-              alt="Community"
-              className="w-16 h-16 object-contain mx-auto drop-shadow-md"
-            />
-            <p className="text-xs text-slate-400 max-w-xs mx-auto">
+          <div className="surface-card p-8 text-center space-y-2">
+            <Users className="w-6 h-6 text-[#667085] mx-auto" strokeWidth={1.75} />
+            <p className="text-xs text-[#98A2B3] max-w-xs mx-auto leading-relaxed">
               {t.referrals.noReferralsYet}
             </p>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
             {visibleReferrals.map((ref) => {
               const earnedUsd = Number(ref.total_commission_earned || 0);
               const hasEarned = earnedUsd > 0;
               return (
-                <div
-                  key={ref.id}
-                  className="p-3 rounded-xl bg-[#0c162e] border border-white/5 flex items-center justify-between gap-2.5"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-purple-500/20 text-[#c084fc] flex items-center justify-center font-bold text-xs shrink-0">
+                <div key={ref.id} className="p-4 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-[#181C23] border border-white/[0.07] text-[#F5F7FA] flex items-center justify-center font-semibold text-xs shrink-0">
                       {(ref.referred?.first_name || "U")[0]}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white truncate">
+                      <div className="text-[13px] font-semibold text-[#F5F7FA] truncate">
                         {ref.referred?.first_name || "Telegram User"}
                         {ref.referred?.username ? (
-                          <span className="ml-1.5 font-medium text-slate-400">@{ref.referred.username}</span>
+                          <span className="ml-1.5 font-normal text-[#667085]">@{ref.referred.username}</span>
                         ) : null}
                       </div>
-                      <div className="text-[11px] text-slate-400">
+                      <div className="text-[11px] text-[#667085] mt-0.5">
                         {t.referrals.joinedDate(formatLocaleDate(ref.created_at, lang))}
                       </div>
                     </div>
                   </div>
-                  <div className="flex flex-col items-end shrink-0">
-                    <div
-                      className={
-                        hasEarned
-                          ? "badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-lg tabular-nums inline-flex items-center gap-1.5 shadow-sm"
-                          : "bg-slate-800/80 border border-white/10 text-slate-300 text-xs font-bold px-2.5 py-1 rounded-lg tabular-nums inline-flex items-center gap-1.5"
-                      }
-                    >
-                      <img
-                        src={ASSETS_3D.starCoin}
-                        alt="Coin"
-                        className="w-3.5 h-3.5 object-contain shrink-0"
-                      />
-                      <span>
-                        {hasEarned ? "+" : ""}
-                        {formatCoins(earnedUsd)}
-                      </span>
+                  <div className="text-right rtl:text-left shrink-0">
+                    <div className={`text-[13px] font-semibold tabular-nums ${hasEarned ? "text-[#22C58B]" : "text-[#98A2B3]"}`}>
+                      {hasEarned ? "+" : ""}{formatCoins(earnedUsd)}
                     </div>
-                    <span className="text-[10px] text-slate-400 mt-0.5 font-medium">
+                    <span className="text-[11px] text-[#667085] block">
                       {t.referrals.earnedFromFriend}
                     </span>
                   </div>
                 </div>
               );
             })}
-
-            {hasMoreReferrals && (
-              <button
-                type="button"
-                onClick={() => {
-                  tgHaptics.selection();
-                  setVisibleCount((prev) => prev + REFERRALS_PAGE_SIZE);
-                }}
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-[#38bdf8] transition"
-              >
-                {t.referrals.showMore(referrals.length - visibleCount)}
-              </button>
-            )}
           </div>
         )}
-      </div>
+
+        {hasMoreReferrals && (
+          <button
+            type="button"
+            onClick={() => {
+              tgHaptics.selection();
+              setVisibleCount((prev) => prev + REFERRALS_PAGE_SIZE);
+            }}
+            className="btn-secondary w-full min-h-[44px] rounded-xl text-xs cursor-pointer"
+          >
+            {t.referrals.showMore(referrals.length - visibleCount)}
+          </button>
+        )}
+      </section>
     </div>
   );
 }

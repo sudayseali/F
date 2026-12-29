@@ -1,5 +1,11 @@
 import {
-  ArrowDownLeft, ArrowUpRight, ShieldCheck, Wallet as WalletIcon, RefreshCw, AlertTriangle, Copy, Check
+  ArrowDownLeft,
+  ArrowUpRight,
+  ShieldCheck,
+  RefreshCw,
+  AlertTriangle,
+  Copy,
+  Check,
 } from "lucide-react";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { motion } from "motion/react";
@@ -8,7 +14,6 @@ import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics } from "../lib/telegram";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
-import { ASSETS_3D } from "../lib/assets";
 import { APP_CONFIG } from "../config/appConfig";
 import { copyTextToClipboard, formatCoins, formatLocaleDate, formatUsd } from "../lib/utils";
 import type { PaymentMethod } from "../types";
@@ -78,7 +83,7 @@ export function Wallet() {
     isOpen: false,
     title: "",
     message: "",
-    type: "info"
+    type: "info",
   });
 
   useEffect(() => {
@@ -145,7 +150,7 @@ export function Wallet() {
         isOpen: true,
         title: t.gates.authRequired,
         message: t.wallet.authReqMsg(APP_CONFIG.telegram.botUsername),
-        type: "error"
+        type: "error",
       });
       return;
     }
@@ -157,7 +162,7 @@ export function Wallet() {
         message: runtimeConfig.maintenanceMode
           ? (runtimeConfig.maintenanceMessage || t.wallet.maintDefault)
           : t.wallet.pausedDefault,
-        type: "info"
+        type: "info",
       });
       return;
     }
@@ -168,7 +173,7 @@ export function Wallet() {
         isOpen: true,
         title: t.wallet.selectMethodTitle,
         message: t.wallet.selectMethodMsg,
-        type: "error"
+        type: "error",
       });
       return;
     }
@@ -178,7 +183,7 @@ export function Wallet() {
         isOpen: true,
         title: t.wallet.minAmountTitle,
         message: t.wallet.minAmountMsg(formatUsd(minWithdrawalUsd)),
-        type: "error"
+        type: "error",
       });
       return;
     }
@@ -188,7 +193,7 @@ export function Wallet() {
         isOpen: true,
         title: t.wallet.insuffTitle,
         message: t.wallet.insuffMsg(formatUsd(balance)),
-        type: "error"
+        type: "error",
       });
       return;
     }
@@ -199,7 +204,7 @@ export function Wallet() {
         isOpen: true,
         title: t.wallet.invalidAddrTitle,
         message: addressErr,
-        type: "error"
+        type: "error",
       });
       return;
     }
@@ -226,7 +231,7 @@ export function Wallet() {
         isOpen: true,
         title: t.wallet.wdSubmittedTitle,
         message: t.wallet.wdSubmittedMsg(formatUsd(numAmount), method.toUpperCase()),
-        type: "success"
+        type: "success",
       });
 
       setAmount("");
@@ -238,7 +243,7 @@ export function Wallet() {
         isOpen: true,
         title: t.wallet.wdFailedTitle,
         message: err.message || t.wallet.wdFailedMsg,
-        type: "error"
+        type: "error",
       });
     } finally {
       setIsProcessing(false);
@@ -249,52 +254,39 @@ export function Wallet() {
   const hasMoreHistory = transactions.length > visibleCount;
 
   return (
-    <div className="space-y-4 pb-6">
-      {/* Wallet Balance Hero Card */}
-      <div className="hero-balance-card p-5 relative overflow-hidden flex items-center justify-between">
-        <div className="absolute top-0 right-0 w-44 h-44 bg-cyan-400/20 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="shrink-0 -ml-2 -my-2 relative">
-          <img
-            src={ASSETS_3D.telegramWallet}
-            alt="3D Telegram Wallet"
-            className="w-28 h-28 object-contain drop-shadow-[0_12px_28px_rgba(0,136,204,0.65)] transform -rotate-2 hover:rotate-0 transition-transform duration-300"
-          />
+    <div className="space-y-5 pb-4">
+      {/* Balance Header */}
+      <section className="pt-2 space-y-1.5">
+        <p className="text-xs font-medium text-[#98A2B3]">
+          {t.wallet.payvoraBalance}
+        </p>
+        <div
+          className="text-[40px] sm:text-[44px] font-bold text-[#F5F7FA] tracking-[-0.035em] leading-[1.08] tabular-nums"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          ${formatUsd(balance)}
         </div>
-
-        <div className="flex-1 pl-3 rtl:pl-0 rtl:pr-3 text-right rtl:text-left">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-white/90 mb-1 border border-white/10">
-            <WalletIcon className="w-3.5 h-3.5 text-sky-200" />
-            <span>{t.wallet.payvoraBalance}</span>
-          </div>
-
-          <div className="text-4xl font-black text-white tracking-tight tabular-nums my-0.5">
-            ${formatUsd(balance)}
-          </div>
-
-          <div className="flex items-center justify-end rtl:justify-start gap-1 text-xs text-sky-200/90 font-semibold tabular-nums mb-0.5">
-            <span className="text-amber-300">⭐</span>
-            <span>≈ {formatCoins(balance)}</span>
-          </div>
-
-          <div className="flex items-center justify-end rtl:justify-start gap-1 text-xs text-emerald-400 font-bold">
-            <span>{user?.status === "suspended" ? t.wallet.suspended : t.wallet.verifiedPayout}</span>
-          </div>
+        <div className="flex items-center gap-1.5 text-xs tabular-nums">
+          <span className="text-[#98A2B3]">≈ {formatCoins(balance)}</span>
+          <span className="text-[#667085]" aria-hidden="true">·</span>
+          <span className={user?.status === "suspended" ? "text-[#E55B65] font-medium" : "text-[#22C58B] font-medium"}>
+            {user?.status === "suspended" ? t.wallet.suspended : t.wallet.verifiedPayout}
+          </span>
         </div>
-      </div>
+      </section>
 
-      {/* Tabs */}
-      <div className="grid grid-cols-2 gap-2 p-1 bg-[#0c162e] rounded-2xl border border-white/10">
+      {/* Segmented Tabs */}
+      <div className="grid grid-cols-2 gap-1 p-1 bg-[#12151A] rounded-xl border border-white/[0.07]">
         <button
           type="button"
           onClick={() => {
             tgHaptics.selection();
             setActiveTab("withdraw");
           }}
-          className={`min-h-[44px] py-2.5 rounded-xl text-xs font-extrabold transition ${
+          className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             activeTab === "withdraw"
-              ? "btn-cyan-glow text-white shadow-md shadow-sky-500/30"
-              : "text-slate-400 hover:text-white"
+              ? "bg-[#1E232C] text-[#F5F7FA]"
+              : "text-[#98A2B3] hover:text-[#F5F7FA]"
           }`}
         >
           {t.wallet.withdrawFunds}
@@ -305,29 +297,30 @@ export function Wallet() {
             tgHaptics.selection();
             setActiveTab("history");
           }}
-          className={`min-h-[44px] py-2.5 rounded-xl text-xs font-bold transition ${
+          className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             activeTab === "history"
-              ? "btn-cyan-glow text-white shadow-md shadow-sky-500/30"
-              : "text-slate-400 hover:text-white"
+              ? "bg-[#1E232C] text-[#F5F7FA]"
+              : "text-[#98A2B3] hover:text-[#F5F7FA]"
           }`}
         >
           {t.wallet.historyTab(transactions.length)}
         </button>
       </div>
 
-      {/* Withdraw Tab */}
+      {/* Withdraw View */}
       {activeTab === "withdraw" && (
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="card-glass-dark p-4 space-y-4"
+          transition={{ duration: 0.18 }}
+          className="surface-card p-5 space-y-5"
         >
           {payoutsPaused && (
-            <div className="rounded-xl bg-amber-500/15 border border-amber-500/30 p-3 flex items-start gap-2.5 text-amber-200">
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="text-xs leading-snug">
-                <span className="font-bold block text-amber-100">{t.wallet.pausedTitle}</span>
-                <span>
+            <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 p-3 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-[#E5A93B] shrink-0 mt-0.5" />
+              <div className="text-xs leading-relaxed text-[#E6EAF0]">
+                <span className="font-semibold block text-[#F5F7FA]">{t.wallet.pausedTitle}</span>
+                <span className="text-[#98A2B3]">
                   {runtimeConfig.maintenanceMode
                     ? (runtimeConfig.maintenanceMessage || t.wallet.maintDefault)
                     : t.wallet.pausedDefault}
@@ -336,93 +329,92 @@ export function Wallet() {
             </div>
           )}
 
-          <div className="flex items-center justify-between pb-1 border-b border-white/10">
-            <h3 className="text-sm font-bold text-white">{t.wallet.selectMethod}</h3>
-            <span className="badge-green-pill text-[11px] font-bold px-2 py-0.5 rounded-md tabular-nums">
-              {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
-            </span>
-          </div>
-
-          {enabledMethods.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-400">
-              {t.wallet.noMethods}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <h2 className="font-semibold text-[#F5F7FA]">{t.wallet.selectMethod}</h2>
+              <span className="text-[#667085] tabular-nums">
+                {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
+              </span>
             </div>
-          ) : (
-            <div className="space-y-2.5">
-              {enabledMethods.map((m) => {
-                const isSelected = method === m.id;
-                const badgeTone =
-                  m.id === "usdt"
-                    ? "bg-emerald-500/15 border-emerald-400 shadow-emerald-500/10"
-                    : m.id === "usdt_bep20"
-                    ? "bg-amber-500/15 border-amber-400 shadow-amber-500/10"
-                    : "bg-sky-500/15 border-sky-400 shadow-sky-500/10";
 
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      tgHaptics.impact("light");
-                      setMethod(m.id);
-                    }}
-                    className={`w-full text-left rtl:text-right p-3.5 min-h-[60px] rounded-2xl border transition flex items-center justify-between ${
-                      isSelected
-                        ? `${badgeTone} text-white shadow-lg`
-                        : "bg-[#0c162e] border-white/5 text-slate-400 hover:border-white/15"
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
-                      {m.id === "usdt" ? (
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#059669] via-[#10b981] to-[#26a17b] text-white flex items-center justify-center font-black text-xl shadow-md shrink-0">
-                          ₮
-                        </div>
-                      ) : m.id === "usdt_bep20" ? (
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#d97706] to-[#f59e0b] text-white flex items-center justify-center font-black text-xl shadow-md shrink-0">
-                          ₮
-                        </div>
-                      ) : (
-                        <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#dc2626] to-[#ef4444] text-white flex items-center justify-center shadow-md shrink-0">
-                          <svg className="w-6 h-6 fill-white" viewBox="0 0 24 24">
-                            <path d="M12 2L2 19.5L12 17L22 19.5L12 2Z" />
-                          </svg>
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-white flex items-center gap-1.5 flex-wrap">
-                          <span>{m.name}</span>
-                          {m.id === "usdt" && (
-                            <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md">
-                              {t.wallet.stablecoin}
-                            </span>
-                          )}
-                          {m.id === "usdt_bep20" && (
-                            <span className="bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-extrabold px-1.5 py-0.5 rounded-md">
-                              BSC
-                            </span>
+            {enabledMethods.length === 0 ? (
+              <div className="py-6 text-center text-xs text-[#98A2B3]">
+                {t.wallet.noMethods}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-white/[0.07] divide-y divide-white/[0.06] overflow-hidden">
+                {enabledMethods.map((m) => {
+                  const isSelected = method === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        tgHaptics.impact("light");
+                        setMethod(m.id);
+                      }}
+                      className={`w-full text-left rtl:text-right px-3.5 py-3.5 min-h-[58px] transition-colors flex items-center justify-between cursor-pointer ${
+                        isSelected
+                          ? "bg-[#181C23]"
+                          : "bg-transparent hover:bg-white/[0.02]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
+                        <div
+                          className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 border ${
+                            m.id === "usdt"
+                              ? "bg-[#22C58B]/12 border-[#22C58B]/25 text-[#22C58B]"
+                              : m.id === "usdt_bep20"
+                              ? "bg-[#E5A93B]/12 border-[#E5A93B]/25 text-[#E5A93B]"
+                              : "bg-[#E55B65]/12 border-[#E55B65]/25 text-[#E55B65]"
+                          }`}
+                        >
+                          {m.id === "trx" ? (
+                            <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                              <path d="M12 2L2 19.5L12 17L22 19.5L12 2Z" />
+                            </svg>
+                          ) : (
+                            "₮"
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          {t.wallet.methodDesc[m.id as "usdt" | "usdt_bep20" | "trx"] || t.wallet.methodDesc.trx}
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-[#F5F7FA] flex items-center gap-1.5">
+                            <span>{m.name}</span>
+                            {m.id === "usdt" && (
+                              <span className="text-[11px] font-medium text-[#667085]">
+                                · {t.wallet.stablecoin}
+                              </span>
+                            )}
+                            {m.id === "usdt_bep20" && (
+                              <span className="text-[11px] font-medium text-[#667085]">
+                                · BSC
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-[#98A2B3] truncate mt-0.5">
+                            {t.wallet.methodDesc[m.id as "usdt" | "usdt_bep20" | "trx"] || t.wallet.methodDesc.trx}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="text-right rtl:text-left shrink-0">
-                      <span className="badge-green-pill text-[11px] font-bold px-2 py-0.5 rounded-md tabular-nums">
-                        {t.wallet.minBadge(formatUsd(minWithdrawalUsd))}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
 
-          {/* Form */}
+                      <div
+                        className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center transition-colors ${
+                          isSelected ? "border-[#F5F7FA]" : "border-white/20"
+                        }`}
+                      >
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-[#F5F7FA]" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {method && enabledMethods.length > 0 && (
-            <form onSubmit={handleWithdrawSubmit} className="space-y-3 pt-2">
+            <form onSubmit={handleWithdrawSubmit} className="space-y-3.5 pt-1">
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-[#98A2B3] mb-1.5">
                   {t.wallet.amountLabel}
                 </label>
                 <div className="relative">
@@ -435,14 +427,14 @@ export function Wallet() {
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     disabled={payoutsPaused}
-                    className="w-full min-h-[48px] bg-[#0c162e] border border-white/10 rounded-xl pl-3.5 pr-16 rtl:pr-3.5 rtl:pl-16 py-2.5 text-sm text-white focus:outline-none focus:border-sky-400 disabled:opacity-50 tabular-nums"
+                    className="w-full min-h-[48px] bg-[#0B0D10] border border-white/[0.09] rounded-xl pl-3.5 pr-16 rtl:pr-3.5 rtl:pl-16 py-2.5 text-sm text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25 disabled:opacity-50 tabular-nums"
                     required
                   />
                   <button
                     type="button"
                     disabled={payoutsPaused}
                     onClick={() => setAmount(formatUsd(Math.floor(balance * 10000 + 1e-9) / 10000))}
-                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[52px] px-2.5 py-1 rounded-lg bg-sky-500/20 text-[#38bdf8] text-[11px] font-bold hover:bg-sky-500/30 active:scale-95 transition disabled:opacity-40"
+                    className="absolute right-2 rtl:right-auto rtl:left-2 top-1/2 -translate-y-1/2 min-h-[32px] px-2.5 rounded-lg bg-[#181C23] hover:bg-[#1E232C] border border-white/[0.08] text-[11px] font-semibold text-[#F5F7FA] transition disabled:opacity-40 cursor-pointer"
                   >
                     {t.wallet.maxBtn}
                   </button>
@@ -450,7 +442,7 @@ export function Wallet() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-400 mb-1">
+                <label className="block text-xs font-medium text-[#98A2B3] mb-1.5">
                   {t.wallet.addressLabels[method as "usdt" | "usdt_bep20" | "trx"] || t.wallet.addressLabels.trx}
                 </label>
                 <input
@@ -459,7 +451,7 @@ export function Wallet() {
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   disabled={payoutsPaused}
-                  className="w-full min-h-[44px] bg-[#0c162e] border border-white/10 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-sky-400 font-mono text-xs disabled:opacity-50"
+                  className="w-full min-h-[46px] bg-[#0B0D10] border border-white/[0.09] rounded-xl px-3.5 py-2.5 text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25 font-mono text-xs disabled:opacity-50"
                   required
                 />
               </div>
@@ -467,7 +459,7 @@ export function Wallet() {
               <button
                 type="submit"
                 disabled={isProcessing || payoutsPaused}
-                className="w-full min-h-[46px] py-3 rounded-xl btn-cyan-glow text-white font-extrabold text-xs shadow-lg shadow-sky-500/30 transition active:scale-98 disabled:opacity-50 flex items-center justify-center gap-2 mt-2"
+                className="btn-primary w-full min-h-[48px] rounded-xl text-sm disabled:opacity-45 flex items-center justify-center gap-2 mt-2 cursor-pointer"
               >
                 {isProcessing ? (
                   <>
@@ -485,15 +477,16 @@ export function Wallet() {
         </motion.div>
       )}
 
-      {/* History Tab */}
+      {/* History View */}
       {activeTab === "history" && (
         <motion.div
-          initial={{ opacity: 0, y: 10 }}
+          initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          className="card-glass-dark p-4 space-y-3"
+          transition={{ duration: 0.18 }}
+          className="space-y-3"
         >
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">{t.wallet.txHistory}</h3>
+          <div className="flex items-center justify-between px-0.5">
+            <h2 className="text-sm font-semibold text-[#F5F7FA]">{t.wallet.txHistory}</h2>
             <button
               type="button"
               onClick={() => {
@@ -502,7 +495,7 @@ export function Wallet() {
               }}
               disabled={refreshingHistory}
               aria-label={t.common.refresh}
-              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 flex items-center gap-1.5 transition active:scale-95 disabled:opacity-50"
+              className="min-h-[36px] px-2.5 rounded-lg hover:bg-white/[0.05] text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshingHistory ? "animate-spin" : ""}`} />
               <span>{t.common.refresh}</span>
@@ -510,13 +503,13 @@ export function Wallet() {
           </div>
 
           {loading ? (
-            <PayvoraLoadingState message={t.wallet.loadingHistory} size="md" className="py-8" />
+            <PayvoraLoadingState message={t.wallet.loadingHistory} size="md" className="py-10" />
           ) : transactions.length === 0 ? (
-            <div className="py-8 text-center text-xs text-slate-400">
+            <div className="surface-card p-8 text-center text-xs text-[#98A2B3]">
               {t.wallet.noTxYet}
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
               {visibleTransactions.map((tx) => {
                 const rawAmount = Number(tx.amount || 0);
                 const isWithdrawalTx = tx.type === "withdrawal_request" || tx.type === "withdrawal";
@@ -529,12 +522,12 @@ export function Wallet() {
                 const effectiveStatus = linkedWithdrawal?.status || tx.status || "completed";
                 const statusLower = String(effectiveStatus).toLowerCase();
                 const statusLabel = t.wallet.statusLabels[statusLower] || effectiveStatus;
-                const statusStyle =
+                const statusColor =
                   statusLower === "pending" || statusLower === "processing"
-                    ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                    ? "text-[#E5A93B]"
                     : statusLower === "rejected" || statusLower === "reversed" || statusLower === "failed"
-                    ? "bg-rose-500/15 text-rose-300 border border-rose-500/30"
-                    : "badge-green-pill";
+                    ? "text-[#E55B65]"
+                    : "text-[#22C58B]";
                 const typeLabel =
                   tx.type === "advertiser_referral_commission"
                     ? t.wallet.advRefComm
@@ -543,30 +536,21 @@ export function Wallet() {
                     : String(tx.type || "transaction").replace(/_/g, " ");
 
                 return (
-                  <div
-                    key={tx.id}
-                    className="p-3 rounded-xl bg-[#0c162e]/75 border border-white/5 space-y-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
-                        <div
-                          className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                            isDebit
-                              ? "bg-amber-500/15 text-amber-400"
-                              : "bg-emerald-500/15 text-emerald-400"
-                          }`}
-                        >
+                  <div key={tx.id} className="p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center shrink-0">
                           {isDebit ? (
-                            <ArrowUpRight className="w-4 h-4" />
+                            <ArrowUpRight className="w-4 h-4 text-[#F5F7FA]" strokeWidth={1.85} />
                           ) : (
-                            <ArrowDownLeft className="w-4 h-4" />
+                            <ArrowDownLeft className="w-4 h-4 text-[#22C58B]" strokeWidth={1.85} />
                           )}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-white capitalize truncate">
+                          <div className="text-[13px] font-semibold text-[#F5F7FA] capitalize truncate">
                             {typeLabel}
                           </div>
-                          <div className="text-[11px] text-slate-400">
+                          <div className="text-[11px] text-[#667085] mt-0.5 truncate tabular-nums">
                             {formatLocaleDate(tx.created_at, lang)}
                             {linkedWithdrawal?.method ? ` · ${linkedWithdrawal.method.toUpperCase()}` : ""}
                             {isAdvRefTx ? ` · $${absAmount}` : ""}
@@ -575,8 +559,8 @@ export function Wallet() {
                       </div>
                       <div className="text-right rtl:text-left shrink-0">
                         <div
-                          className={`text-xs font-bold tabular-nums ${
-                            isDebit ? "text-amber-400" : "text-emerald-400"
+                          className={`text-[13px] font-semibold tabular-nums ${
+                            isDebit ? "text-[#F5F7FA]" : "text-[#22C58B]"
                           }`}
                         >
                           {isWithdrawalTx
@@ -585,26 +569,26 @@ export function Wallet() {
                             ? `-${formatCoins(Math.abs(rawAmount))}`
                             : `+${formatCoins(Math.abs(rawAmount))}`}
                         </div>
-                        <span className={`${statusStyle} text-[10px] font-bold px-2 py-0.5 rounded-md uppercase inline-block mt-0.5`}>
+                        <div className={`text-[11px] font-medium capitalize mt-0.5 ${statusColor}`}>
                           {statusLabel}
-                        </span>
+                        </div>
                       </div>
                     </div>
 
                     {linkedWithdrawal?.tx_hash && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 text-[11px]">
-                        <span className="text-emerald-300 font-mono truncate select-text">
-                          TX: {linkedWithdrawal.tx_hash}
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0B0D10] border border-white/[0.07] px-3 py-1.5 text-[11px]">
+                        <span className="text-[#98A2B3] font-mono truncate select-text">
+                          {linkedWithdrawal.tx_hash}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleCopyHash(linkedWithdrawal.tx_hash!)}
-                          className="shrink-0 min-h-[40px] px-2 -mr-1 text-emerald-300 hover:text-white flex items-center gap-1 font-bold"
+                          className="shrink-0 min-h-[32px] px-2 text-[#F5F7FA] hover:opacity-80 flex items-center gap-1 font-medium cursor-pointer"
                         >
                           {copiedTxHash === linkedWithdrawal.tx_hash ? (
                             <>
-                              <Check className="w-3.5 h-3.5" />
-                              <span>{t.common.copied}</span>
+                              <Check className="w-3.5 h-3.5 text-[#22C58B]" />
+                              <span className="text-[#22C58B]">{t.common.copied}</span>
                             </>
                           ) : (
                             <>
@@ -617,36 +601,36 @@ export function Wallet() {
                     )}
 
                     {linkedWithdrawal?.status === "rejected" && linkedWithdrawal?.admin_note && (
-                      <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 px-2.5 py-1.5 text-[11px] text-rose-200 select-text">
-                        <span className="font-bold">{t.common.reasonPrefix} </span>
+                      <div className="rounded-lg bg-[#E55B65]/10 border border-[#E55B65]/20 px-3 py-2 text-[11px] text-[#F4B4B8] select-text">
+                        <span className="font-semibold">{t.common.reasonPrefix} </span>
                         {linkedWithdrawal.admin_note}
                       </div>
                     )}
                   </div>
                 );
               })}
-
-              {hasMoreHistory && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    tgHaptics.selection();
-                    setVisibleCount((prev) => prev + HISTORY_PAGE_SIZE);
-                  }}
-                  className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-[#38bdf8] transition"
-                >
-                  {t.wallet.showMore(transactions.length - visibleCount)}
-                </button>
-              )}
             </div>
+          )}
+
+          {hasMoreHistory && (
+            <button
+              type="button"
+              onClick={() => {
+                tgHaptics.selection();
+                setVisibleCount((prev) => prev + HISTORY_PAGE_SIZE);
+              }}
+              className="btn-secondary w-full min-h-[44px] rounded-xl text-xs cursor-pointer"
+            >
+              {t.wallet.showMore(transactions.length - visibleCount)}
+            </button>
           )}
         </motion.div>
       )}
 
-      {/* Payment Security Notice */}
-      <div className="card-glass-dark p-3 flex items-center gap-2.5 text-slate-400">
-        <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-        <p className="text-[11px] leading-tight">
+      {/* Quiet Security Notice */}
+      <div className="flex items-start gap-2.5 px-1 text-[#667085]">
+        <ShieldCheck className="w-4 h-4 text-[#22C58B] shrink-0 mt-0.5" strokeWidth={1.8} />
+        <p className="text-[11px] leading-relaxed">
           {t.wallet.securityNotice(formatUsd(minWithdrawalUsd), formatCoins(minWithdrawalUsd))}
         </p>
       </div>

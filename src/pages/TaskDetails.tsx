@@ -303,7 +303,6 @@ export function TaskDetails() {
     setCompressedResult(null);
     setPreviewUrl(URL.createObjectURL(selectedFile));
 
-    // Pre-compress & pre-hash in background while worker confirms username/taps Submit
     const pickId = ++filePickCounterRef.current;
     const jobPromise = (async () => {
       const compressed = await compressProofImage(selectedFile);
@@ -394,7 +393,6 @@ export function TaskDetails() {
       setSubmitStage("uploading");
       const rawExt = (uploadFile.name.split(".").pop() || "webp").toLowerCase();
       const fileExt = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : "webp";
-      // Store inside user's authenticated UUID folder in private bucket (admin views via signed URLs)
       const objectPath = `${user.uuid}/${Date.now()}_${Math.random().toString(36).slice(2, 9)}.${fileExt}`;
 
       const { error: uploadError } = await supabase.storage
@@ -414,10 +412,10 @@ export function TaskDetails() {
         task_id: task.id,
         proof_text: objectPath,
         proof_hash: proofHash,
-        telegram_username: cleanUsername
+        telegram_username: cleanUsername,
       });
 
-      uploadedObjectPath = null; // Persisted by submission; keep file in storage
+      uploadedObjectPath = null;
 
       setTask((prev) => {
         if (!prev) return prev;
@@ -448,7 +446,7 @@ export function TaskDetails() {
         try {
           await supabase.storage.from("proofs").remove([uploadedObjectPath]);
         } catch {
-          // Best-effort cleanup so rejected/duplicate screenshots do not bloat Storage
+          // Best-effort cleanup
         }
       }
       console.error(err);
@@ -532,7 +530,6 @@ export function TaskDetails() {
       setError(t.taskDetails.errInactive);
       return;
     }
-
     if (!countryEligible) {
       setError("This task is not available in your country.");
       return;
@@ -576,7 +573,7 @@ export function TaskDetails() {
       <div className="space-y-4 pb-6">
         <button
           onClick={() => navigate("/tasks")}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           <span>{t.taskDetails.backToTasks}</span>
@@ -591,15 +588,15 @@ export function TaskDetails() {
       <div className="space-y-4 pb-6">
         <button
           onClick={() => navigate("/tasks")}
-          className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           <span>{t.taskDetails.backToTasks}</span>
         </button>
-        <div className="card-glass-dark p-6 text-center space-y-2">
-          <ShieldAlert className="w-8 h-8 text-amber-400 mx-auto" />
-          <h3 className="text-sm font-bold text-white">{t.taskDetails.unavailableTitle}</h3>
-          <p className="text-xs text-slate-400">
+        <div className="surface-card p-6 text-center space-y-2">
+          <ShieldAlert className="w-6 h-6 text-[#E5A93B] mx-auto" />
+          <h3 className="text-sm font-semibold text-[#F5F7FA]">{t.taskDetails.unavailableTitle}</h3>
+          <p className="text-xs text-[#98A2B3]">
             {t.taskDetails.unavailableDesc}
           </p>
         </div>
@@ -641,14 +638,14 @@ export function TaskDetails() {
           tgHaptics.impact("light");
           navigate("/tasks");
         }}
-        className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-bold text-[#38bdf8] active:opacity-70"
+        className="inline-flex min-h-[40px] items-center gap-1.5 text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         <span>{t.taskDetails.backToTasks}</span>
       </button>
 
-      {/* Task Info Card */}
-      <div className="card-glass-dark p-4 sm:p-5 space-y-3">
+      {/* Task Overview Card */}
+      <div className="surface-card p-5 space-y-3.5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <TaskPlatformBadge
@@ -661,27 +658,31 @@ export function TaskDetails() {
               className="mt-0.5"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap text-[11px]">
-                <span className={`font-bold ${getTaskPlatformAccentClass(taskPlatform)}`}>
+              <div className="flex items-center gap-1.5 flex-wrap text-xs text-[#98A2B3]">
+                <span className={`font-medium ${getTaskPlatformAccentClass(taskPlatform)}`}>
                   {t.tasks.tabs[(task.category || "Other") as keyof typeof t.tasks.tabs] || task.category || t.tasks.tabs.Other}
                 </span>
                 {isAutoTelegramJoin && (
-                  <span className="font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-md flex items-center gap-1">
-                    <Zap className="w-3 h-3" />
-                    <span>{t.taskDetails.instantVerify}</span>
-                  </span>
+                  <>
+                    <span className="text-[#667085]" aria-hidden="true">·</span>
+                    <span className="text-[#22C58B] font-medium inline-flex items-center gap-0.5">
+                      <Zap className="w-3 h-3" />
+                      {t.taskDetails.instantVerify}
+                    </span>
+                  </>
                 )}
                 {isAutoCpaPostback && (
-                  <span className="font-bold text-sky-300 flex items-center gap-1">
-                    <Zap className="w-3 h-3" />
-                    <span>{t.taskDetails.cpaAutoBadge ?? "Auto Track"}</span>
-                  </span>
+                  <>
+                    <span className="text-[#667085]" aria-hidden="true">·</span>
+                    <span className="text-[#3B82F6] font-medium inline-flex items-center gap-0.5">
+                      <Zap className="w-3 h-3" />
+                      {t.taskDetails.cpaAutoBadge ?? "Auto Track"}
+                    </span>
+                  </>
                 )}
                 {deviceBadges.map((dev) => (
-                  <span
-                    key={dev}
-                    className="font-semibold text-violet-300 bg-violet-500/15 border border-violet-500/25 px-2 py-0.5 rounded-md flex items-center gap-1"
-                  >
+                  <span key={dev} className="inline-flex items-center gap-0.5">
+                    <span className="text-[#667085] mr-1" aria-hidden="true">·</span>
                     {dev === "desktop" ? (
                       <Monitor className="w-3 h-3" />
                     ) : (
@@ -691,97 +692,91 @@ export function TaskDetails() {
                   </span>
                 ))}
               </div>
-              <h2 className="text-base font-bold text-white mt-1.5 leading-snug">
+              <h1
+                className="text-base font-bold text-[#F5F7FA] mt-1 leading-snug tracking-[-0.015em]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 {task.title}
-              </h2>
+              </h1>
             </div>
           </div>
-          <div className="text-right rtl:text-left shrink-0">
-            <span className="badge-green-pill text-xs font-extrabold px-2.5 py-1 rounded-lg tabular-nums inline-block">
-              +{formatCoins(task.reward || 0)}
-            </span>
-          </div>
+
+          <span className="text-sm font-bold text-[#22C58B] tabular-nums shrink-0 mt-0.5">
+            +{formatCoins(task.reward || 0)}
+          </span>
         </div>
 
-        <p className="text-xs text-slate-300 leading-relaxed select-text">
+        <p className="text-[13px] text-[#98A2B3] leading-relaxed select-text">
           {task.description}
         </p>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400 pt-2 border-t border-white/5">
-          <div className="flex items-center gap-1">
-            <Users className="w-3.5 h-3.5 text-[#38bdf8]" />
-            <span className={remainingSlots === 0 ? "text-amber-400 font-semibold" : ""}>
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085] pt-3 border-t border-white/[0.06] tabular-nums">
+          <span className="inline-flex items-center gap-1">
+            <Users className="w-3.5 h-3.5" />
+            <span className={remainingSlots === 0 ? "text-[#E5A93B] font-medium" : ""}>
               {t.taskDetails.slotsLeft(remainingSlots, maxSlots)}
             </span>
-          </div>
+          </span>
           {pendingSlots > 0 && (
             <>
-              <span>·</span>
-              <span className="text-amber-300/90">{t.taskDetails.inReview(pendingSlots)}</span>
+              <span aria-hidden="true">·</span>
+              <span className="text-[#E5A93B]">{t.taskDetails.inReview(pendingSlots)}</span>
             </>
           )}
-          <span>·</span>
-          <div className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-[#38bdf8]" />
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5" />
             <span>{t.taskDetails.minSuffix(task.job_length || 5)}</span>
-          </div>
+          </span>
         </div>
       </div>
 
-      {/* Instructions & Submission */}
-      <div className="card-glass-dark p-4 sm:p-5 space-y-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+      {/* Instructions & Action Card */}
+      <div className="surface-card p-5 space-y-4">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.06em] text-[#667085]">
           {t.taskDetails.instructions}
-        </h3>
+        </h2>
 
         {task.proof_instructions ? (
-          <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-line select-text">
+          <p className="text-[13px] text-[#E6EAF0] leading-relaxed whitespace-pre-line select-text">
             {task.proof_instructions}
           </p>
         ) : isAutoTelegramJoin ? (
-          <ol className="space-y-2 text-xs text-slate-200">
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-              <span>{t.taskDetails.autoStep1}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-              <span>{t.taskDetails.autoStep2}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-300 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-              <span>{t.taskDetails.autoStep3}</span>
-            </li>
+          <ol className="space-y-2.5 text-[13px] text-[#E6EAF0]">
+            {[t.taskDetails.autoStep1, t.taskDetails.autoStep2, t.taskDetails.autoStep3].map((step, idx) => (
+              <li key={idx} className="flex items-start gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#181C23] border border-white/[0.09] text-[#F5F7FA] font-semibold text-[11px] flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                  {idx + 1}
+                </span>
+                <span className="leading-relaxed">{step}</span>
+              </li>
+            ))}
           </ol>
         ) : isAutoCpaPostback ? (
-          <ol className="space-y-2 text-xs text-slate-200">
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-              <span>{t.taskDetails.cpaStep1 ?? 'Tap "Start & Track Task" below so Payvora attaches your personal tracking ID.'}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-              <span>{t.taskDetails.cpaStep2 ?? "Complete all required offer steps cleanly in the opened page without VPN."}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-              <span>{t.taskDetails.cpaStep3 ?? "Your wallet is credited automatically when the partner confirms — no screenshot needed."}</span>
-            </li>
+          <ol className="space-y-2.5 text-[13px] text-[#E6EAF0]">
+            {[
+              t.taskDetails.cpaStep1 ?? 'Tap "Start & Track Task" below so Payvora attaches your personal tracking ID.',
+              t.taskDetails.cpaStep2 ?? "Complete all required offer steps cleanly in the opened page without VPN.",
+              t.taskDetails.cpaStep3 ?? "Your wallet is credited automatically when the partner confirms — no screenshot needed.",
+            ].map((step, idx) => (
+              <li key={idx} className="flex items-start gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#181C23] border border-white/[0.09] text-[#F5F7FA] font-semibold text-[11px] flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                  {idx + 1}
+                </span>
+                <span className="leading-relaxed">{step}</span>
+              </li>
+            ))}
           </ol>
         ) : (
-          <ol className="space-y-2 text-xs text-slate-200">
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-              <span>{t.taskDetails.manualStep1}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-              <span>{t.taskDetails.manualStep2}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="w-4 h-4 rounded-full bg-sky-500/20 text-[#38bdf8] font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-              <span>{t.taskDetails.manualStep3}</span>
-            </li>
+          <ol className="space-y-2.5 text-[13px] text-[#E6EAF0]">
+            {[t.taskDetails.manualStep1, t.taskDetails.manualStep2, t.taskDetails.manualStep3].map((step, idx) => (
+              <li key={idx} className="flex items-start gap-2.5">
+                <span className="w-5 h-5 rounded-full bg-[#181C23] border border-white/[0.09] text-[#F5F7FA] font-semibold text-[11px] flex items-center justify-center shrink-0 mt-0.5 tabular-nums">
+                  {idx + 1}
+                </span>
+                <span className="leading-relaxed">{step}</span>
+              </li>
+            ))}
           </ol>
         )}
 
@@ -792,21 +787,11 @@ export function TaskDetails() {
               tgHaptics.impact("light");
               openTgLink(safeTargetUrl);
             }}
-            className={`w-full py-2.5 rounded-xl font-bold text-xs text-center border transition active:scale-98 shadow-sm flex items-center justify-center gap-1.5 ${
-              taskPlatform === "youtube"
-                ? "bg-[#FF0000]/15 hover:bg-[#FF0000]/25 text-red-200 border-[#FF0000]/35"
-                : taskPlatform === "reddit"
-                ? "bg-[#FF4500]/15 hover:bg-[#FF4500]/25 text-orange-200 border-[#FF4500]/35"
-                : taskPlatform === "instagram"
-                ? "bg-pink-500/15 hover:bg-pink-500/25 text-pink-200 border-pink-500/35"
-                : taskPlatform === "facebook" || taskPlatform === "linkedin"
-                ? "bg-[#1877F2]/15 hover:bg-[#1877F2]/25 text-blue-200 border-[#1877F2]/35"
-                : "bg-sky-500/15 hover:bg-sky-500/25 text-[#38bdf8] border-sky-500/30"
-            }`}
+            className="btn-secondary w-full min-h-[44px] rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer"
           >
             <PlatformInlineIcon platform={taskPlatform} className="w-4 h-4 shrink-0" />
             <span>{isAutoTelegramJoin ? t.taskDetails.openChannelGroup : t.taskDetails.openTaskLink}</span>
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3.5 h-3.5 text-[#98A2B3]" />
           </button>
         )}
 
@@ -822,16 +807,16 @@ export function TaskDetails() {
 
           if (status === "success") {
             return (
-              <div className="bg-emerald-500/15 border border-emerald-500/30 rounded-2xl p-4 text-center space-y-2.5">
-                <CheckCircle className="w-8 h-8 mx-auto text-emerald-400" />
-                <h4 className="text-sm font-bold text-white">
+              <div className="bg-[#22C58B]/10 border border-[#22C58B]/25 rounded-xl p-5 text-center space-y-2.5">
+                <CheckCircle className="w-7 h-7 mx-auto text-[#22C58B]" />
+                <h4 className="text-sm font-semibold text-[#F5F7FA]">
                   {isAutoCpaPostback
                     ? t.taskDetails.cpaCreditedTitle ?? t.taskDetails.verifiedCredited
                     : isAutoTelegramJoin
                     ? t.taskDetails.verifiedCredited
                     : t.taskDetails.proofSubmitted}
                 </h4>
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-[#98A2B3] leading-relaxed">
                   {isAutoTelegramJoin || isAutoCpaPostback
                     ? t.taskDetails.autoCreditedDesc(formatCoins(task.reward || 0))
                     : t.taskDetails.manualSubmittedDesc}
@@ -839,7 +824,7 @@ export function TaskDetails() {
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold transition active:scale-95"
+                  className="btn-secondary min-h-[42px] px-4 rounded-xl text-xs cursor-pointer"
                 >
                   {t.taskDetails.backToTasks}
                 </button>
@@ -855,38 +840,38 @@ export function TaskDetails() {
 
             return (
               <div
-                className={`rounded-2xl p-4 text-center space-y-2 border ${
+                className={`rounded-xl p-5 text-center space-y-2 border ${
                   existingSubmission.status === "approved"
-                    ? "bg-emerald-500/10 border-emerald-500/30"
+                    ? "bg-[#22C58B]/10 border-[#22C58B]/25"
                     : existingSubmission.status === "pending"
-                    ? "bg-amber-500/10 border-amber-500/30"
-                    : "bg-rose-500/10 border-rose-500/30"
+                    ? "bg-[#E5A93B]/10 border-[#E5A93B]/25"
+                    : "bg-[#E55B65]/10 border-[#E55B65]/25"
                 }`}
               >
                 <CheckCircle
-                  className={`w-7 h-7 mx-auto ${
+                  className={`w-6 h-6 mx-auto ${
                     existingSubmission.status === "approved"
-                      ? "text-emerald-400"
+                      ? "text-[#22C58B]"
                       : existingSubmission.status === "pending"
-                      ? "text-amber-400"
-                      : "text-rose-400"
+                      ? "text-[#E5A93B]"
+                      : "text-[#E55B65]"
                   }`}
                 />
-                <h4 className="text-sm font-bold text-white capitalize">
+                <h4 className="text-sm font-semibold text-[#F5F7FA] capitalize">
                   {existingSubmission.status === "approved"
                     ? t.taskDetails.completedEarned(formatCoins(task.reward || 0))
                     : existingSubmission.status === "pending"
                     ? t.taskDetails.pendingReviewTitle(formatCoins(task.reward || 0))
                     : t.taskDetails.submissionDeclined}
                 </h4>
-                <p className="text-xs text-slate-300 select-text">
+                <p className="text-xs text-[#98A2B3] select-text">
                   {t.taskDetails.submittedOnNote(
                     formatLocaleDate(existingSubmission.submitted_at, lang),
                     existingSubmission.admin_comment
                   )}
                 </p>
                 {existingSubmission.status === "rejected" && (
-                  <p className="text-[11px] text-rose-300">
+                  <p className="text-[11px] text-[#F4B4B8]">
                     {maxReached
                       ? t.taskDetails.maxAttemptsDesc(MAX_TASK_RESUBMISSION_ATTEMPTS)
                       : t.taskDetails.noSlotsResubmitDesc}
@@ -895,7 +880,7 @@ export function TaskDetails() {
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
+                  className="btn-secondary min-h-[42px] px-4 rounded-xl text-xs cursor-pointer"
                 >
                   {t.taskDetails.backToTasks}
                 </button>
@@ -905,7 +890,7 @@ export function TaskDetails() {
 
           if (task.status !== "active" || remainingSlots <= 0) {
             return (
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 text-center space-y-2 text-xs text-amber-200">
+              <div className="bg-[#E5A93B]/10 border border-[#E5A93B]/25 rounded-xl p-4 text-center space-y-2.5 text-xs text-[#F2C15A]">
                 <p>
                   {pendingSlots > 0 && remainingSlots <= 0
                     ? t.taskDetails.slotsReservedMsg(pendingSlots)
@@ -914,7 +899,7 @@ export function TaskDetails() {
                 <button
                   type="button"
                   onClick={() => navigate("/tasks")}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold transition active:scale-95"
+                  className="btn-secondary min-h-[42px] px-4 rounded-xl text-xs cursor-pointer"
                 >
                   {t.taskDetails.browseAvailable}
                 </button>
@@ -925,45 +910,45 @@ export function TaskDetails() {
           return (
             <>
               {existingSubmission?.status === "rejected" && (
-                <div className="rounded-2xl p-3.5 bg-rose-500/10 border border-rose-500/30 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-rose-300">
+                <div className="rounded-xl p-3.5 bg-[#E55B65]/10 border border-[#E55B65]/25 space-y-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-[#F4B4B8]">
                       {t.taskDetails.prevDeclined}
                     </span>
-                    <span className="text-[10px] font-bold text-rose-200 bg-rose-500/20 px-2 py-0.5 rounded-full">
+                    <span className="text-[#F07A82] tabular-nums">
                       {t.taskDetails.attemptOf(existingSubmission.attempt_count || 1, MAX_TASK_RESUBMISSION_ATTEMPTS)}
                     </span>
                   </div>
                   {existingSubmission.admin_comment && (
-                    <p className="text-xs text-slate-200">
+                    <p className="text-xs text-[#E6EAF0]">
                       {t.common.reasonPrefix} {existingSubmission.admin_comment}
                     </p>
                   )}
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] text-[#98A2B3]">
                     {t.taskDetails.fixIssueHint}
                   </p>
                 </div>
               )}
 
               {isAutoTelegramJoin ? (
-                <div className="space-y-3 pt-2 border-t border-white/5">
+                <div className="space-y-3 pt-3 border-t border-white/[0.06]">
                   {error && (
-                    <div className="bg-rose-500/15 text-rose-300 px-3 py-2 text-xs rounded-xl border border-rose-500/30 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <div className="bg-[#E55B65]/10 text-[#F4B4B8] px-3 py-2.5 text-xs rounded-xl border border-[#E55B65]/25 flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 text-[#E55B65]" />
                       <span>{error}</span>
                     </div>
                   )}
 
                   {!countryEligible && (
-                    <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2.5 text-[11px] text-rose-200 flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                    <div className="rounded-xl bg-[#E55B65]/10 border border-[#E55B65]/25 px-3 py-2.5 text-xs text-[#F4B4B8] flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#E55B65]" />
                       <span>This task is not available in your country.</span>
                     </div>
                   )}
 
                   {!deviceEligible && (
-                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                    <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 px-3 py-2.5 text-xs text-[#F2C15A] flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#E5A93B]" />
                       <span>
                         This task is only available on <strong>{deviceRequirementText}</strong> devices. Please open Payvora on a compatible device to complete it.
                       </span>
@@ -974,7 +959,7 @@ export function TaskDetails() {
                     type="button"
                     disabled={status === "submitting" || !deviceEligible || !countryEligible}
                     onClick={handleAutoVerify}
-                    className="w-full py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
+                    className="btn-primary w-full min-h-[46px] rounded-xl text-xs disabled:opacity-45 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {status === "submitting" ? (
                       <>
@@ -990,21 +975,21 @@ export function TaskDetails() {
                   </button>
                 </div>
               ) : isAutoCpaPostback ? (
-                <div className="space-y-3 pt-2 border-t border-white/5">
+                <div className="space-y-3 pt-3 border-t border-white/[0.06]">
                   {error && (
-                    <div className="bg-rose-500/15 text-rose-300 px-3 py-2 text-xs rounded-xl border border-rose-500/30 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <div className="bg-[#E55B65]/10 text-[#F4B4B8] px-3 py-2.5 text-xs rounded-xl border border-[#E55B65]/25 flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 text-[#E55B65]" />
                       <span>{error}</span>
                     </div>
                   )}
 
                   {hasActiveCpaClick && (
-                    <div className="rounded-2xl bg-sky-500/10 border border-sky-400/25 px-3.5 py-2.5 space-y-1">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-sky-300">
+                    <div className="rounded-xl bg-[#181C23] border border-white/[0.08] px-3.5 py-3 space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#3B82F6]">
                         <Zap className="w-3.5 h-3.5 shrink-0" />
                         <span>{t.taskDetails.cpaTrackingActiveTitle ?? "Tracking Active"}</span>
                       </div>
-                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                      <p className="text-xs text-[#98A2B3] leading-relaxed">
                         {t.taskDetails.cpaTrackingActiveDesc ??
                           "Your personal click ID is active. Once you finish the task, return here or tap Check Status."}
                       </p>
@@ -1012,15 +997,15 @@ export function TaskDetails() {
                   )}
 
                   {!countryEligible && (
-                    <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2.5 text-[11px] text-rose-200 flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                    <div className="rounded-xl bg-[#E55B65]/10 border border-[#E55B65]/25 px-3 py-2.5 text-xs text-[#F4B4B8] flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#E55B65]" />
                       <span>This task is not available in your country.</span>
                     </div>
                   )}
 
                   {!deviceEligible && (
-                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                    <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 px-3 py-2.5 text-xs text-[#F2C15A] flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#E5A93B]" />
                       <span>
                         This task is only available on <strong>{deviceRequirementText}</strong> devices. Please open Payvora on a compatible device to complete it.
                       </span>
@@ -1028,7 +1013,7 @@ export function TaskDetails() {
                   )}
 
                   {cpaNotice && (
-                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/25 px-3 py-2 text-[11px] text-amber-200">
+                    <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 px-3 py-2.5 text-xs text-[#F2C15A]">
                       {cpaNotice}
                     </div>
                   )}
@@ -1037,7 +1022,7 @@ export function TaskDetails() {
                     type="button"
                     disabled={launchingCpa || !deviceEligible || !countryEligible}
                     onClick={handleLaunchCpaTask}
-                    className="w-full min-h-[44px] py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5"
+                    className="btn-primary w-full min-h-[46px] rounded-xl text-xs disabled:opacity-45 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {launchingCpa ? (
                       <>
@@ -1061,7 +1046,7 @@ export function TaskDetails() {
                       type="button"
                       disabled={checkingCpaStatus}
                       onClick={() => void refreshCpaCompletion(true)}
-                      className="w-full min-h-[44px] py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-sky-300 transition active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+                      className="btn-secondary w-full min-h-[44px] rounded-xl text-xs disabled:opacity-45 flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${checkingCpaStatus ? "animate-spin" : ""}`} />
                       <span>
@@ -1073,24 +1058,24 @@ export function TaskDetails() {
                   )}
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-3 pt-2 border-t border-white/5">
+                <form onSubmit={handleSubmit} className="space-y-3.5 pt-3 border-t border-white/[0.06]">
                   {error && (
-                    <div className="bg-rose-500/15 text-rose-300 px-3 py-2 text-xs rounded-xl border border-rose-500/30 flex items-center gap-1.5">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                    <div className="bg-[#E55B65]/10 text-[#F4B4B8] px-3 py-2.5 text-xs rounded-xl border border-[#E55B65]/25 flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 text-[#E55B65]" />
                       <span>{error}</span>
                     </div>
                   )}
 
                   {!countryEligible && (
-                    <div className="rounded-xl bg-rose-500/10 border border-rose-400/30 px-3 py-2.5 text-[11px] text-rose-200 flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-rose-300" />
+                    <div className="rounded-xl bg-[#E55B65]/10 border border-[#E55B65]/25 px-3 py-2.5 text-xs text-[#F4B4B8] flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#E55B65]" />
                       <span>This task is not available in your country.</span>
                     </div>
                   )}
 
                   {!deviceEligible && (
-                    <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 px-3 py-2.5 text-[11px] text-amber-200 flex items-start gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+                    <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 px-3 py-2.5 text-xs text-[#F2C15A] flex items-start gap-2">
+                      <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-[#E5A93B]" />
                       <span>
                         This task is only available on <strong>{deviceRequirementText}</strong> devices. Please open Payvora on a compatible device to complete it.
                       </span>
@@ -1098,7 +1083,7 @@ export function TaskDetails() {
                   )}
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                    <label className="block text-xs font-medium text-[#98A2B3] mb-1.5">
                       {t.taskDetails.yourTgUsername}
                     </label>
                     <input
@@ -1108,12 +1093,12 @@ export function TaskDetails() {
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder="@username"
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#0c162e] text-xs text-white focus:outline-none focus:border-sky-400 disabled:opacity-50"
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-white/[0.09] bg-[#0B0D10] text-xs text-[#F5F7FA] placeholder:text-[#667085] focus:outline-none focus:border-white/25 disabled:opacity-50"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                    <label className="block text-xs font-medium text-[#98A2B3] mb-1.5">
                       {t.taskDetails.screenshotProof}
                     </label>
                     <input
@@ -1127,9 +1112,9 @@ export function TaskDetails() {
                     />
 
                     {previewUrl ? (
-                      <div className="relative border border-white/10 rounded-2xl overflow-hidden bg-[#0c162e] aspect-video flex items-center justify-center">
+                      <div className="relative border border-white/[0.09] rounded-xl overflow-hidden bg-[#0B0D10] aspect-video flex items-center justify-center">
                         <img src={previewUrl} alt="Preview" className="max-h-full max-w-full object-contain" />
-                        <div className="absolute top-2 left-2 rtl:left-auto rtl:right-2 px-2 py-1 rounded-lg bg-black/75 border border-white/10 text-[10px] font-bold text-emerald-300 tabular-nums">
+                        <div className="absolute top-2 left-2 rtl:left-auto rtl:right-2 px-2 py-1 rounded-md bg-black/75 text-[11px] font-medium text-[#22C58B] tabular-nums">
                           {compressedResult
                             ? compressedResult.wasCompressed
                               ? `${formatBytesCompact(compressedResult.originalBytes)} → ${formatBytesCompact(compressedResult.finalBytes)}`
@@ -1143,7 +1128,7 @@ export function TaskDetails() {
                           onClick={removeImage}
                           disabled={status === "submitting"}
                           aria-label={t.common.cancel}
-                          className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[40px] min-h-[40px] flex items-center justify-center bg-black/70 text-white rounded-full active:scale-95 disabled:opacity-40"
+                          className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[36px] min-h-[36px] flex items-center justify-center bg-black/75 text-white rounded-full cursor-pointer disabled:opacity-40"
                         >
                           <X className="w-4 h-4" />
                         </button>
@@ -1151,19 +1136,19 @@ export function TaskDetails() {
                     ) : (
                       <label
                         htmlFor="screenshot-upload"
-                        className="border border-dashed border-white/15 rounded-2xl p-5 flex flex-col items-center justify-center text-slate-400 hover:border-sky-400 hover:text-sky-300 transition cursor-pointer active:scale-98 bg-[#0c162e]/50"
+                        className="border border-dashed border-white/[0.14] rounded-xl p-5 flex flex-col items-center justify-center text-[#98A2B3] hover:border-white/30 transition cursor-pointer bg-[#0B0D10]"
                       >
-                        <Upload className="w-6 h-6 mb-1.5 text-sky-400" />
-                        <span className="text-xs font-semibold text-white">{t.taskDetails.tapSelectShot}</span>
-                        <span className="text-[10px] text-slate-400 mt-0.5">{t.taskDetails.fileFormatHint}</span>
+                        <Upload className="w-5 h-5 mb-2 text-[#F5F7FA]" strokeWidth={1.75} />
+                        <span className="text-xs font-semibold text-[#F5F7FA]">{t.taskDetails.tapSelectShot}</span>
+                        <span className="text-[11px] text-[#667085] mt-0.5">{t.taskDetails.fileFormatHint}</span>
                       </label>
                     )}
                   </div>
 
                   {status === "submitting" && (
-                    <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                    <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300 rounded-full"
+                        className="h-full bg-[#F5F7FA] transition-all duration-300 rounded-full"
                         style={{
                           width:
                             submitStage === "optimizing"
@@ -1179,7 +1164,7 @@ export function TaskDetails() {
                   <button
                     type="submit"
                     disabled={status === "submitting" || !deviceEligible || !countryEligible}
-                    className="w-full py-3 btn-cyan-glow text-white text-center rounded-xl font-extrabold text-xs transition active:scale-98 disabled:opacity-50 shadow-lg shadow-sky-500/25 flex items-center justify-center gap-1.5 mt-2"
+                    className="btn-primary w-full min-h-[46px] rounded-xl text-xs disabled:opacity-45 flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     {status === "submitting" ? (
                       <>

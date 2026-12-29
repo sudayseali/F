@@ -9,8 +9,6 @@ import {
   UserPlus,
   ClipboardList,
   X,
-  CheckCircle2,
-  Clock,
   AlertCircle,
 } from "lucide-react";
 import { PayvoraSpinner } from "../PayvoraSpinner";
@@ -25,14 +23,14 @@ interface NativeOffersSectionProps {
 
 const CATEGORY_META: Record<
   OfferCategory,
-  { label: string; icon: typeof Smartphone; color: string }
+  { label: string; icon: typeof Smartphone }
 > = {
-  apps: { label: "Apps", icon: Smartphone, color: "text-sky-300" },
-  games: { label: "Games", icon: Gamepad2, color: "text-violet-300" },
-  surveys: { label: "Surveys", icon: ClipboardList, color: "text-emerald-300" },
-  registration: { label: "Sign Up", icon: UserPlus, color: "text-amber-300" },
-  trial: { label: "Trial", icon: Sparkles, color: "text-pink-300" },
-  other: { label: "Other", icon: Gift, color: "text-slate-300" },
+  apps: { label: "Apps", icon: Smartphone },
+  games: { label: "Games", icon: Gamepad2 },
+  surveys: { label: "Surveys", icon: ClipboardList },
+  registration: { label: "Sign Up", icon: UserPlus },
+  trial: { label: "Trial", icon: Sparkles },
+  other: { label: "Other", icon: Gift },
 };
 
 function formatDevicesSummary(devices: string[]): string {
@@ -80,33 +78,28 @@ export function NativeOffersSection({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2 px-1">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
-            <h3 className="text-base font-extrabold text-white tracking-tight truncate">
-              Direct Offers
-            </h3>
-          </div>
-          <p className="text-xs text-slate-400 mt-0.5 truncate">
-            Verified offers loaded directly inside Payvora
-          </p>
-        </div>
-        <span className="text-[11px] font-bold text-slate-400 tabular-nums shrink-0">
+    <section className="space-y-3">
+      <div className="flex items-baseline justify-between gap-2 px-0.5">
+        <h2
+          className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em]"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
+          Direct Offers
+        </h2>
+        <span className="text-xs text-[#667085] tabular-nums shrink-0">
           {filteredOffers.length} available
         </span>
       </div>
 
       {availableCategories.length > 1 && (
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           <button
             type="button"
             onClick={() => setSelectedCategory("all")}
-            className={`px-3 min-h-[34px] rounded-xl text-xs font-bold shrink-0 border transition-colors ${
+            className={`px-3 min-h-[34px] rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
               selectedCategory === "all"
-                ? "bg-sky-500/20 border-sky-400/50 text-sky-200"
-                : "bg-[#0b1329] border-white/10 text-slate-400 hover:text-white"
+                ? "bg-[#F5F7FA] text-[#0B0D10]"
+                : "bg-[#12151A] border border-white/[0.07] text-[#98A2B3] hover:text-[#F5F7FA]"
             }`}
           >
             All
@@ -119,10 +112,10 @@ export function NativeOffersSection({
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 min-h-[34px] rounded-xl text-xs font-bold shrink-0 border transition-colors ${
+                className={`px-3 min-h-[34px] rounded-lg text-xs font-medium shrink-0 transition-colors cursor-pointer ${
                   active
-                    ? "bg-sky-500/20 border-sky-400/50 text-sky-200"
-                    : "bg-[#0b1329] border-white/10 text-slate-400 hover:text-white"
+                    ? "bg-[#F5F7FA] text-[#0B0D10]"
+                    : "bg-[#12151A] border border-white/[0.07] text-[#98A2B3] hover:text-[#F5F7FA]"
                 }`}
               >
                 {meta.label}
@@ -132,7 +125,7 @@ export function NativeOffersSection({
         </div>
       )}
 
-      <div className="space-y-2.5">
+      <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
         {filteredOffers.map((offer) => {
           const meta = CATEGORY_META[offer.category] || CATEGORY_META.other;
           const CatIcon = meta.icon;
@@ -148,10 +141,8 @@ export function NativeOffersSection({
               type="button"
               onClick={() => setActiveOffer(offer)}
               disabled={isLaunching}
-              className={`w-full text-left card-glass-dark p-3.5 flex items-center gap-3 transition-transform active:scale-[0.99] border ${
-                offer.eligible
-                  ? "border-white/10 hover:border-sky-400/35"
-                  : "border-white/5 opacity-65"
+              className={`w-full text-left rtl:text-right p-4 flex items-center gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors cursor-pointer ${
+                offer.eligible ? "" : "opacity-55"
               }`}
             >
               {thumb ? (
@@ -159,39 +150,42 @@ export function NativeOffersSection({
                   src={thumb}
                   alt={offer.title}
                   referrerPolicy="no-referrer"
-                  className="w-12 h-12 rounded-xl object-cover shrink-0 border border-white/10 bg-[#0b1329]"
+                  className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/[0.08] bg-[#181C23]"
                 />
               ) : (
-                <div className="w-12 h-12 rounded-xl bg-[#0b1329] border border-white/10 flex items-center justify-center shrink-0">
-                  <CatIcon className={`w-5 h-5 ${meta.color}`} />
+                <div className="w-11 h-11 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#98A2B3] shrink-0">
+                  <CatIcon className="w-[18px] h-[18px]" strokeWidth={1.8} />
                 </div>
               )}
 
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                  <span className="text-sky-300 truncate">{offer.provider_name}</span>
-                  <span>·</span>
-                  <span>{meta.label}</span>
-                  {isCompleted && (
-                    <span className="text-emerald-400 flex items-center gap-0.5 normal-case">
-                      <CheckCircle2 className="w-3 h-3" /> Done
-                    </span>
-                  )}
-                  {isPending && (
-                    <span className="text-amber-300 flex items-center gap-0.5 normal-case">
-                      <Clock className="w-3 h-3" /> Pending
-                    </span>
-                  )}
-                  {!isCompleted && !isPending && isStarted && (
-                    <span className="text-sky-300 normal-case">Started</span>
-                  )}
-                </div>
-
-                <h4 className="text-sm font-bold text-white truncate mt-0.5">
+                <h4 className="text-[14px] font-semibold text-[#F5F7FA] truncate tracking-[-0.01em]">
                   {offer.title}
                 </h4>
-
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">
+                <div className="text-xs text-[#98A2B3] truncate mt-0.5">
+                  <span>{offer.provider_name}</span>
+                  <span className="text-[#667085]"> · </span>
+                  <span>{meta.label}</span>
+                  {isCompleted && (
+                    <>
+                      <span className="text-[#667085]"> · </span>
+                      <span className="text-[#22C58B] font-medium">Done</span>
+                    </>
+                  )}
+                  {isPending && (
+                    <>
+                      <span className="text-[#667085]"> · </span>
+                      <span className="text-[#E5A93B] font-medium">Pending</span>
+                    </>
+                  )}
+                  {!isCompleted && !isPending && isStarted && (
+                    <>
+                      <span className="text-[#667085]"> · </span>
+                      <span className="text-[#3B82F6] font-medium">Started</span>
+                    </>
+                  )}
+                </div>
+                <div className="text-[11px] text-[#667085] truncate mt-0.5">
                   {offer.eligible
                     ? formatDevicesSummary(offer.device_types)
                     : offer.ineligible_reason || "Not eligible"}
@@ -199,16 +193,13 @@ export function NativeOffersSection({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <div className="text-right">
-                  <div className="text-xs font-black text-emerald-400 tabular-nums whitespace-nowrap">
-                    +{formatCoins(offer.user_reward)}
-                  </div>
-                  <div className="text-[10px] text-slate-400 font-semibold">Reward</div>
-                </div>
+                <span className="text-[13px] font-semibold text-[#22C58B] tabular-nums whitespace-nowrap">
+                  +{formatCoins(offer.user_reward)}
+                </span>
                 {isLaunching ? (
-                  <PayvoraSpinner size="sm" />
+                  <PayvoraSpinner size="sm" className="text-[#F5F7FA]" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-slate-500 rtl:rotate-180" />
+                  <ChevronRight className="w-4 h-4 text-[#667085] rtl:rotate-180" />
                 )}
               </div>
             </button>
@@ -216,58 +207,57 @@ export function NativeOffersSection({
         })}
       </div>
 
-      {/* Offer Details & Launch Modal */}
       {activeOffer && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-4"
           onClick={() => setActiveOffer(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-[#0b1329] border border-white/10 p-4 space-y-3.5 shadow-2xl"
+            className="w-full max-w-md rounded-2xl bg-[#12151A] border border-white/[0.09] p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-sky-300">
+                <div className="text-xs text-[#98A2B3]">
                   {activeOffer.provider_name} · {(CATEGORY_META[activeOffer.category] || CATEGORY_META.other).label}
                 </div>
-                <h3 className="text-base font-extrabold text-white mt-0.5 leading-snug">
+                <h3 className="text-base font-semibold text-[#F5F7FA] mt-1 leading-snug">
                   {activeOffer.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveOffer(null)}
-                className="min-w-[36px] min-h-[36px] rounded-xl bg-white/5 hover:bg-white/10 flex items-center justify-center text-slate-300 shrink-0"
+                className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-white/[0.06] flex items-center justify-center text-[#98A2B3] shrink-0 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="rounded-xl bg-[#030712]/80 border border-white/10 p-3 flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-slate-300">You will earn</span>
-              <span className="text-base font-black text-emerald-400 tabular-nums">
+            <div className="rounded-xl bg-[#0B0D10] border border-white/[0.07] px-3.5 py-3 flex items-center justify-between gap-2">
+              <span className="text-xs text-[#98A2B3]">Reward</span>
+              <span className="text-base font-semibold text-[#22C58B] tabular-nums">
                 +{formatCoins(activeOffer.user_reward)}
               </span>
             </div>
 
             {activeOffer.instructions && (
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-slate-200">Instructions</div>
-                <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-line">
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[#F5F7FA]">Instructions</div>
+                <p className="text-xs text-[#98A2B3] leading-relaxed whitespace-pre-line">
                   {activeOffer.instructions}
                 </p>
               </div>
             )}
 
-            <div className="text-[11px] text-slate-400 flex items-center justify-between border-t border-white/5 pt-2.5">
+            <div className="text-xs text-[#667085] flex items-center justify-between border-t border-white/[0.06] pt-3">
               <span>Device: {formatDevicesSummary(activeOffer.device_types)}</span>
               {activeOffer.new_user_only && <span>New users only</span>}
             </div>
 
             {!activeOffer.eligible && (
-              <div className="rounded-xl bg-rose-950/40 border border-rose-500/30 p-2.5 flex items-center gap-2 text-xs text-rose-200">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <div className="rounded-xl bg-[#E55B65]/10 border border-[#E55B65]/25 p-3 flex items-start gap-2 text-xs text-[#F4B4B8]">
+                <AlertCircle className="w-4 h-4 text-[#E55B65] shrink-0 mt-0.5" />
                 <span>{activeOffer.ineligible_reason || "This offer is not available for your country or device."}</span>
               </div>
             )}
@@ -276,7 +266,7 @@ export function NativeOffersSection({
               <button
                 type="button"
                 onClick={() => setActiveOffer(null)}
-                className="flex-1 min-h-[44px] rounded-xl bg-white/5 border border-white/10 text-xs font-bold text-slate-300"
+                className="btn-secondary flex-1 min-h-[44px] rounded-xl text-xs cursor-pointer"
               >
                 Close
               </button>
@@ -288,7 +278,7 @@ export function NativeOffersSection({
                   setActiveOffer(null);
                   onLaunchOffer(target);
                 }}
-                className="flex-1 min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-bold text-white flex items-center justify-center gap-1.5"
+                className="btn-primary flex-1 min-h-[44px] rounded-xl text-xs disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 {launchingOfferId === activeOffer.id ? (
                   <PayvoraSpinner size="sm" />
@@ -303,6 +293,6 @@ export function NativeOffersSection({
           </div>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -18,7 +18,7 @@ interface OfferHistoryViewProps {
   onReportMissing: (offerId: string, clickId?: string | null) => void;
 }
 
-function getStatusBadge(status: string, t: AppTranslations) {
+function getStatusMeta(status: string, t: AppTranslations) {
   const normalized = String(status || "").toLowerCase();
   const translatedLabel = t.offerwall.statusLabels[normalized] || status;
   switch (normalized) {
@@ -28,19 +28,19 @@ function getStatusBadge(status: string, t: AppTranslations) {
       return {
         label: normalized === "credited" ? (t.offerwall.statusLabels.completed || translatedLabel) : translatedLabel,
         icon: CheckCircle2,
-        cls: "text-emerald-400",
+        cls: "text-[#22C58B]",
       };
     case "pending":
     case "investigating":
     case "open":
-      return { label: translatedLabel, icon: Clock, cls: "text-amber-300" };
+      return { label: translatedLabel, icon: Clock, cls: "text-[#E5A93B]" };
     case "reversed":
-      return { label: translatedLabel, icon: AlertTriangle, cls: "text-rose-400" };
+      return { label: translatedLabel, icon: AlertTriangle, cls: "text-[#E55B65]" };
     case "failed":
     case "rejected":
-      return { label: translatedLabel, icon: XCircle, cls: "text-rose-400" };
+      return { label: translatedLabel, icon: XCircle, cls: "text-[#E55B65]" };
     default:
-      return { label: t.offerwall.statusLabels.started || "Started", icon: PlayCircle, cls: "text-sky-300" };
+      return { label: t.offerwall.statusLabels.started || "Started", icon: PlayCircle, cls: "text-[#98A2B3]" };
   }
 }
 
@@ -52,11 +52,15 @@ export function OfferHistoryView({
   onReportMissing,
 }: OfferHistoryViewProps) {
   const { t, lang } = useI18n();
+
   if (loading) {
     return (
-      <div className="space-y-2.5">
+      <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="h-20 rounded-2xl bg-white/5 border border-white/5" />
+          <div key={i} className="p-4 space-y-2 animate-pulse">
+            <div className="h-3.5 w-36 rounded bg-[#181C23]" />
+            <div className="h-3 w-24 rounded bg-[#181C23]" />
+          </div>
         ))}
       </div>
     );
@@ -66,10 +70,10 @@ export function OfferHistoryView({
 
   if (!hasAny) {
     return (
-      <div className="card-glass-dark p-6 text-center space-y-2">
-        <Clock className="w-8 h-8 text-slate-500 mx-auto" />
-        <h3 className="text-sm font-bold text-white">{t.offerwall.noActivityTitle}</h3>
-        <p className="text-xs text-slate-400 max-w-xs mx-auto">
+      <div className="surface-card p-8 text-center space-y-2">
+        <Clock className="w-6 h-6 text-[#667085] mx-auto" strokeWidth={1.75} />
+        <h3 className="text-sm font-semibold text-[#F5F7FA]">{t.offerwall.noActivityTitle}</h3>
+        <p className="text-xs text-[#98A2B3] max-w-xs mx-auto leading-relaxed">
           {t.offerwall.noActivityDesc}
         </p>
       </div>
@@ -77,124 +81,121 @@ export function OfferHistoryView({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {legacyLogs.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-xs font-bold text-slate-400 px-1">
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-[#98A2B3] px-0.5">
             {t.offerwall.partnerCompletions}
           </h3>
-          {legacyLogs.map((log) => {
-            const meta = getStatusBadge(log.status, t);
-            const Icon = meta.icon;
-            return (
-              <div
-                key={log.id}
-                className="card-glass-dark p-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <Icon className={`w-4 h-4 shrink-0 ${meta.cls}`} />
-                    <span className="text-xs font-bold text-white uppercase">
-                      {log.provider}
-                    </span>
-                    <span className="text-[11px] text-slate-500 truncate">
-                      · #{log.external_transaction_id}
-                    </span>
+          <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+            {legacyLogs.map((log) => {
+              const meta = getStatusMeta(log.status, t);
+              const Icon = meta.icon;
+              return (
+                <div key={log.id} className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm">
+                      <Icon className={`w-4 h-4 shrink-0 ${meta.cls}`} strokeWidth={1.85} />
+                      <span className="font-semibold text-[#F5F7FA] uppercase text-xs">
+                        {log.provider}
+                      </span>
+                      <span className="text-xs text-[#667085] truncate tabular-nums">
+                        · #{log.external_transaction_id}
+                      </span>
+                    </div>
+                    <div className="text-xs text-[#667085] mt-1 tabular-nums">
+                      {formatLocaleDate(log.created_at, lang, true)} · <span className={meta.cls}>{meta.label}</span>
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400 mt-0.5">
-                    {formatLocaleDate(log.created_at, lang, true)}
-                  </div>
-                </div>
-                <div className="text-right rtl:text-left shrink-0">
-                  <div className="text-xs font-black text-emerald-400 tabular-nums">
+                  <div className={`text-sm font-semibold tabular-nums shrink-0 ${log.status === "reversed" ? "text-[#E55B65]" : "text-[#22C58B]"}`}>
                     {log.status === "reversed" ? "-" : "+"}{formatCoins(log.amount)}
                   </div>
-                  <div className={`text-[11px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {progressItems.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-xs font-bold text-slate-400 px-1">
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-[#98A2B3] px-0.5">
             {t.offerwall.offerProgress}
           </h3>
-          {progressItems.map((item) => {
-            const meta = getStatusBadge(item.progress_status, t);
-            const Icon = meta.icon;
-            const title = item.offer?.title || "Partner Offer";
-            const provider = item.offer?.provider?.display_name || "Partner";
-            const displayAmount =
-              item.progress_status === "completed" && item.reward_amount > 0
-                ? item.reward_amount
-                : item.offer?.user_reward || 0;
+          <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+            {progressItems.map((item) => {
+              const meta = getStatusMeta(item.progress_status, t);
+              const Icon = meta.icon;
+              const title = item.offer?.title || "Partner Offer";
+              const provider = item.offer?.provider?.display_name || "Partner";
+              const displayAmount =
+                item.progress_status === "completed" && item.reward_amount > 0
+                  ? item.reward_amount
+                  : item.offer?.user_reward || 0;
 
-            return (
-              <div
-                key={item.id}
-                className="card-glass-dark p-3.5 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <Icon className={`w-4 h-4 shrink-0 ${meta.cls}`} />
-                    <h4 className="text-sm font-bold text-white truncate">{title}</h4>
+              return (
+                <div key={item.id} className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <Icon className={`w-4 h-4 shrink-0 ${meta.cls}`} strokeWidth={1.85} />
+                      <h4 className="text-[14px] font-semibold text-[#F5F7FA] truncate">{title}</h4>
+                    </div>
+                    <p className="text-xs text-[#667085] mt-1 truncate">
+                      {provider} · {formatLocaleDate(item.last_updated_at, lang)} ·{" "}
+                      <span className={meta.cls}>{meta.label}</span>
+                      {item.status_note ? ` · ${item.status_note}` : ""}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                    {provider} · {formatLocaleDate(item.last_updated_at, lang)}
-                    {item.status_note ? ` · ${item.status_note}` : ""}
-                  </p>
-                </div>
 
-                <div className="text-right rtl:text-left shrink-0">
-                  <div className="text-sm font-black text-emerald-400 tabular-nums">
-                    {item.progress_status === "reversed" ? "-" : "+"}{formatCoins(displayAmount)}
+                  <div className="text-right rtl:text-left shrink-0">
+                    <div className={`text-[13px] font-semibold tabular-nums ${item.progress_status === "reversed" ? "text-[#E55B65]" : "text-[#22C58B]"}`}>
+                      {item.progress_status === "reversed" ? "-" : "+"}{formatCoins(displayAmount)}
+                    </div>
+                    {item.progress_status === "started" && (
+                      <button
+                        type="button"
+                        onClick={() => onReportMissing(item.offer_id, item.click_id)}
+                        className="text-[11px] font-medium text-[#3B82F6] hover:underline mt-0.5 min-h-[32px] cursor-pointer"
+                      >
+                        {t.offerwall.missingRewardBtn}
+                      </button>
+                    )}
                   </div>
-                  <div className={`text-[11px] font-bold capitalize ${meta.cls}`}>{meta.label}</div>
-                  {item.progress_status === "started" && (
-                    <button
-                      type="button"
-                      onClick={() => onReportMissing(item.offer_id, item.click_id)}
-                      className="text-[11px] font-bold text-sky-400 hover:underline mt-0.5 min-h-[40px] px-1"
-                    >
-                      {t.offerwall.missingRewardBtn}
-                    </button>
-                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {disputes.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-xs font-bold text-slate-400 px-1">
+        <section className="space-y-2">
+          <h3 className="text-xs font-medium text-[#98A2B3] px-0.5">
             {t.offerwall.rewardTickets}
           </h3>
-          {disputes.map((d) => {
-            const meta = getStatusBadge(d.status, t);
-            return (
-              <div key={d.id} className="card-glass-dark p-3.5 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-white truncate">
-                    <MessageSquare className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                    <span className="truncate">{d.offer?.title || "Offer Support Ticket"}</span>
+          <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+            {disputes.map((d) => {
+              const meta = getStatusMeta(d.status, t);
+              return (
+                <div key={d.id} className="p-4 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#F5F7FA] truncate">
+                      <MessageSquare className="w-3.5 h-3.5 text-[#98A2B3] shrink-0" />
+                      <span className="truncate">{d.offer?.title || "Offer Support Ticket"}</span>
+                    </div>
+                    <span className={`text-xs font-medium shrink-0 ${meta.cls}`}>{meta.label}</span>
                   </div>
-                  <span className={`text-[11px] font-bold uppercase ${meta.cls}`}>{meta.label}</span>
+                  <p className="text-xs text-[#98A2B3] leading-relaxed">{d.reason}</p>
+                  {d.admin_note && (
+                    <p className="text-xs text-[#E6EAF0] pt-2 border-t border-white/[0.06]">
+                      {t.offerwall.replyPrefix} {d.admin_note}
+                    </p>
+                  )}
                 </div>
-                <p className="text-[11px] text-slate-400">{d.reason}</p>
-                {d.admin_note && (
-                  <p className="text-[11px] text-sky-300 pt-1 border-t border-white/5">
-                    {t.offerwall.replyPrefix} {d.admin_note}
-                  </p>
-                )}
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       )}
     </div>
   );
