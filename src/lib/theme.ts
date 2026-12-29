@@ -13,9 +13,9 @@ export const THEME_COLORS = {
     bottomBar: "#FFFFFF",
   },
   dark: {
-    canvas: "#0B1120",
-    header: "#0B1120",
-    bottomBar: "#0D1426",
+    canvas: "#060A14",
+    header: "#060A14",
+    bottomBar: "#090E1C",
   },
 } as const;
 

@@ -48,8 +48,8 @@ export function Layout() {
   }, [user?.uuid, authError, location.pathname]);
 
   return (
-    <div className="min-h-[100dvh] bg-[#F5F8FF] text-[#0B1528] flex flex-col items-center relative overflow-x-hidden">
-      <div className="w-full max-w-lg md:max-w-2xl min-h-[100dvh] flex flex-col bg-[#F5F8FF] relative md:border-x md:border-[#E6EEF9]">
+    <div className="payvora-shell min-h-[100dvh] bg-[#F5F8FF] text-[#0B1528] flex flex-col items-center relative overflow-x-hidden">
+      <div className="payvora-shell w-full max-w-lg md:max-w-2xl min-h-[100dvh] flex flex-col bg-[#F5F8FF] relative md:border-x md:border-[#E6EEF9]">
         <Navigation />
 
         {authError && (

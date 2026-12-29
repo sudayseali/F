@@ -419,7 +419,7 @@ export function Dashboard() {
       </section>
 
       {/* Daily Check-in Card (with Real 3D Calendar & Honest Progress Row) */}
-      <section className="rounded-2xl bg-[#EEF4FF] border border-[#DCE8FF] p-4 space-y-3.5">
+      <section className="feature-banner-card rounded-2xl bg-[#EEF4FF] border border-[#DCE8FF] p-4 space-y-3.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
@@ -580,7 +580,7 @@ export function Dashboard() {
       )}
 
       {/* Invite Friends Banner */}
-      <section className="rounded-2xl bg-[#EEF4FF] border border-[#DCE8FF] p-3.5 flex items-center justify-between gap-3">
+      <section className="feature-banner-card rounded-2xl bg-[#EEF4FF] border border-[#DCE8FF] p-3.5 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <img
             src="/assets/icons3d/gift_box.png"

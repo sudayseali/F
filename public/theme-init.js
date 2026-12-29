@@ -8,7 +8,7 @@
       root.classList.add('dark');
       root.dataset.theme = 'dark';
       root.style.colorScheme = 'dark';
-      root.style.backgroundColor = '#0B1120';
+      root.style.backgroundColor = '#060A14';
     } else {
       root.classList.remove('dark');
       root.dataset.theme = 'light';
@@ -17,7 +17,7 @@
     }
     var metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', isDark ? '#0B1120' : '#F5F8FF');
+      metaTheme.setAttribute('content', isDark ? '#060A14' : '#F5F8FF');
     }
     var metaScheme = document.querySelector('meta[name="color-scheme"]');
     if (metaScheme) {

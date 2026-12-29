@@ -1,7 +1,7 @@
 export function Logo({ className = "w-9 h-9", iconClassName = "w-5 h-5" }: { className?: string; iconClassName?: string }) {
   return (
     <div
-      className={`${className} rounded-xl bg-white border border-[#DCE8FF] shadow-[0_3px_12px_rgba(13,91,255,0.12)] flex items-center justify-center shrink-0`}
+      className={`${className} payvora-logo-mark rounded-xl bg-white border border-[#DCE8FF] shadow-[0_3px_12px_rgba(13,91,255,0.12)] flex items-center justify-center shrink-0`}
       aria-hidden="true"
     >
       <svg

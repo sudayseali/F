@@ -220,102 +220,248 @@
 }
 
 /* =====================================================================
- * PAYVORA ROYAL DARK THEME (persistent toggle via html.dark)
- * Unlayered so every page, drawer, modal, and utility token switches
- * instantaneously into a cohesive high-contrast midnight-navy palette.
+ * PAYVORA OBSIDIAN SAPPHIRE DARK MODE (persistent toggle via html.dark)
+ * Layered dark glass surfaces, top atmospheric cobalt aura, luminous
+ * hairline specular edges, jewel-toned badges, recessed inputs, and
+ * high-contrast typography engineered to rival Royal Light Mode.
  * ===================================================================== */
 html.dark,
 html.dark body {
-  background-color: #0b1120 !important;
-  color: #f1f5ff;
+  background-color: #060a14 !important;
+  background-image:
+    radial-gradient(ellipse 95% 42% at 50% -6%, rgba(37, 99, 235, 0.24) 0%, rgba(13, 91, 255, 0.08) 42%, transparent 72%),
+    radial-gradient(ellipse 65% 32% at 88% 18%, rgba(56, 189, 248, 0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 55% 28% at 8% 72%, rgba(79, 70, 229, 0.07) 0%, transparent 68%);
+  background-attachment: fixed;
+  color: #f4f7ff;
 }
 
-/* Pre-React splash overlay in index.html respects dark mode */
+html.dark .payvora-shell {
+  background-color: transparent !important;
+}
+
+html.dark .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.14);
+}
+html.dark .border-red-200 {
+  border-color: rgba(248, 113, 113, 0.34);
+}
+html.dark .text-red-700,
+html.dark .text-red-800 {
+  color: #fca5a5;
+}
+html.dark .text-red-500 {
+  color: #f87171;
+}
+
+/* Smooth theme transition on key layout shells */
+html,
+body,
+.surface-card,
+.hero-balance-card,
+.feature-banner-card,
+.nav-dock,
+header,
+.payvora-logo-mark {
+  transition: background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, color 180ms ease;
+}
+
+/* Pre-React splash overlay in index.html matches Obsidian Sapphire */
 html.dark #root > div[aria-hidden="true"] {
-  background: #0b1120 !important;
+  background: radial-gradient(ellipse 80% 50% at 50% 38%, rgba(37, 99, 235, 0.22), transparent 70%), #060a14 !important;
 }
 html.dark #root > div[aria-hidden="true"] > div:first-child {
-  background: #131c31 !important;
-  border-color: #243252 !important;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  background: linear-gradient(180deg, #13203d 0%, #0d162a 100%) !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+  box-shadow: 0 12px 32px rgba(13, 91, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
 }
 html.dark #root > div[aria-hidden="true"] > div:last-child {
-  color: #f1f5ff !important;
+  color: #f4f7ff !important;
 }
 
-/* Elevated surfaces & cards */
+/* Brand Logo tile with subtle sapphire glass sheen */
+html.dark .payvora-logo-mark {
+  background: linear-gradient(180deg, #16264a 0%, #0f1b35 100%);
+  border-color: rgba(96, 165, 250, 0.34);
+  box-shadow:
+    0 6px 20px rgba(13, 91, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+html.dark .payvora-logo-mark svg path {
+  stroke: #60a5fa;
+}
+html.dark .payvora-logo-mark svg circle {
+  fill: #38bdf8;
+}
+
+/* Level 1: Elevated Glass Cards */
 html.dark .surface-card,
 html.dark .card-glass-dark {
-  background-color: #131c31;
-  border-color: #223050;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+  background: linear-gradient(180deg, rgba(18, 28, 52, 0.94) 0%, rgba(12, 19, 36, 0.96) 100%);
+  border-color: rgba(148, 179, 255, 0.12);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.065);
 }
 
+/* Interactive surface cards (quick actions, offerwall tiles) */
+html.dark a.surface-card:hover,
+html.dark button.surface-card:hover {
+  background: linear-gradient(180deg, rgba(24, 38, 70, 0.96) 0%, rgba(15, 25, 48, 0.98) 100%);
+  border-color: rgba(96, 165, 250, 0.36);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.46),
+    0 0 0 1px rgba(59, 130, 246, 0.14),
+    inset 0 1px 0 rgba(191, 219, 254, 0.14);
+}
+
+/* Level 2: Luminous Sapphire Feature Banners (Daily Check-in, Invite Friends) */
+html.dark .feature-banner-card,
 html.dark .card-glow-blue {
-  background-color: #16223d;
-  border-color: #243760;
+  background: linear-gradient(135deg, rgba(24, 50, 104, 0.62) 0%, rgba(14, 24, 48, 0.86) 58%, rgba(20, 40, 84, 0.72) 100%);
+  border-color: rgba(96, 165, 250, 0.24);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(147, 197, 253, 0.14);
 }
 
 html.dark .card-glow-purple {
-  background-color: #121a2e;
-  border-color: #223050;
+  background: linear-gradient(135deg, rgba(56, 36, 98, 0.42) 0%, rgba(14, 20, 40, 0.85) 100%);
+  border-color: rgba(167, 139, 250, 0.22);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(221, 214, 254, 0.09);
 }
 
+/* Level 3: Signature Sapphire Aurora Hero Balance Card */
 html.dark .hero-balance-card {
-  background: linear-gradient(135deg, #16284f 0%, #101b33 58%, #183061 100%);
-  border-color: #27437a;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  background:
+    radial-gradient(circle at 86% 32%, rgba(56, 130, 255, 0.42) 0%, rgba(37, 99, 235, 0.18) 34%, transparent 62%),
+    radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14) 0%, transparent 45%),
+    linear-gradient(135deg, #163373 0%, #0f214c 48%, #0a142d 100%);
+  border-color: rgba(96, 165, 250, 0.34);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.56),
+    0 0 36px rgba(13, 91, 255, 0.18),
+    inset 0 1px 0 rgba(191, 219, 254, 0.26);
 }
 
+/* Glowing hero wallet illustration shadow */
+html.dark .hero-balance-card img {
+  filter: drop-shadow(0 16px 28px rgba(13, 91, 255, 0.42));
+}
+
+/* Hero decimal digits fix (was dark navy on dark navy!) */
+html.dark .text-\[\#0B1528\]\/70 {
+  color: rgba(203, 222, 255, 0.72);
+}
+
+/* Vibrant Luminous Primary CTAs */
+html.dark .btn-primary,
+html.dark .btn-cyan-glow,
+html.dark .btn-brand {
+  background: linear-gradient(180deg, #3580ff 0%, #1463ff 54%, #0949d6 100%);
+  color: #ffffff;
+  box-shadow:
+    0 8px 22px rgba(13, 91, 255, 0.44),
+    0 2px 6px rgba(0, 0, 0, 0.38),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+html.dark .btn-primary:hover,
+html.dark .btn-cyan-glow:hover,
+html.dark .btn-brand:hover {
+  background: linear-gradient(180deg, #4b8eff 0%, #216cff 54%, #0d52e3 100%);
+  box-shadow:
+    0 10px 26px rgba(37, 99, 235, 0.54),
+    0 2px 6px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+/* Refined Smoky-Glass Secondary Buttons */
 html.dark .btn-secondary {
-  background-color: #18233c;
+  background: linear-gradient(180deg, #1b2a4a 0%, #131f39 100%);
   color: #f1f5ff;
-  border-color: #2a3b60;
+  border-color: rgba(148, 179, 255, 0.2);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 html.dark .btn-secondary:hover {
-  background-color: #1f2d4c;
-  border-color: #364b78;
+  background: linear-gradient(180deg, #22355c 0%, #182747 100%);
+  border-color: rgba(96, 165, 250, 0.36);
+}
+
+/* Frosted Glass Header & Bottom Nav Dock */
+html.dark header {
+  background-color: rgba(6, 10, 20, 0.78) !important;
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-bottom-color: rgba(148, 179, 255, 0.1) !important;
 }
 
 html.dark .nav-dock {
-  background-color: rgba(13, 20, 38, 0.94);
-  border-top-color: #1f2d4a;
-  box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.32);
+  background-color: rgba(9, 14, 28, 0.86);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-top-color: rgba(148, 179, 255, 0.12);
+  box-shadow: 0 -10px 32px rgba(0, 0, 0, 0.48);
 }
 
+/* Glowing active bottom nav indicator bar */
+html.dark nav .bg-\[\#0D5BFF\] {
+  background-color: #3b82f6;
+  box-shadow: 0 0 12px rgba(59, 130, 246, 0.85);
+}
+
+/* Header circular pill buttons & balance pill */
+html.dark header a.bg-white,
+html.dark header button.bg-white {
+  background: linear-gradient(180deg, #16233f 0%, #0f1930 100%);
+  border-color: rgba(148, 179, 255, 0.18);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+html.dark header a.bg-white:hover,
+html.dark header button.bg-white:hover {
+  border-color: rgba(96, 165, 250, 0.38);
+}
+
+/* Shimmer Skeleton */
 html.dark .skeleton-bar {
   background: linear-gradient(
     90deg,
-    #18233c 25%,
-    #233357 50%,
-    #18233c 75%
+    #111b31 25%,
+    #1d2e52 50%,
+    #111b31 75%
   );
   background-size: 200% 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html.dark .skeleton-bar {
-    background: #18233c;
+    background: #142038;
   }
 }
 
-/* Backgrounds */
+/* Layered Backgrounds */
 html.dark .bg-white {
-  background-color: #131c31;
+  background-color: #10192d;
 }
 html.dark .bg-white\/95 {
-  background-color: rgba(19, 28, 49, 0.95);
+  background-color: rgba(16, 25, 45, 0.94);
+  backdrop-filter: blur(8px);
 }
 html.dark .bg-white\/80 {
-  background-color: rgba(19, 28, 49, 0.8);
+  background-color: rgba(18, 28, 52, 0.72);
 }
 html.dark .bg-\[\#F5F8FF\],
 html.dark .bg-\[\#F5F9FF\],
 html.dark .bg-\[\#F7FAFF\] {
-  background-color: #0b1120;
+  background-color: #080d1a;
 }
 html.dark .bg-\[\#F5F8FF\]\/95 {
-  background-color: rgba(11, 17, 32, 0.92);
+  background-color: rgba(6, 10, 20, 0.82);
 }
 html.dark .bg-\[\#EEF4FF\],
 html.dark .bg-\[\#EFF5FF\],
@@ -325,36 +471,69 @@ html.dark .bg-\[\#EBF2FF\],
 html.dark .bg-\[\#E8F1FF\],
 html.dark .bg-\[\#E6EFFC\],
 html.dark .bg-\[\#E5EEFF\] {
-  background-color: #1a2540;
+  background-color: #162340;
 }
 html.dark .bg-\[\#DCE8FD\],
 html.dark .bg-\[\#D9E5F7\] {
-  background-color: #243356;
+  background-color: #1f3054;
 }
 html.dark .bg-\[\#E1ECFF\] {
-  background-color: #1f2d4a;
+  background-color: #192848;
 }
 html.dark .bg-\[\#D5E2F6\] {
-  background-color: #263657;
+  background-color: #21345a;
 }
+
+/* Jewel-Tinted Partner & Activity Icon Badges */
 html.dark .bg-\[\#F3E8FF\] {
-  background-color: rgba(124, 58, 237, 0.18);
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28) 0%, rgba(109, 40, 217, 0.14) 100%);
+  box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.26);
 }
 html.dark .bg-\[\#FFF1E6\],
 html.dark .bg-\[\#FFF3E6\] {
-  background-color: rgba(234, 88, 12, 0.18);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.26) 0%, rgba(234, 88, 12, 0.12) 100%);
+  box-shadow: inset 0 0 0 1px rgba(251, 146, 60, 0.26);
 }
 html.dark .bg-\[\#E6F9F0\] {
-  background-color: rgba(5, 150, 105, 0.18);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.26) 0%, rgba(5, 150, 105, 0.12) 100%);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.26);
 }
 html.dark .bg-\[\#EFEAFF\] {
-  background-color: rgba(109, 40, 217, 0.2);
+  background: linear-gradient(135deg, rgba(129, 140, 248, 0.28) 0%, rgba(79, 70, 229, 0.14) 100%);
+  box-shadow: inset 0 0 0 1px rgba(165, 180, 252, 0.26);
 }
+html.dark .bg-\[\#E8F1FF\],
+html.dark .bg-\[\#EFF5FF\] {
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.22);
+}
+
+/* Status Tints */
 html.dark .bg-amber-50 {
-  background-color: rgba(217, 119, 6, 0.14);
+  background-color: rgba(245, 158, 11, 0.12);
 }
-html.dark .bg-\[\#0B1528\]\/45 {
-  background-color: rgba(2, 6, 23, 0.72);
+html.dark .bg-\[\#059669\]\/10,
+html.dark .bg-\[\#059669\]\/12,
+html.dark .bg-\[\#059669\]\/\[0\.08\] {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+html.dark .bg-\[\#D97706\]\/10,
+html.dark .bg-\[\#D97706\]\/12,
+html.dark .bg-\[\#D97706\]\/\[0\.08\] {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+html.dark .bg-\[\#DC2626\]\/10,
+html.dark .bg-\[\#DC2626\]\/12,
+html.dark .bg-\[\#DC2626\]\/15,
+html.dark .bg-\[\#DC2626\]\/\[0\.08\] {
+  background-color: rgba(239, 68, 68, 0.15);
+}
+
+/* Rich Frosted Modal / Drawer Backdrops */
+html.dark .bg-\[\#0B1528\]\/45,
+html.dark .bg-\[\#0B1528\]\/40 {
+  background-color: rgba(2, 6, 18, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 /* Hover & active backgrounds */
@@ -365,23 +544,23 @@ html.dark .hover\:bg-\[\#EBF2FF\]:hover,
 html.dark .hover\:bg-\[\#E5EEFF\]:hover,
 html.dark .hover\:bg-\[\#DCE8FD\]:hover,
 html.dark .active\:bg-\[\#F2F6FE\]:active {
-  background-color: #1e2c4b;
+  background-color: rgba(30, 48, 86, 0.72);
 }
 
-/* Text inks */
+/* Crisp High-Contrast Typography */
 html.dark .text-\[\#0B1528\] {
-  color: #f1f5ff;
+  color: #f4f7ff;
 }
 html.dark .text-\[\#24344D\],
 html.dark .text-\[\#334563\] {
-  color: #d2dcf0;
+  color: #d6e2f7;
 }
 html.dark .text-\[\#5B6B84\] {
-  color: #9eb0ce;
+  color: #9cb0d1;
 }
 html.dark .text-\[\#8A99B0\],
 html.dark .text-\[\#A4B3C9\] {
-  color: #7c90b2;
+  color: #7c92b8;
 }
 html.dark .text-\[\#059669\] {
   color: #34d399;
@@ -409,18 +588,22 @@ html.dark .text-\[\#7C3AED\] {
   color: #c4b5fd;
 }
 html.dark .text-\[\#6D28D9\] {
-  color: #a78bfa;
+  color: #a5b4fc;
 }
 html.dark .text-\[\#EA580C\] {
   color: #fb923c;
 }
+html.dark .text-\[\#FBBF24\] {
+  color: #fcd34d;
+}
 html.dark .placeholder\:text-\[\#8A99B0\]::placeholder {
-  color: #6f83a6;
+  color: #677ea6;
 }
 
-/* Keep solid button/badge icons crisp white */
+/* Keep solid button/badge text razor-crisp white */
 html.dark .bg-\[\#0D5BFF\].text-white,
 html.dark .bg-\[\#0D5BFF\] .text-white,
+html.dark .bg-\[\#DC2626\].text-white,
 html.dark .btn-primary,
 html.dark .btn-primary .text-white,
 html.dark .btn-brand,
@@ -428,12 +611,12 @@ html.dark .btn-cyan-glow {
   color: #ffffff;
 }
 
-/* Keep verified checkmark stroke matched to dark header */
+/* Keep verified checkmark stroke blended into dark header */
 html.dark .stroke-white {
-  stroke: #0b1120;
+  stroke: #060a14;
 }
 
-/* Borders & dividers */
+/* Fine Luminous Hairline Borders & Dividers */
 html.dark .border-\[\#E6EEF9\],
 html.dark .border-\[\#E6EEF9\]\/80,
 html.dark .border-\[\#EEF3FC\],
@@ -453,50 +636,78 @@ html.dark .border-\[\#C2D6F5\],
 html.dark .border-\[\#BFD5FB\],
 html.dark .border-\[\#BDD2F5\],
 html.dark .border-\[\#D4E3FF\] {
-  border-color: #243354;
+  border-color: rgba(148, 179, 255, 0.13);
 }
 html.dark .border-amber-200 {
   border-color: rgba(251, 191, 36, 0.3);
 }
+html.dark .border-\[\#059669\]\/25,
+html.dark .border-\[\#059669\]\/20 {
+  border-color: rgba(52, 211, 153, 0.32);
+}
+html.dark .border-\[\#D97706\]\/25,
+html.dark .border-\[\#D97706\]\/30 {
+  border-color: rgba(251, 191, 36, 0.32);
+}
+html.dark .border-\[\#DC2626\]\/25,
+html.dark .border-\[\#DC2626\]\/30,
+html.dark .border-\[\#DC2626\]\/20 {
+  border-color: rgba(248, 113, 113, 0.34);
+}
 html.dark .hover\:border-\[\#BFD5FB\]:hover,
 html.dark .hover\:border-\[\#BDD2F5\]:hover {
-  border-color: #36528c;
+  border-color: rgba(96, 165, 250, 0.42);
 }
 html.dark .divide-\[\#EEF3FC\] > :not(:last-child) {
-  border-color: #1f2d4a;
+  border-color: rgba(148, 179, 255, 0.09);
 }
 html.dark .ring-\[\#F5F8FF\] {
-  --tw-ring-color: #0b1120;
+  --tw-ring-color: #060a14;
 }
 
-/* Form controls */
-html.dark input,
+/* Recessed Form Controls with Electric Focus Glow */
+html.dark input:not([type="checkbox"]):not([type="radio"]),
 html.dark textarea,
 html.dark select {
   color-scheme: dark;
+  background-color: #091020;
+  border-color: rgba(148, 179, 255, 0.18);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+html.dark input:not([type="checkbox"]):not([type="radio"]):focus,
+html.dark textarea:focus,
+html.dark select:focus {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22), inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 
-/* Smooth SVG fill/color sync for royal-blue accent icons */
+/* SVG royal-blue accent highlights */
 html.dark .fill-\[\#0D5BFF\] {
-  fill: #3b82f6;
+  fill: #60a5fa;
 }
 html.dark .fill-\[\#0D5BFF\]\/15 {
-  fill: rgba(59, 130, 246, 0.22);
+  fill: rgba(96, 165, 250, 0.24);
+}
+
+/* Crisp glowing floating support button */
+html.dark button.w-12.h-12.rounded-full.bg-\[\#0D5BFF\] {
+  background: linear-gradient(180deg, #3580ff 0%, #0d5bff 100%);
+  box-shadow:
+    0 10px 28px rgba(13, 91, 255, 0.5),
+    0 0 0 1px rgba(147, 197, 253, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 /* Keep toggle switch knobs crisp white in dark mode */
 html.dark [role="switch"] > span > span,
 html.dark [role="switch"] > span.rounded-full.bg-white {
   background-color: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
 }
 
-/* Keep Sun/Moon amber accent vivid in dark mode */
-html.dark .text-\[\#FBBF24\] {
-  color: #fbbf24;
-}
-
-/* Scrollbar in dark mode */
+/* Refined dark scrollbar */
 html.dark ::-webkit-scrollbar-thumb {
-  background: rgba(96, 165, 250, 0.25);
+  background: rgba(96, 165, 250, 0.28);
 }
+
 
