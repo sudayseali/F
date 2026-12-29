@@ -8,6 +8,7 @@ export { ChannelJoinGate } from "./ChannelJoinGate";
 export { AccountSuspendedScreen } from "./AccountSuspendedScreen";
 export { AlertsDrawer } from "./AlertsDrawer";
 export { SupportChatDrawer, SupportBotAvatar } from "./SupportChatDrawer";
+export { BalanceDisplay } from "./BalanceDisplay";
 export {
   TaskPlatformBadge,
   YouTubeLogoIcon,

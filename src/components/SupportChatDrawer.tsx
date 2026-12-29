@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Bot, ExternalLink, Headphones, Send, ShieldCheck, X } from "lucide-react";
+import { Bot, ExternalLink, Send, ShieldCheck, X } from "lucide-react";
 import { invokeEdgeFunction } from "../lib/supabase";
-import { tgHaptics } from "../lib/telegram";
+import { tgHaptics, SUPPORT_CHAT_OPEN_EVENT } from "../lib/telegram";
 import { formatLocaleDate } from "../lib/utils";
 import { useTelegram } from "../contexts/TelegramContext";
 import { useAlerts } from "../contexts/AlertsContext";
@@ -119,13 +119,18 @@ export function SupportChatDrawer() {
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setIsOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen]);
 
   const scrollToBottom = useCallback(() => {
@@ -168,6 +173,14 @@ export function SupportChatDrawer() {
     scrollToBottom();
     window.setTimeout(() => inputRef.current?.focus(), 180);
   }, [location.pathname, user?.uuid, loadHistory, scrollToBottom]);
+
+  useEffect(() => {
+    const onOpenEvent = () => {
+      handleOpen();
+    };
+    window.addEventListener(SUPPORT_CHAT_OPEN_EVENT, onOpenEvent);
+    return () => window.removeEventListener(SUPPORT_CHAT_OPEN_EVENT, onOpenEvent);
+  }, [handleOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -257,21 +270,6 @@ export function SupportChatDrawer() {
 
   return (
     <>
-      {/* Compact matte floating Support launcher anchored inside the app column above bottom nav */}
-      {!isOpen && !isAlertsOpen && (
-        <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 w-full max-w-lg md:max-w-2xl pointer-events-none z-30 px-4 flex justify-end rtl:justify-start">
-          <button
-            type="button"
-            onClick={handleOpen}
-            aria-label={botCopy.openAria}
-            title={t.support.title}
-            className="pointer-events-auto w-11 h-11 min-w-[44px] min-h-[44px] rounded-full bg-[#181C23] border border-white/[0.14] text-[#F5F7FA] hover:bg-[#1E232C] active:scale-95 transition flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/30 cursor-pointer"
-          >
-            <Headphones className="w-5 h-5" strokeWidth={1.9} />
-          </button>
-        </div>
-      )}
-
       <AnimatePresence>
         {isOpen && (
           <div

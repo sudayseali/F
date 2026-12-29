@@ -156,8 +156,46 @@
   display: none;
 }
 
+:root {
+  --tg-safe-top: 0px;
+  --tg-safe-bottom: 0px;
+  --tg-content-safe-top: 0px;
+  --tg-content-safe-bottom: 0px;
+}
+
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top), var(--tg-safe-top, 0px), var(--tg-content-safe-top, 0px));
+}
+
 .pb-safe {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px), var(--tg-content-safe-bottom, 0px));
+}
+
+.skeleton-bar {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.04) 25%,
+    rgba(255, 255, 255, 0.08) 50%,
+    rgba(255, 255, 255, 0.04) 75%
+  );
+  background-size: 200% 100%;
+  animation: pv-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes pv-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar {
+    animation: none;
+    background: rgba(255, 255, 255, 0.06);
+  }
 }
 
 ::-webkit-scrollbar {

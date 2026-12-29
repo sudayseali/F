@@ -11,22 +11,28 @@ import {
   ClipboardList,
   Gamepad2,
   Gift,
+  Eye,
+  EyeOff,
+  Headphones,
 } from "lucide-react";
 import { useTelegram } from "../contexts/TelegramContext";
 import { useState, useEffect } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { Link } from "react-router-dom";
-import { tgHaptics } from "../lib/telegram";
+import { tgHaptics, openSupportChat } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner } from "../components";
-import { formatUsd, formatCoins } from "../lib/utils";
+import { BalanceDisplay, useBalancePrivacy } from "../components/BalanceDisplay";
+import { formatCoins } from "../lib/utils";
 import { useI18n } from "../i18n";
 import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
 
 export function Dashboard() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
   const { t } = useI18n();
+  const [balanceHidden, toggleBalanceHidden] = useBalancePrivacy();
+
   const balance = user?.balance || 0;
   const dailyPts = runtimeConfig.dailyCheckInPoints;
   const dailyEnabled = runtimeConfig.dailyCheckInEnabled;
@@ -182,7 +188,7 @@ export function Dashboard() {
   };
 
   return (
-    <div className="space-y-5 pb-4">
+    <div className="space-y-6 pb-4">
       {runtimeConfig.maintenanceMode && (
         <div className="rounded-xl bg-[#E5A93B]/10 border border-[#E5A93B]/25 px-3.5 py-3 flex items-start gap-2.5 text-[#F2C15A]">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -192,35 +198,51 @@ export function Dashboard() {
         </div>
       )}
 
-      {/* Primary Balance Summary */}
-      <section className="pt-2 pb-1 space-y-5">
-        <div className="flex items-start justify-between gap-4">
+      {/* Open-Canvas Balance Hero (No Card Box — Revolut / @wallet Hierarchy) */}
+      <section className="pt-2 space-y-5">
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-[#98A2B3]">
-              {t.dashboard.availableBalance}
-            </p>
-            <div
-              className="text-[40px] sm:text-[44px] font-bold text-[#F5F7FA] tracking-[-0.035em] leading-[1.08] tabular-nums mt-1.5"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              ${formatUsd(balance)}
+            <div className="flex items-center gap-1.5">
+              <p className="text-xs font-medium text-[#98A2B3]">
+                {t.dashboard.availableBalance}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  tgHaptics.selection();
+                  toggleBalanceHidden();
+                }}
+                aria-label={balanceHidden ? "Show balance" : "Hide balance"}
+                className="min-w-[28px] min-h-[28px] -my-1 rounded-lg flex items-center justify-center text-[#667085] hover:text-[#F5F7FA] hover:bg-white/[0.05] transition cursor-pointer"
+              >
+                {balanceHidden ? (
+                  <EyeOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5" />
+                )}
+              </button>
             </div>
+
+            <div className="mt-1.5">
+              <BalanceDisplay amount={balance} hidden={balanceHidden} size="hero" />
+            </div>
+
             <p className="text-xs text-[#667085] mt-1.5 tabular-nums">
-              ≈ {formatCoins(balance)}
+              {balanceHidden ? "••••••" : `≈ ${formatCoins(balance)}`}
             </p>
           </div>
 
           <Link
             to="/wallet"
             onClick={() => tgHaptics.selection()}
-            className="btn-primary min-h-[40px] px-4 rounded-full text-xs flex items-center gap-1.5 shrink-0 mt-1"
+            className="btn-primary min-h-[42px] px-4 rounded-full text-xs flex items-center gap-1.5 shrink-0 mt-1.5 whitespace-nowrap"
           >
             <span>{t.dashboard.withdraw}</span>
-            <ArrowUpRight className="w-3.5 h-3.5 rtl:-scale-x-100" />
+            <ArrowUpRight className="w-3.5 h-3.5 rtl:-scale-x-100 shrink-0" />
           </Link>
         </div>
 
-        {/* Clean 4-Action Fintech Row */}
+        {/* 4 Distinct Quick Actions (Zero Duplicates) */}
         <div className="grid grid-cols-4 gap-2">
           <Link
             to="/offerwall"
@@ -228,7 +250,7 @@ export function Dashboard() {
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+            className="flex flex-col items-center gap-2 py-2 rounded-xl hover:bg-white/[0.04] active:scale-[0.96] transition min-h-[68px]"
           >
             <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
               <Layers className="w-[18px] h-[18px]" strokeWidth={1.85} />
@@ -241,7 +263,7 @@ export function Dashboard() {
           <Link
             to="/tasks"
             onClick={() => tgHaptics.selection()}
-            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+            className="flex flex-col items-center gap-2 py-2 rounded-xl hover:bg-white/[0.04] active:scale-[0.96] transition min-h-[68px]"
           >
             <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
               <CheckSquare className="w-[18px] h-[18px]" strokeWidth={1.85} />
@@ -252,22 +274,9 @@ export function Dashboard() {
           </Link>
 
           <Link
-            to="/wallet"
-            onClick={() => tgHaptics.selection()}
-            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
-          >
-            <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
-              <ArrowUpRight className="w-[18px] h-[18px] rtl:-scale-x-100" strokeWidth={1.85} />
-            </div>
-            <span className="text-xs font-medium text-[#E6EAF0] truncate max-w-full">
-              {t.dashboard.withdraw}
-            </span>
-          </Link>
-
-          <Link
             to="/referrals"
             onClick={() => tgHaptics.selection()}
-            className="flex flex-col items-center gap-2 py-2.5 rounded-xl hover:bg-white/[0.04] active:scale-[0.97] transition"
+            className="flex flex-col items-center gap-2 py-2 rounded-xl hover:bg-white/[0.04] active:scale-[0.96] transition min-h-[68px]"
           >
             <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
               <Users className="w-[18px] h-[18px]" strokeWidth={1.85} />
@@ -276,63 +285,84 @@ export function Dashboard() {
               {t.dashboard.friends}
             </span>
           </Link>
+
+          <button
+            type="button"
+            onClick={() => openSupportChat()}
+            className="flex flex-col items-center gap-2 py-2 rounded-xl hover:bg-white/[0.04] active:scale-[0.96] transition min-h-[68px] cursor-pointer"
+          >
+            <div className="w-11 h-11 rounded-full bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA]">
+              <Headphones className="w-[18px] h-[18px]" strokeWidth={1.85} />
+            </div>
+            <span className="text-xs font-medium text-[#E6EAF0] truncate max-w-full">
+              {t.support.title}
+            </span>
+          </button>
         </div>
       </section>
 
-      {/* Task Activity Summary Strip */}
-      <section className="surface-card grid grid-cols-2 divide-x divide-white/[0.06] rtl:divide-x-reverse overflow-hidden">
+      {/* Open Hairline Activity Strip (Breaks Up Card Stack Fatigue) */}
+      <section className="grid grid-cols-2 border-y border-white/[0.06] divide-x divide-white/[0.06] rtl:divide-x-reverse">
         <Link
           to="/tasks"
           onClick={() => tgHaptics.selection()}
-          className="p-4 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+          className="py-3.5 pr-4 rtl:pr-0 rtl:pl-4 flex items-center justify-between hover:bg-white/[0.02] transition-colors"
         >
           <div className="min-w-0">
             <div className="text-xs text-[#98A2B3] font-medium truncate">
               {t.dashboard.approvedTasks}
             </div>
-            <div
-              className="text-2xl font-bold text-[#F5F7FA] tabular-nums mt-1"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {loading ? "—" : stats.completed}
-            </div>
+            {loading ? (
+              <div className="h-6 w-10 rounded-md skeleton-bar mt-1.5" />
+            ) : (
+              <div
+                className="text-xl font-bold text-[#F5F7FA] tabular-nums mt-1"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {stats.completed}
+              </div>
+            )}
           </div>
-          <CheckCircle2 className="w-5 h-5 text-[#22C58B] shrink-0" strokeWidth={1.8} />
+          <CheckCircle2 className="w-[18px] h-[18px] text-[#22C58B] shrink-0" strokeWidth={1.85} />
         </Link>
 
         <Link
           to="/tasks"
           onClick={() => tgHaptics.selection()}
-          className="p-4 flex items-center justify-between hover:bg-white/[0.025] transition-colors"
+          className="py-3.5 pl-4 rtl:pl-0 rtl:pr-4 flex items-center justify-between hover:bg-white/[0.02] transition-colors"
         >
           <div className="min-w-0">
             <div className="text-xs text-[#98A2B3] font-medium truncate">
               {t.dashboard.pendingReview}
             </div>
-            <div
-              className="text-2xl font-bold text-[#F5F7FA] tabular-nums mt-1"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {loading ? "—" : stats.pending}
-            </div>
+            {loading ? (
+              <div className="h-6 w-10 rounded-md skeleton-bar mt-1.5" />
+            ) : (
+              <div
+                className="text-xl font-bold text-[#F5F7FA] tabular-nums mt-1"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {stats.pending}
+              </div>
+            )}
           </div>
-          <Clock className="w-5 h-5 text-[#E5A93B] shrink-0" strokeWidth={1.8} />
+          <Clock className="w-[18px] h-[18px] text-[#E5A93B] shrink-0" strokeWidth={1.85} />
         </Link>
       </section>
 
-      {/* Daily Check-In Row */}
+      {/* Single Focal Feature Row: Daily Check-In */}
       <section className="surface-card p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#3B82F6] shrink-0">
             <CalendarCheck2 className="w-[18px] h-[18px]" strokeWidth={1.85} />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap text-sm">
-              <h3 className="font-semibold text-[#F5F7FA] tracking-[-0.01em]">
+            <div className="flex items-center gap-1.5 text-sm min-w-0">
+              <h3 className="font-semibold text-[#F5F7FA] tracking-[-0.01em] truncate">
                 {t.dashboard.dailyCheckIn}
               </h3>
-              <span className="text-[#667085]" aria-hidden="true">·</span>
-              <span className="text-xs font-semibold text-[#22C58B] tabular-nums">
+              <span className="text-[#667085] shrink-0" aria-hidden="true">·</span>
+              <span className="text-xs font-semibold text-[#22C58B] tabular-nums shrink-0 whitespace-nowrap">
                 +{dailyPts.toLocaleString("en-US")} {dailyPts === 1 ? t.dashboard.coinSingular : t.dashboard.coinPlural}
               </span>
             </div>
@@ -348,7 +378,7 @@ export function Dashboard() {
           type="button"
           onClick={handleClaimDaily}
           disabled={!dailyEnabled || dailyClaimed || isClaiming}
-          className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold shrink-0 flex items-center justify-center gap-1.5 transition cursor-pointer ${
+          className={`min-h-[40px] px-4 rounded-xl text-xs font-semibold shrink-0 flex items-center justify-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
             !dailyEnabled || dailyClaimed || isClaiming
               ? "bg-[#181C23] text-[#667085] border border-white/[0.06] cursor-not-allowed"
               : "btn-primary"
@@ -369,9 +399,9 @@ export function Dashboard() {
         </button>
       </section>
 
-      {/* Partner Offerwalls Section */}
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between px-0.5">
+      {/* Open Section List: Partner Offerwalls */}
+      <section className="space-y-1.5">
+        <div className="flex items-center justify-between px-0.5 pb-1">
           <h2
             className="text-[15px] font-semibold text-[#F5F7FA] tracking-[-0.015em]"
             style={{ fontFamily: "var(--font-display)" }}
@@ -384,32 +414,32 @@ export function Dashboard() {
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] flex items-center gap-0.5 min-h-[36px] transition-colors"
+            className="text-xs font-medium text-[#98A2B3] hover:text-[#F5F7FA] flex items-center gap-0.5 min-h-[36px] transition-colors whitespace-nowrap"
           >
             <span>{t.dashboard.viewPartners}</span>
             <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </Link>
         </div>
 
-        <div className="surface-card divide-y divide-white/[0.06] overflow-hidden">
+        <div className="divide-y divide-white/[0.06] border-t border-white/[0.06]">
           <Link
             to="/offerwall?category=surveys"
             onClick={() => tgHaptics.selection()}
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="p-4 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors"
+            className="py-3.5 px-1 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors rounded-lg"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#12151A] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
                 <ClipboardList className="w-[18px] h-[18px]" strokeWidth={1.85} />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-sm">
+                <div className="flex items-center gap-1.5 text-sm min-w-0">
                   <h4 className="font-semibold text-[#F5F7FA] truncate">
                     {t.dashboard.paidSurveys}
                   </h4>
-                  <span className="text-[#667085]" aria-hidden="true">·</span>
+                  <span className="text-[#667085] shrink-0" aria-hidden="true">·</span>
                   <span className="text-[11px] font-medium text-[#98A2B3] shrink-0">
                     {t.dashboard.surveysBadge}
                   </span>
@@ -428,18 +458,18 @@ export function Dashboard() {
             onPointerEnter={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onTouchStart={() => void prefetchOfferwallMarketplace(user?.uuid)}
             onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
-            className="p-4 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors"
+            className="py-3.5 px-1 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors rounded-lg"
           >
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-[#12151A] border border-white/[0.07] flex items-center justify-center text-[#F5F7FA] shrink-0">
                 <Gamepad2 className="w-[18px] h-[18px]" strokeWidth={1.85} />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-sm">
+                <div className="flex items-center gap-1.5 text-sm min-w-0">
                   <h4 className="font-semibold text-[#F5F7FA] truncate">
                     {t.dashboard.offerPartners}
                   </h4>
-                  <span className="text-[#667085]" aria-hidden="true">·</span>
+                  <span className="text-[#667085] shrink-0" aria-hidden="true">·</span>
                   <span className="text-[11px] font-medium text-[#98A2B3] shrink-0">
                     {t.dashboard.gamesAppsBadge}
                   </span>
@@ -451,35 +481,30 @@ export function Dashboard() {
             </div>
             <ChevronRight className="w-4 h-4 text-[#667085] shrink-0 rtl:rotate-180" />
           </Link>
-        </div>
-      </section>
 
-      {/* Referral Invite Row */}
-      <section className="surface-card p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-[#181C23] border border-white/[0.07] flex items-center justify-center text-[#22C58B] shrink-0">
-            <Gift className="w-[18px] h-[18px]" strokeWidth={1.85} />
-          </div>
-          <div className="min-w-0">
-            <h3 className="text-sm font-semibold text-[#F5F7FA] tracking-[-0.01em] truncate">
-              {t.dashboard.inviteTitle}
-            </h3>
-            <p className="text-xs text-[#98A2B3] mt-0.5 truncate">
-              {runtimeConfig.referralActive
-                ? t.dashboard.inviteBonus(referralPct)
-                : t.dashboard.inviteFallback}
-            </p>
-          </div>
+          <Link
+            to="/referrals"
+            onClick={() => tgHaptics.selection()}
+            className="py-3.5 px-1 flex items-center justify-between gap-3 hover:bg-white/[0.025] active:bg-white/[0.04] transition-colors rounded-lg"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#12151A] border border-white/[0.07] flex items-center justify-center text-[#22C58B] shrink-0">
+                <Gift className="w-[18px] h-[18px]" strokeWidth={1.85} />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-sm font-semibold text-[#F5F7FA] truncate">
+                  {t.dashboard.inviteTitle}
+                </h4>
+                <p className="text-xs text-[#98A2B3] mt-0.5 truncate">
+                  {runtimeConfig.referralActive
+                    ? t.dashboard.inviteBonus(referralPct)
+                    : t.dashboard.inviteFallback}
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[#667085] shrink-0 rtl:rotate-180" />
+          </Link>
         </div>
-
-        <Link
-          to="/referrals"
-          onClick={() => tgHaptics.selection()}
-          className="btn-secondary min-h-[40px] px-3.5 rounded-xl text-xs flex items-center gap-1 shrink-0 whitespace-nowrap"
-        >
-          <span>{t.dashboard.inviteNow}</span>
-          <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
-        </Link>
       </section>
 
       <TelegramModal

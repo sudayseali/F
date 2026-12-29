@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Copy,
   Check,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { motion } from "motion/react";
@@ -14,6 +16,7 @@ import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics } from "../lib/telegram";
 import { TelegramModal } from "../components/TelegramModal";
 import { PayvoraSpinner, PayvoraLoadingState } from "../components";
+import { BalanceDisplay, useBalancePrivacy } from "../components/BalanceDisplay";
 import { APP_CONFIG } from "../config/appConfig";
 import { copyTextToClipboard, formatCoins, formatLocaleDate, formatUsd } from "../lib/utils";
 import type { PaymentMethod } from "../types";
@@ -52,6 +55,7 @@ function validateClientAddress(method: PaymentMethod, addr: string, t: AppTransl
 export function Wallet() {
   const { user, runtimeConfig, refreshUser } = useTelegram();
   const { t, lang } = useI18n();
+  const [balanceHidden, toggleBalanceHidden] = useBalancePrivacy();
   const balance = user?.balance || 0;
 
   const minWithdrawalUsd = runtimeConfig.minWithdrawalUsd;
@@ -257,17 +261,33 @@ export function Wallet() {
     <div className="space-y-5 pb-4">
       {/* Balance Header */}
       <section className="pt-2 space-y-1.5">
-        <p className="text-xs font-medium text-[#98A2B3]">
-          {t.wallet.payvoraBalance}
-        </p>
-        <div
-          className="text-[40px] sm:text-[44px] font-bold text-[#F5F7FA] tracking-[-0.035em] leading-[1.08] tabular-nums"
-          style={{ fontFamily: "var(--font-display)" }}
-        >
-          ${formatUsd(balance)}
+        <div className="flex items-center gap-1.5">
+          <p className="text-xs font-medium text-[#98A2B3]">
+            {t.wallet.payvoraBalance}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              tgHaptics.selection();
+              toggleBalanceHidden();
+            }}
+            aria-label={balanceHidden ? "Show balance" : "Hide balance"}
+            className="min-w-[28px] min-h-[28px] -my-1 rounded-lg flex items-center justify-center text-[#667085] hover:text-[#F5F7FA] hover:bg-white/[0.05] transition cursor-pointer"
+          >
+            {balanceHidden ? (
+              <EyeOff className="w-3.5 h-3.5" />
+            ) : (
+              <Eye className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+        <div className="pt-0.5">
+          <BalanceDisplay amount={balance} hidden={balanceHidden} size="hero" />
         </div>
         <div className="flex items-center gap-1.5 text-xs tabular-nums">
-          <span className="text-[#98A2B3]">≈ {formatCoins(balance)}</span>
+          <span className="text-[#98A2B3]">
+            {balanceHidden ? "••••••" : `≈ ${formatCoins(balance)}`}
+          </span>
           <span className="text-[#667085]" aria-hidden="true">·</span>
           <span className={user?.status === "suspended" ? "text-[#E55B65] font-medium" : "text-[#22C58B] font-medium"}>
             {user?.status === "suspended" ? t.wallet.suspended : t.wallet.verifiedPayout}

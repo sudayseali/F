@@ -1,4 +1,4 @@
-// Telegram WebApp SDK helper and haptic utilities
+// Telegram WebApp SDK helper, Bot API 8.0+ safe-area sync, and haptic utilities
 
 export interface TelegramWebAppUser {
   id: number;
@@ -16,6 +16,49 @@ export const getTelegramWebApp = () => {
   }
   return null;
 };
+
+/**
+ * Syncs Telegram hardware safeAreaInset & contentSafeAreaInset (Bot API 8.0+)
+ * to CSS custom properties so notches, Dynamic Island, and gesture bars never
+ * overlap interactive UI elements inside mobile WebViews.
+ */
+export function syncTelegramSafeAreas(tg: any): () => void {
+  if (typeof document === 'undefined' || !tg) return () => {};
+
+  const apply = () => {
+    const root = document.documentElement;
+    const safe = tg.safeAreaInset || {};
+    const content = tg.contentSafeAreaInset || {};
+
+    const toPx = (val: unknown) => {
+      const n = Number(val);
+      return Number.isFinite(n) && n > 0 ? `${Math.round(n)}px` : '0px';
+    };
+
+    root.style.setProperty('--tg-safe-top', toPx(safe.top));
+    root.style.setProperty('--tg-safe-bottom', toPx(safe.bottom));
+    root.style.setProperty('--tg-content-safe-top', toPx(content.top));
+    root.style.setProperty('--tg-content-safe-bottom', toPx(content.bottom));
+  };
+
+  apply();
+
+  try {
+    tg.onEvent?.('safeAreaChanged', apply);
+    tg.onEvent?.('contentSafeAreaChanged', apply);
+  } catch {
+    // Older clients ignore these events safely
+  }
+
+  return () => {
+    try {
+      tg.offEvent?.('safeAreaChanged', apply);
+      tg.offEvent?.('contentSafeAreaChanged', apply);
+    } catch {
+      // Ignore cleanup errors
+    }
+  };
+}
 
 // Haptic feedback triggers
 export const tgHaptics = {
@@ -108,3 +151,15 @@ export const openTgLink = (url: string) => {
     window.open(safeUrl, '_blank', 'noopener,noreferrer');
   }
 };
+
+/** Global helper to open the Support Chat bottom sheet from any screen without a floating button obstructing content. */
+export const SUPPORT_CHAT_OPEN_EVENT = 'payvora:open-support-chat';
+
+export function openSupportChat() {
+  if (typeof window === 'undefined') return;
+  tgHaptics.impact('light');
+  window.dispatchEvent(new CustomEvent(SUPPORT_CHAT_OPEN_EVENT));
+}
+
+/** Shared localStorage key for fintech balance privacy toggle (show/hide balance). */
+export const BALANCE_HIDDEN_STORAGE_KEY = 'payvora_hide_balance';

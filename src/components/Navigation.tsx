@@ -3,15 +3,16 @@ import { CheckSquare, Layers, Wallet, User as UserIcon, Home, Bell, BadgeCheck }
 import { useTelegram } from "../contexts/TelegramContext";
 import { useAlerts } from "../contexts/AlertsContext";
 import { tgHaptics } from "../lib/telegram";
-import { formatUsd } from "../lib/utils";
 import { useI18n } from "../i18n";
 import { prefetchOfferwallMarketplace } from "../lib/offerwallCache";
+import { BalanceDisplay, useBalancePrivacy } from "./BalanceDisplay";
 
 export function Navigation() {
   const location = useLocation();
   const { user } = useTelegram();
   const { unreadCount, openAlertsDrawer } = useAlerts();
   const { t } = useI18n();
+  const [balanceHidden] = useBalancePrivacy();
 
   const navItems = [
     { label: t.nav.home, icon: Home, path: "/" },
@@ -39,59 +40,51 @@ export function Navigation() {
 
   return (
     <>
-      <header className="sticky top-0 left-0 right-0 z-40 h-14 bg-[#0B0D10]/95 px-4 flex items-center justify-between border-b border-white/[0.06]">
-        <Link
-          to="/profile"
-          onClick={handleTabClick}
-          className="flex items-center gap-2.5 min-w-0 group"
-        >
-          <div className="w-8 h-8 rounded-full bg-[#181C23] border border-white/[0.09] flex items-center justify-center text-[#F5F7FA] font-semibold text-xs shrink-0 transition-colors group-hover:border-white/[0.18]">
-            {initial}
-          </div>
-          <div className="leading-tight min-w-0">
+      <header className="sticky top-0 left-0 right-0 z-40 pt-safe bg-[#0B0D10]/95 backdrop-blur-md border-b border-white/[0.06]">
+        <div className="h-[52px] px-4 flex items-center justify-between gap-3">
+          <Link
+            to="/profile"
+            onClick={handleTabClick}
+            className="flex items-center gap-2.5 min-w-0 group"
+          >
+            <div className="w-8 h-8 rounded-full bg-[#181C23] border border-white/[0.09] flex items-center justify-center text-[#F5F7FA] font-semibold text-xs shrink-0 transition-colors group-hover:border-white/[0.18]">
+              {initial}
+            </div>
             <div className="flex items-center gap-1 min-w-0">
               <span className="text-[14px] font-semibold text-[#F5F7FA] tracking-[-0.015em] truncate">
                 {displayName}
               </span>
               <BadgeCheck className="w-3.5 h-3.5 text-[#3B82F6] shrink-0" />
             </div>
-            <span className="text-[11px] text-[#667085] block truncate">
-              {t.nav.telegramMember}
-            </span>
-          </div>
-        </Link>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <Link
-            to="/wallet"
-            onClick={handleTabClick}
-            className="min-h-[38px] px-3 rounded-lg bg-[#12151A] hover:bg-[#181C23] border border-white/[0.07] flex items-center gap-1.5 transition-colors"
-          >
-            <span
-              className="text-[13px] font-semibold text-[#F5F7FA] tabular-nums tracking-[-0.01em]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              ${formatUsd(balance)}
-            </span>
           </Link>
 
-          <button
-            type="button"
-            onClick={() => openAlertsDrawer("inbox")}
-            aria-label={unreadCount > 0 ? t.nav.openInboxUnread(unreadCount) : t.nav.openInbox}
-            className="relative min-h-[44px] min-w-[44px] -mr-1.5 rtl:mr-0 rtl:-ml-1.5 rounded-xl hover:bg-white/[0.05] flex items-center justify-center text-[#98A2B3] hover:text-[#F5F7FA] transition-colors cursor-pointer"
-          >
-            <Bell className="w-[18px] h-[18px]" strokeWidth={1.85} />
-            {unreadCount > 0 && (
-              <span className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[16px] h-4 px-1 rounded-full bg-[#2563EB] text-white text-[10px] font-semibold tabular-nums flex items-center justify-center leading-none">
-                {unreadCount > 99 ? "99+" : unreadCount}
-              </span>
-            )}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Link
+              to="/wallet"
+              onClick={handleTabClick}
+              className="min-h-[36px] px-2.5 rounded-lg bg-[#12151A] hover:bg-[#181C23] active:scale-[0.97] border border-white/[0.07] flex items-center transition"
+            >
+              <BalanceDisplay amount={balance} hidden={balanceHidden} size="compact" />
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => openAlertsDrawer("inbox")}
+              aria-label={unreadCount > 0 ? t.nav.openInboxUnread(unreadCount) : t.nav.openInbox}
+              className="relative min-h-[44px] min-w-[44px] -mr-2 rtl:mr-0 rtl:-ml-2 rounded-xl hover:bg-white/[0.05] active:scale-95 flex items-center justify-center text-[#98A2B3] hover:text-[#F5F7FA] transition cursor-pointer"
+            >
+              <Bell className="w-[18px] h-[18px]" strokeWidth={1.85} />
+              {unreadCount > 0 && (
+                <span className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[16px] h-4 px-1 rounded-full bg-[#2563EB] text-white text-[10px] font-semibold tabular-nums flex items-center justify-center leading-none">
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      <nav className="fixed bottom-0 left-0 right-0 z-40 nav-dock pb-safe">
+      <nav className="fixed bottom-0 left-0 right-0 z-40 nav-dock backdrop-blur-md pb-safe">
         <div className="max-w-lg md:max-w-2xl mx-auto grid grid-cols-5 items-center h-[58px]">
           {navItems.map((item) => {
             const isActive =
@@ -107,22 +100,22 @@ export function Navigation() {
                 onPointerEnter={() => handleIntentPrefetch(item.path)}
                 onTouchStart={() => handleIntentPrefetch(item.path)}
                 onFocus={() => handleIntentPrefetch(item.path)}
-                className={`relative flex flex-col items-center justify-center h-full min-h-[48px] transition-colors ${
+                className={`relative flex flex-col items-center justify-center h-full min-h-[48px] active:scale-95 transition ${
                   isActive ? "text-[#F5F7FA]" : "text-[#667085] hover:text-[#98A2B3]"
                 }`}
               >
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-[#F5F7FA]"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-[2px] rounded-full bg-[#F5F7FA]"
                   />
                 )}
                 <Icon
                   className="w-[20px] h-[20px]"
-                  strokeWidth={isActive ? 2.2 : 1.75}
+                  strokeWidth={isActive ? 2.2 : 1.7}
                 />
                 <span
-                  className={`text-[10.5px] mt-1 tracking-[-0.01em] ${
+                  className={`text-[10.5px] mt-1 tracking-[-0.01em] whitespace-nowrap ${
                     isActive ? "font-semibold" : "font-medium"
                   }`}
                 >

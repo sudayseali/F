@@ -17,14 +17,16 @@ import {
 import { useNavigate } from "react-router-dom";
 import { tgHaptics, openTgLink } from "../lib/telegram";
 import { APP_CONFIG } from "../config/appConfig";
-import { formatUsd, formatCoins } from "../lib/utils";
+import { formatCoins } from "../lib/utils";
 import { useI18n, SUPPORTED_LANGUAGES, type BotLang } from "../i18n";
+import { BalanceDisplay, useBalancePrivacy } from "../components/BalanceDisplay";
 
 export function Profile() {
   const { user, runtimeConfig } = useTelegram();
   const { openAlertsDrawer, unreadCount } = useAlerts();
   const { lang, t, languageMeta, setLanguage, isUpdatingLanguage } = useI18n();
   const navigate = useNavigate();
+  const [balanceHidden] = useBalancePrivacy();
 
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [langNotice, setLangNotice] = useState<string | null>(null);
@@ -152,14 +154,11 @@ export function Profile() {
 
         <div className="p-4">
           <div className="text-xs text-[#98A2B3] font-medium">{t.profile.walletBalance}</div>
-          <div
-            className="text-sm font-bold text-[#F5F7FA] tabular-nums mt-1"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            ${formatUsd(user?.balance || 0)}
+          <div className="mt-1">
+            <BalanceDisplay amount={user?.balance || 0} hidden={balanceHidden} size="compact" className="text-sm" />
           </div>
           <div className="text-[11px] text-[#667085] tabular-nums mt-0.5">
-            ≈ {formatCoins(user?.balance || 0)}
+            {balanceHidden ? "••••••" : `≈ ${formatCoins(user?.balance || 0)}`}
           </div>
         </div>
       </section>

@@ -48,8 +48,8 @@ export function Layout() {
   }, [user?.uuid, authError, location.pathname]);
 
   return (
-    <div className="min-h-screen bg-[#0B0D10] text-[#F5F7FA] flex flex-col items-center relative overflow-x-hidden">
-      <div className="w-full max-w-lg md:max-w-2xl min-h-screen flex flex-col bg-[#0B0D10] relative md:border-x md:border-white/[0.06]">
+    <div className="min-h-[100dvh] bg-[#0B0D10] text-[#F5F7FA] flex flex-col items-center relative overflow-x-hidden">
+      <div className="w-full max-w-lg md:max-w-2xl min-h-[100dvh] flex flex-col bg-[#0B0D10] relative md:border-x md:border-white/[0.06]">
         <Navigation />
 
         {authError && (
@@ -62,7 +62,7 @@ export function Layout() {
           </div>
         )}
 
-        <main className="flex-1 px-4 pt-4 pb-24 overflow-y-auto">
+        <main className="flex-1 px-4 pt-4 pb-[calc(82px+max(env(safe-area-inset-bottom),var(--tg-safe-bottom,0px)))] overflow-y-auto">
           <Outlet />
         </main>
 
