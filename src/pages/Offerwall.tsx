@@ -82,6 +82,7 @@ export function Offerwall() {
   const [activeWallUrl, setActiveWallUrl] = useState<string | null>(null);
   const [activeWallName, setActiveWallName] = useState("");
   const [iframeLoading, setIframeLoading] = useState(true);
+  const [iframeOverlayVisible, setIframeOverlayVisible] = useState(true);
   const [iframeReloadKey, setIframeReloadKey] = useState(0);
   const [iframeSlowHint, setIframeSlowHint] = useState(false);
 
@@ -242,6 +243,7 @@ export function Offerwall() {
     setActiveWallUrl(null);
     setActiveWallName("");
     setIframeLoading(true);
+    setIframeOverlayVisible(true);
     setIframeSlowHint(false);
     refreshUser?.();
     void loadPartnerWalls({ silent: true, includeCpagripLive: false });
@@ -249,13 +251,23 @@ export function Offerwall() {
 
   useEffect(() => {
     if (!activeWallUrl || !iframeLoading) {
+      setIframeOverlayVisible(false);
       setIframeSlowHint(false);
       return;
     }
-    const timer = window.setTimeout(() => {
+    setIframeOverlayVisible(true);
+    // Reveal whatever the partner has already painted quickly instead of hiding it behind a white spinner
+    const revealTimer = window.setTimeout(() => {
+      setIframeOverlayVisible(false);
+    }, 2500);
+    // Show non-blocking Open in Browser bar if partner blocks iframes or loads very slowly
+    const slowTimer = window.setTimeout(() => {
       setIframeSlowHint(true);
-    }, 8000);
-    return () => window.clearTimeout(timer);
+    }, 5500);
+    return () => {
+      window.clearTimeout(revealTimer);
+      window.clearTimeout(slowTimer);
+    };
   }, [activeWallUrl, iframeLoading, iframeReloadKey]);
 
   useEffect(() => {
@@ -323,6 +335,7 @@ export function Offerwall() {
       setActiveWallName(res.providerName || wall.display_name);
       setActiveWallUrl(safeUrl);
       setIframeLoading(true);
+      setIframeOverlayVisible(true);
       setIframeSlowHint(false);
       setIframeReloadKey((k) => k + 1);
     } catch (err: any) {
@@ -700,13 +713,14 @@ export function Offerwall() {
                   onClick={() => {
                     tgHaptics.impact("light");
                     setIframeLoading(true);
+                    setIframeOverlayVisible(true);
                     setIframeSlowHint(false);
                     setIframeReloadKey((k) => k + 1);
                   }}
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#5B6B84] hover:text-[#0B1528] rounded-lg active:scale-95 cursor-pointer"
                   title={t.offerwall.reloadTitle}
                 >
-                  <RotateCw className="w-4 h-4" />
+                  <RotateCw className={`w-4 h-4 ${iframeLoading ? "animate-spin text-[#0D5BFF]" : ""}`} />
                 </button>
                 <button
                   type="button"
@@ -719,39 +733,54 @@ export function Offerwall() {
               </div>
             </div>
 
+            {iframeLoading && (
+              <div className="h-[2.5px] w-full bg-[#E3ECFA] overflow-hidden shrink-0">
+                <div className="h-full w-2/5 bg-[#0D5BFF] rounded-full animate-pulse" />
+              </div>
+            )}
+
             <div className="flex-1 relative bg-[#F5F8FF]">
-              {iframeLoading && (
-                <div className="absolute inset-0 bg-[#F5F8FF] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
-                  <PayvoraSpinner size="lg" className="text-[#0B1528]" />
+              {iframeOverlayVisible && (
+                <div className="absolute inset-0 bg-[#F5F8FF] z-10 flex flex-col items-center justify-center gap-3 px-6 text-center pointer-events-none">
+                  <PayvoraSpinner size="lg" className="text-[#0D5BFF]" />
                   <p className="text-xs font-medium text-[#5B6B84]">
                     {t.offerwall.connectingTo(activeWallName)}
                   </p>
-                  {iframeSlowHint && (
-                    <button
-                      type="button"
-                      onClick={() => openTgLink(activeWallUrl)}
-                      className="btn-primary mt-2 min-h-[42px] px-4 rounded-xl text-xs flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>{t.offerwall.openBrowserTitle}</span>
-                    </button>
-                  )}
                 </div>
               )}
+
               <iframe
                 key={`${activeWallUrl}-${iframeReloadKey}`}
                 id="offerwall-frame"
                 src={activeWallUrl}
                 title={activeWallName}
+                loading="eager"
                 onLoad={() => {
                   setIframeLoading(false);
+                  setIframeOverlayVisible(false);
                   setIframeSlowHint(false);
                 }}
                 className="w-full h-full border-0"
                 allow="fullscreen"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
-                referrerPolicy="no-referrer"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
+                referrerPolicy="strict-origin-when-cross-origin"
               />
+
+              {iframeSlowHint && iframeLoading && (
+                <div className="absolute inset-x-3 bottom-3 z-20 surface-card px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-[#5B6B84] leading-snug min-w-0">
+                    Slow or blocked inside Telegram? Open directly for full speed.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openTgLink(activeWallUrl)}
+                    className="btn-primary min-h-[38px] px-3.5 rounded-xl text-xs flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{t.offerwall.openBrowserTitle}</span>
+                  </button>
+                </div>
+              )}
             </div>
           </motion.div>
         )}
