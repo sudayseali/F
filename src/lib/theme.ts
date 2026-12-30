@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "react";
 export type AppTheme = "light" | "dark";
 
 const THEME_STORAGE_KEY = "payvora_theme";
-const LEGACY_THEME_KEY = "theme";
 const THEME_CHANGE_EVENT = "payvora-theme-change";
 
 export const THEME_COLORS = {
@@ -22,9 +21,7 @@ export const THEME_COLORS = {
 export function getSavedTheme(): AppTheme {
   if (typeof window === "undefined") return "light";
   try {
-    const raw =
-      window.localStorage.getItem(THEME_STORAGE_KEY) ||
-      window.localStorage.getItem(LEGACY_THEME_KEY);
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
     return raw === "dark" ? "dark" : "light";
   } catch {
     return "light";
@@ -70,7 +67,6 @@ export function applyTheme(theme: AppTheme, persist = true): void {
   if (persist && typeof window !== "undefined") {
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, theme);
-      window.localStorage.setItem(LEGACY_THEME_KEY, theme);
     } catch {
       // Ignore storage quota or restricted WebView errors
     }
@@ -99,7 +95,7 @@ export function useTheme(): {
       }
     };
     const onStorage = (ev: StorageEvent) => {
-      if (ev.key === THEME_STORAGE_KEY || ev.key === LEGACY_THEME_KEY) {
+      if (ev.key === THEME_STORAGE_KEY) {
         const next = getSavedTheme();
         applyTheme(next, false);
         setThemeState(next);

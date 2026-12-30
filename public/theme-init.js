@@ -1,7 +1,6 @@
 (function () {
   try {
-    var saved =
-      localStorage.getItem('payvora_theme') || localStorage.getItem('theme');
+    var saved = localStorage.getItem('payvora_theme');
     var isDark = saved === 'dark';
     var root = document.documentElement;
     if (isDark) {
