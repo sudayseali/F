@@ -290,6 +290,8 @@ export function PlatformInlineIcon({
       <img
         src={src}
         alt={platform}
+        loading="eager"
+        decoding="sync"
         className={`${className} object-contain shrink-0`}
       />
     );
@@ -391,7 +393,8 @@ export function TaskPlatformBadge({
         <img
           src={iconSrc}
           alt={PLATFORM_LABELS[platform]}
-          loading="lazy"
+          loading="eager"
+          decoding="sync"
           onError={() => setImgFailed(true)}
           className={`${dims.img} object-contain`}
         />

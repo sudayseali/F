@@ -18,6 +18,9 @@ function PartnerBrandBadge({ providerKey, displayName }: { providerKey: string; 
         <img
           src={imageSrc}
           alt={displayName}
+          loading="eager"
+          decoding="sync"
+          fetchPriority="high"
           className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(5,150,105,0.22)]"
         />
       </div>

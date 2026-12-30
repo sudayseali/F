@@ -463,6 +463,9 @@ export function SupportChatDrawer() {
               src={SUPPORT_FAB_ICON}
               alt={t.support.title}
               draggable={false}
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
               className="w-8 h-8 object-contain pointer-events-none select-none drop-shadow-[0_2px_6px_rgba(13,91,255,0.28)]"
             />
           </button>

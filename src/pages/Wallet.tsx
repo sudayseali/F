@@ -390,6 +390,8 @@ export function Wallet() {
                             <img
                               src={METHOD_IMAGE_ICONS[m.id]}
                               alt={m.name}
+                              loading="eager"
+                              decoding="sync"
                               className="w-11 h-11 object-contain drop-shadow-[0_3px_8px_rgba(5,150,105,0.24)]"
                             />
                           </div>
@@ -470,6 +472,8 @@ export function Wallet() {
                     <img
                       src={METHOD_IMAGE_ICONS[method]}
                       alt={method}
+                      loading="eager"
+                      decoding="sync"
                       className="w-5 h-5 object-contain shrink-0"
                     />
                   )}
@@ -576,6 +580,8 @@ export function Wallet() {
                             <img
                               src={METHOD_IMAGE_ICONS[linkedWithdrawal.method.toLowerCase()]}
                               alt={linkedWithdrawal.method.toUpperCase()}
+                              loading="eager"
+                              decoding="sync"
                               className="w-full h-full object-contain"
                             />
                           </div>

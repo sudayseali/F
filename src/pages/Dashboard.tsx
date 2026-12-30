@@ -368,6 +368,9 @@ export function Dashboard() {
           <img
             src="/assets/icons3d/wallet_coins.png"
             alt="Payvora Wallet"
+            loading="eager"
+            decoding="sync"
+            fetchPriority="high"
             className="w-28 h-28 sm:w-32 sm:h-32 object-contain shrink-0 select-none pointer-events-none drop-shadow-[0_10px_20px_rgba(13,91,255,0.22)] -mr-1"
           />
         </div>
@@ -430,6 +433,9 @@ export function Dashboard() {
             <img
               src="/assets/icons3d/calendar_check.png"
               alt="Daily Check-in"
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
               className="w-10 h-10 object-contain shrink-0"
             />
             <div className="min-w-0">
@@ -571,6 +577,9 @@ export function Dashboard() {
                         <img
                           src={meta.icon}
                           alt={partner.display_name}
+                          loading="eager"
+                          decoding="sync"
+                          fetchPriority="high"
                           className="w-full h-full object-contain drop-shadow-[0_2px_5px_rgba(5,150,105,0.24)]"
                         />
                       ) : (
@@ -599,6 +608,9 @@ export function Dashboard() {
           <img
             src="/assets/icons3d/gift_box.png"
             alt="Invite Friends"
+            loading="eager"
+            decoding="sync"
+            fetchPriority="high"
             className="w-12 h-12 object-contain shrink-0"
           />
           <div className="min-w-0">
