@@ -3,7 +3,27 @@ import { PayvoraSpinner } from "../PayvoraSpinner";
 import type { PartnerWallInfo } from "../../types";
 import { useI18n } from "../../i18n";
 
+const PARTNER_IMAGE_ICONS: Record<string, string> = {
+  mylead: "/assets/aistudio/file_000000004e249208a12ef696059e2c9e_d768f1d4.png",
+};
+
 function PartnerBrandBadge({ providerKey, displayName }: { providerKey: string; displayName: string }) {
+  const imageSrc = PARTNER_IMAGE_ICONS[providerKey];
+  if (imageSrc) {
+    return (
+      <div
+        aria-label={displayName}
+        className="w-11 h-11 rounded-xl bg-[#E6F9F0] border border-[#059669]/20 flex items-center justify-center shrink-0 p-1.5"
+      >
+        <img
+          src={imageSrc}
+          alt={displayName}
+          className="w-full h-full object-contain drop-shadow-[0_2px_6px_rgba(5,150,105,0.22)]"
+        />
+      </div>
+    );
+  }
+
   const monogram = (() => {
     switch (providerKey) {
       case "cpagrip":

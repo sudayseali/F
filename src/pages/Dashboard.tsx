@@ -44,14 +44,19 @@ interface RecentTxItem {
   created_at: string;
 }
 
-const PARTNER_META: Record<string, { monogram: string; bg: string; text: string }> = {
+const PARTNER_META: Record<string, { monogram: string; bg: string; text: string; icon?: string }> = {
   torox: { monogram: "TX", bg: "bg-[#F3E8FF]", text: "text-[#7C3AED]" },
   lootably: { monogram: "LB", bg: "bg-[#FFF1E6]", text: "text-[#EA580C]" },
   ayet: { monogram: "aT", bg: "bg-[#E8F1FF]", text: "text-[#0D5BFF]" },
   adgate: { monogram: "AG", bg: "bg-[#E6F9F0]", text: "text-[#059669]" },
   cpx: { monogram: "CX", bg: "bg-[#EFEAFF]", text: "text-[#6D28D9]" },
   cpagrip: { monogram: "CG", bg: "bg-[#E8F1FF]", text: "text-[#0D5BFF]" },
-  mylead: { monogram: "ML", bg: "bg-[#E6F9F0]", text: "text-[#059669]" },
+  mylead: {
+    monogram: "ML",
+    bg: "bg-[#E6F9F0]",
+    text: "text-[#059669]",
+    icon: "/assets/aistudio/file_000000004e249208a12ef696059e2c9e_d768f1d4.png",
+  },
   tapjoy: { monogram: "TJ", bg: "bg-[#FFF1E6]", text: "text-[#EA580C]" },
 };
 
@@ -545,11 +550,12 @@ export function Dashboard() {
               }`}
             >
               {activePartners.slice(0, 5).map((partner) => {
-                const meta = PARTNER_META[partner.provider_key] || {
-                  monogram: partner.display_name.slice(0, 2).toUpperCase(),
-                  bg: "bg-[#EEF4FF]",
-                  text: "text-[#0D5BFF]",
-                };
+                const meta: { monogram: string; bg: string; text: string; icon?: string } =
+                  PARTNER_META[partner.provider_key] || {
+                    monogram: partner.display_name.slice(0, 2).toUpperCase(),
+                    bg: "bg-[#EEF4FF]",
+                    text: "text-[#0D5BFF]",
+                  };
                 return (
                   <Link
                     key={partner.provider_key}
@@ -560,13 +566,21 @@ export function Dashboard() {
                     onFocus={() => void prefetchOfferwallMarketplace(user?.uuid)}
                     className="surface-card py-2.5 px-1.5 flex flex-col items-center gap-1.5 hover:border-[#BFD5FB] active:scale-[0.96] transition"
                   >
-                    <div className={`w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center shrink-0`}>
-                      <span
-                        className={`text-xs font-extrabold ${meta.text}`}
-                        style={{ fontFamily: "var(--font-display)" }}
-                      >
-                        {meta.monogram}
-                      </span>
+                    <div className={`w-9 h-9 rounded-xl ${meta.bg} flex items-center justify-center shrink-0 p-1`}>
+                      {meta.icon ? (
+                        <img
+                          src={meta.icon}
+                          alt={partner.display_name}
+                          className="w-full h-full object-contain drop-shadow-[0_2px_5px_rgba(5,150,105,0.24)]"
+                        />
+                      ) : (
+                        <span
+                          className={`text-xs font-extrabold ${meta.text}`}
+                          style={{ fontFamily: "var(--font-display)" }}
+                        >
+                          {meta.monogram}
+                        </span>
+                      )}
                     </div>
                     <span className="text-[10.5px] font-bold text-[#0B1528] truncate max-w-full">
                       {partner.display_name}
