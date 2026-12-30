@@ -25,6 +25,11 @@ import { useI18n, type AppTranslations } from "../i18n";
 const METHODS = APP_CONFIG.payouts.supportedMethods;
 const HISTORY_PAGE_SIZE = 15;
 
+const METHOD_IMAGE_ICONS: Record<string, string> = {
+  usdt: "/assets/aistudio/Hw_7c50b185.png",
+  usdt_bep20: "/assets/aistudio/file_00000000856c9211a804dc0216f9c63e_b13aee52.png",
+};
+
 interface WithdrawalMeta {
   id: string;
   amount: number;
@@ -380,23 +385,21 @@ export function Wallet() {
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0 pr-2 rtl:pr-0 rtl:pl-2">
-                        <div
-                          className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm shrink-0 border ${
-                            m.id === "usdt"
-                              ? "bg-[#059669]/12 border-[#059669]/25 text-[#059669]"
-                              : m.id === "usdt_bep20"
-                              ? "bg-[#D97706]/12 border-[#D97706]/25 text-[#D97706]"
-                              : "bg-[#DC2626]/12 border-[#DC2626]/25 text-[#DC2626]"
-                          }`}
-                        >
-                          {m.id === "trx" ? (
-                            <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                        {METHOD_IMAGE_ICONS[m.id] ? (
+                          <div className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0">
+                            <img
+                              src={METHOD_IMAGE_ICONS[m.id]}
+                              alt={m.name}
+                              className="w-11 h-11 object-contain drop-shadow-[0_3px_8px_rgba(5,150,105,0.24)]"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 border bg-[#DC2626]/12 border-[#DC2626]/25 text-[#DC2626]">
+                            <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
                               <path d="M12 2L2 19.5L12 17L22 19.5L12 2Z" />
                             </svg>
-                          ) : (
-                            "₮"
-                          )}
-                        </div>
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="text-[13px] font-semibold text-[#0B1528] flex items-center gap-1.5">
                             <span>{m.name}</span>
@@ -462,8 +465,17 @@ export function Wallet() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#5B6B84] mb-1.5">
-                  {t.wallet.addressLabels[method as "usdt" | "usdt_bep20" | "trx"] || t.wallet.addressLabels.trx}
+                <label className="flex items-center gap-1.5 text-xs font-medium text-[#5B6B84] mb-1.5">
+                  {METHOD_IMAGE_ICONS[method] && (
+                    <img
+                      src={METHOD_IMAGE_ICONS[method]}
+                      alt={method}
+                      className="w-5 h-5 object-contain shrink-0"
+                    />
+                  )}
+                  <span>
+                    {t.wallet.addressLabels[method as "usdt" | "usdt_bep20" | "trx"] || t.wallet.addressLabels.trx}
+                  </span>
                 </label>
                 <input
                   type="text"
@@ -559,13 +571,23 @@ export function Wallet() {
                   <div key={tx.id} className="p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0">
-                          {isDebit ? (
-                            <ArrowUpRight className="w-4 h-4 text-[#0B1528]" strokeWidth={1.85} />
-                          ) : (
-                            <ArrowDownLeft className="w-4 h-4 text-[#059669]" strokeWidth={1.85} />
-                          )}
-                        </div>
+                        {linkedWithdrawal?.method && METHOD_IMAGE_ICONS[linkedWithdrawal.method.toLowerCase()] ? (
+                          <div className="w-9 h-9 rounded-full bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0 p-1">
+                            <img
+                              src={METHOD_IMAGE_ICONS[linkedWithdrawal.method.toLowerCase()]}
+                              alt={linkedWithdrawal.method.toUpperCase()}
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
+                        ) : (
+                          <div className="w-9 h-9 rounded-full bg-[#EEF4FF] border border-[#E3ECFA] flex items-center justify-center shrink-0">
+                            {isDebit ? (
+                              <ArrowUpRight className="w-4 h-4 text-[#0B1528]" strokeWidth={1.85} />
+                            ) : (
+                              <ArrowDownLeft className="w-4 h-4 text-[#059669]" strokeWidth={1.85} />
+                            )}
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="text-[13px] font-semibold text-[#0B1528] capitalize truncate">
                             {typeLabel}
