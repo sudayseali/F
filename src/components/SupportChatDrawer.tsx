@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Bot, ExternalLink, Headphones, Send, ShieldCheck, X } from "lucide-react";
+import { Bot, ExternalLink, Send, ShieldCheck, X } from "lucide-react";
 import { invokeEdgeFunction } from "../lib/supabase";
 import { tgHaptics, SUPPORT_CHAT_OPEN_EVENT } from "../lib/telegram";
 import { formatLocaleDate } from "../lib/utils";
@@ -29,6 +29,51 @@ interface SessionChatBubble {
   reference?: string;
   topic?: SupportTopicKey;
   createdAt: string;
+}
+
+const SUPPORT_FAB_ICON = "/assets/aistudio/file_000000004e249208a12ef696059e2c9e_53cea317.png";
+const FAB_POS_STORAGE_KEY = "payvora_support_fab_pos";
+const FAB_SIZE = 52;
+const FAB_EDGE_MARGIN = 16;
+const FAB_MIN_BOTTOM = 78;
+const FAB_TOP_CLEARANCE = 76;
+
+interface FabPosition {
+  side: "left" | "right";
+  bottomOffset: number;
+}
+
+function clampFabBottom(bottom: number): number {
+  if (typeof window === "undefined") return FAB_MIN_BOTTOM;
+  const maxBottom = Math.max(FAB_MIN_BOTTOM, window.innerHeight - FAB_TOP_CLEARANCE - FAB_SIZE);
+  return Math.min(Math.max(Math.round(bottom), FAB_MIN_BOTTOM), maxBottom);
+}
+
+function readSavedFabPos(): FabPosition {
+  if (typeof window === "undefined") {
+    return { side: "right", bottomOffset: FAB_MIN_BOTTOM };
+  }
+  try {
+    const raw = window.localStorage.getItem(FAB_POS_STORAGE_KEY);
+    if (!raw) return { side: "right", bottomOffset: FAB_MIN_BOTTOM };
+    const parsed = JSON.parse(raw) as Partial<FabPosition>;
+    const side = parsed.side === "left" ? "left" : "right";
+    const bottomOffset =
+      typeof parsed.bottomOffset === "number" && Number.isFinite(parsed.bottomOffset)
+        ? clampFabBottom(parsed.bottomOffset)
+        : FAB_MIN_BOTTOM;
+    return { side, bottomOffset };
+  } catch {
+    return { side: "right", bottomOffset: FAB_MIN_BOTTOM };
+  }
+}
+
+function saveFabPos(pos: FabPosition): void {
+  try {
+    window.localStorage.setItem(FAB_POS_STORAGE_KEY, JSON.stringify(pos));
+  } catch {
+    // Ignore storage quota or restricted WebView errors
+  }
 }
 
 const TOPICS: SupportTopicKey[] = [
@@ -87,11 +132,35 @@ export function SupportChatDrawer() {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [sessionBubbles, setSessionBubbles] = useState<SessionChatBubble[]>([]);
 
+  const [fabPos, setFabPos] = useState<FabPosition>(() => readSavedFabPos());
+  const [dragCoords, setDragCoords] = useState<{ left: number; top: number } | null>(null);
+
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimerRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startLeft: number;
+    startTop: number;
+    moved: boolean;
+  } | null>(null);
 
   const isOnSupportPage = location.pathname.startsWith("/support");
+
+  useEffect(() => {
+    const handleResize = () => {
+      setFabPos((prev) => {
+        const clamped = clampFabBottom(prev.bottomOffset);
+        if (clamped === prev.bottomOffset) return prev;
+        return { ...prev, bottomOffset: clamped };
+      });
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const clearTypingTimer = useCallback(() => {
     if (typingTimerRef.current !== null) {
@@ -260,23 +329,142 @@ export function SupportChatDrawer() {
     }
   };
 
+  const handleFabPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const container = containerRef.current;
+    if (!container) return;
+    const containerRect = container.getBoundingClientRect();
+    const btnRect = e.currentTarget.getBoundingClientRect();
+    const startLeft = btnRect.left - containerRect.left;
+    const startTop = btnRect.top - containerRect.top;
+
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startLeft,
+      startTop,
+      moved: false,
+    };
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer events
+    }
+  };
+
+  const handleFabPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const state = dragStateRef.current;
+    const container = containerRef.current;
+    if (!state || state.pointerId !== e.pointerId || !container) return;
+
+    const dx = e.clientX - state.startClientX;
+    const dy = e.clientY - state.startClientY;
+    if (!state.moved && Math.hypot(dx, dy) < 8) return;
+
+    state.moved = true;
+    const containerRect = container.getBoundingClientRect();
+    const minLeft = FAB_EDGE_MARGIN;
+    const maxLeft = Math.max(minLeft, containerRect.width - FAB_SIZE - FAB_EDGE_MARGIN);
+    const minTop = FAB_TOP_CLEARANCE;
+    const maxTop = Math.max(minTop, window.innerHeight - FAB_MIN_BOTTOM - FAB_SIZE);
+
+    const nextLeft = Math.min(Math.max(state.startLeft + dx, minLeft), maxLeft);
+    const nextTop = Math.min(Math.max(state.startTop + dy, minTop), maxTop);
+    setDragCoords({ left: nextLeft, top: nextTop });
+  };
+
+  const finishFabPointer = (e: React.PointerEvent<HTMLButtonElement>, cancelled = false) => {
+    const state = dragStateRef.current;
+    const container = containerRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+
+    const wasMoved = state.moved;
+    dragStateRef.current = null;
+    setDragCoords(null);
+
+    if (!wasMoved) {
+      if (!cancelled) {
+        handleOpen();
+      }
+      return;
+    }
+
+    if (cancelled || !container) return;
+
+    const containerRect = container.getBoundingClientRect();
+    const dx = e.clientX - state.startClientX;
+    const dy = e.clientY - state.startClientY;
+    const finalCenterX = state.startLeft + dx + FAB_SIZE / 2;
+    const finalTop = state.startTop + dy;
+    const nextSide: "left" | "right" =
+      finalCenterX < containerRect.width / 2 ? "left" : "right";
+    const nextBottomOffset = clampFabBottom(window.innerHeight - (finalTop + FAB_SIZE));
+
+    const nextPos: FabPosition = { side: nextSide, bottomOffset: nextBottomOffset };
+    setFabPos(nextPos);
+    saveFabPos(nextPos);
+    tgHaptics.selection();
+  };
+
   if (!user || authError || isOnSupportPage) {
     return null;
   }
 
   return (
     <>
-      {/* Royal Blue Floating Support Launcher (Matching User's Reference Design) */}
+      {/* Draggable Floating Support Launcher with User 3D Headset Icon */}
       {!isOpen && !isAlertsOpen && (
-        <div className="fixed bottom-[78px] left-1/2 -translate-x-1/2 w-full max-w-lg md:max-w-2xl pointer-events-none z-30 px-4 flex justify-end rtl:justify-start">
+        <div
+          ref={containerRef}
+          className="fixed inset-y-0 left-1/2 -translate-x-1/2 w-full max-w-lg md:max-w-2xl pointer-events-none z-30"
+        >
           <button
             type="button"
-            onClick={handleOpen}
+            onPointerDown={handleFabPointerDown}
+            onPointerMove={handleFabPointerMove}
+            onPointerUp={(e) => finishFabPointer(e, false)}
+            onPointerCancel={(e) => finishFabPointer(e, true)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleOpen();
+              }
+            }}
             aria-label={botCopy.openAria}
             title={t.support.title}
-            className="pointer-events-auto w-12 h-12 min-w-[48px] min-h-[48px] rounded-full bg-[#0D5BFF] hover:bg-[#0648D6] text-white shadow-[0_8px_22px_rgba(13,91,255,0.38)] active:scale-95 transition flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF]/40 cursor-pointer"
+            style={
+              dragCoords
+                ? {
+                    left: `${dragCoords.left}px`,
+                    top: `${dragCoords.top}px`,
+                    touchAction: "none",
+                  }
+                : {
+                    [fabPos.side]: `${FAB_EDGE_MARGIN}px`,
+                    bottom: `${fabPos.bottomOffset}px`,
+                    touchAction: "none",
+                  }
+            }
+            className={`support-fab-btn pointer-events-auto absolute w-[52px] h-[52px] min-w-[52px] min-h-[52px] rounded-full bg-white border border-[#DCE8FF] shadow-[0_8px_24px_rgba(13,91,255,0.22)] flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF]/40 select-none ${
+              dragCoords
+                ? "scale-105 cursor-grabbing shadow-[0_14px_32px_rgba(13,91,255,0.34)]"
+                : "cursor-grab active:scale-95 transition-[left,right,bottom,transform,box-shadow] duration-200 ease-out"
+            }`}
           >
-            <Headphones className="w-5 h-5" strokeWidth={2.2} />
+            <img
+              src={SUPPORT_FAB_ICON}
+              alt={t.support.title}
+              draggable={false}
+              className="w-8 h-8 object-contain pointer-events-none select-none drop-shadow-[0_2px_6px_rgba(13,91,255,0.28)]"
+            />
           </button>
         </div>
       )}
