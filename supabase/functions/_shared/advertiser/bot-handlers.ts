@@ -1329,11 +1329,21 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
   const { advertiser, chatId, supabaseAdmin } = ctx;
   const t = getAdvBotTexts(resolveCtxLang(ctx));
 
-  const { data: sub, error: subErr } = await supabaseAdmin
+  let { data: sub, error: subErr } = await supabaseAdmin
     .from("submissions")
-    .select("id, task_id, user_id, status, proof_text, submitted_username, submitted_at, attempt_count")
+    .select("id, task_id, user_id, status, proof_text, proof_files, submitted_username, submitted_at, attempt_count")
     .eq("id", submissionId)
     .maybeSingle();
+
+  if (subErr && ((subErr as any).code === "42703" || String(subErr.message || "").includes("proof_files"))) {
+    const legacy = await supabaseAdmin
+      .from("submissions")
+      .select("id, task_id, user_id, status, proof_text, submitted_username, submitted_at, attempt_count")
+      .eq("id", submissionId)
+      .maybeSingle();
+    sub = legacy.data as any;
+    subErr = legacy.error;
+  }
 
   if (subErr) {
     console.error("[ADV_SUBMISSION_DETAIL_ERR]", subErr.message || subErr);
@@ -1365,16 +1375,45 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
     return;
   }
 
-  const worker = sub.submitted_username || (uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName);
+  const worker = uObj?.username ? `@${uObj.username}` : uObj?.first_name || t.defaultWorkerName;
+  const proofComment = (sub.submitted_username || "").trim();
 
-  const caption = [
+  const rawPaths: string[] = [];
+  if (Array.isArray((sub as any).proof_files) && (sub as any).proof_files.length > 0) {
+    for (const pf of (sub as any).proof_files) {
+      const p = pf && typeof pf === "object" ? String((pf as any).path || "").trim() : "";
+      if (p) rawPaths.push(p);
+    }
+  }
+  if (rawPaths.length === 0 && sub.proof_text) {
+    rawPaths.push(String(sub.proof_text).trim());
+  }
+  const uniquePaths = Array.from(new Set(rawPaths)).slice(0, 3);
+
+  const signedUrls: string[] = [];
+  for (const p of uniquePaths) {
+    const { data: signed } = await supabaseAdmin.storage.from("proofs").createSignedUrl(p, 900);
+    if (signed?.signedUrl) signedUrls.push(signed.signedUrl);
+  }
+
+  const captionLines = [
     t.proofReviewTitle,
     "",
     `${t.lblTask} ${escapeHtml(tObj.title)}`,
     `${t.lblWorker} ${escapeHtml(worker)}`,
     `${t.lblReward} ${escapeHtml(formatMoneyWithCoins(tObj.reward))}`,
     t.statusAttemptLine(escapeHtml(sub.status.toUpperCase()), Number(sub.attempt_count || 1)),
-  ].join("\n");
+  ];
+  if (proofComment) {
+    captionLines.push(`📝 <b>Comment:</b> ${escapeHtml(proofComment.slice(0, 500))}`);
+  }
+  if (signedUrls.length > 1) {
+    captionLines.push(`🖼 <b>Screenshots (${signedUrls.length}):</b>`);
+    signedUrls.forEach((url, idx) => {
+      captionLines.push(`• <a href="${escapeHtml(url)}">Open Screenshot #${idx + 1}</a>`);
+    });
+  }
+  const caption = captionLines.join("\n");
 
   const buttons: InlineButton[][] =
     sub.status === "pending"
@@ -1387,16 +1426,19 @@ async function renderSubmissionProofDetail(ctx: AdvertiserBotContext, submission
         ]
       : [[{ text: t.btnBackToQueue, callback_data: "menu:submissions" }]];
 
-  let signedUrl: string | null = null;
-  if (sub.proof_text) {
-    const { data: signed } = await supabaseAdmin.storage.from("proofs").createSignedUrl(sub.proof_text, 900);
-    signedUrl = signed?.signedUrl || null;
-  }
+  if (signedUrls.length > 0) {
+    for (let i = 1; i < signedUrls.length; i++) {
+      await sendLoggedAdvertiserPhoto(supabaseAdmin, {
+        telegramId: chatId,
+        photoUrl: signedUrls[i],
+        caption: `🖼 <b>Proof #${i + 1} of ${signedUrls.length}</b> · ${escapeHtml(tObj.title)}`,
+        proofOpenLinkText: `Open Screenshot #${i + 1}`,
+      });
+    }
 
-  if (signedUrl) {
     await sendLoggedAdvertiserPhoto(supabaseAdmin, {
       telegramId: chatId,
-      photoUrl: signedUrl,
+      photoUrl: signedUrls[0],
       caption,
       inlineKeyboard: buttons,
       proofOpenLinkText: t.openProofLinkText,

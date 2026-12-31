@@ -236,6 +236,12 @@ export interface AppTranslations {
     optimizingProof: string;
     uploadingProof: string;
     verifyingProof: string;
+    proofCommentLabel?: string;
+    proofCommentOptional?: string;
+    proofCommentPlaceholder?: string;
+    proofScreenshotsLabel?: string;
+    addMoreShot?: string;
+    errMaxScreenshots?: string;
     cpaAutoBadge?: string;
     cpaStep1?: string;
     cpaStep2?: string;
@@ -724,6 +730,12 @@ const en: AppTranslations = {
     optimizingProof: "Optimizing image...",
     uploadingProof: "Uploading proof...",
     verifyingProof: "Securing & submitting...",
+    proofCommentLabel: "Proof Comment / Report",
+    proofCommentOptional: "Optional",
+    proofCommentPlaceholder: "Enter any proof requested above (e.g., username, profile link, email, code, or short note)...",
+    proofScreenshotsLabel: "Proof Screenshots",
+    addMoreShot: "Add screenshot",
+    errMaxScreenshots: "You can attach up to 3 screenshots maximum.",
     cpaAutoBadge: "Auto Track",
     cpaStep1: 'Tap "Start & Track Task" below so Payvora attaches your personal tracking ID.',
     cpaStep2: "Complete all required offer steps cleanly in the opened page without VPN.",
@@ -1249,6 +1261,12 @@ const so: AppTranslations = {
     optimizingProof: "Sawirka waa la fududeynayaa...",
     uploadingProof: "Sawirka waa la dirayaa...",
     verifyingProof: "Waa la hubinayaa & la gudbinayaa...",
+    proofCommentLabel: "Faallo / Warbixinta Caddaynta",
+    proofCommentOptional: "Ikhtiyaari",
+    proofCommentPlaceholder: "Halkan ku qor wixii laguugu dalbaday kor (tusaale: username, link profile, email, code, ama faahfaahin)...",
+    proofScreenshotsLabel: "Sawirrada Caddaynta",
+    addMoreShot: "Ku dar sawir",
+    errMaxScreenshots: "Ugu badnaan 3 sawir oo keliya ayaad soo gelin kartaa.",
     cpaAutoBadge: "Xaqiijin Toos ah",
     cpaStep1: 'Hoosta ka riix "Bilow & Raac Hawsha" si Payvora ugu xirto aqoonsigaaga gaarka ah.',
     cpaStep2: "Ku dhammaystir dhammaan shuruudaha bogga furma adigoo aan isticmaalin VPN.",

@@ -1553,23 +1553,43 @@ Deno.serve(async (req: Request) => {
         enrichedSubmissions.map(async (sub: any) => {
           const normHash = typeof sub?.proof_hash === "string" ? sub.proof_hash.trim().toLowerCase() : null;
           const dupCount = normHash ? hashCounts.get(normHash) || 1 : 0;
-          const objectPath = extractProofObjectPath(sub?.proof_text);
           const enrichedBase = {
             ...sub,
             proof_hash: normHash,
             duplicate_hash_count: dupCount,
             is_duplicate_proof: dupCount > 1,
           };
-          if (!objectPath) return enrichedBase;
-          const { data: signedData } = await supabaseAdmin.storage
-            .from("proofs")
-            .createSignedUrl(objectPath, 3600);
-          if (signedData?.signedUrl) {
+          const rawPaths: string[] = [];
+          if (Array.isArray(sub?.proof_files) && sub.proof_files.length > 0) {
+            for (const pf of sub.proof_files) {
+              const extracted = extractProofObjectPath(pf?.path);
+              if (extracted) rawPaths.push(extracted);
+            }
+          }
+          const primaryPath = extractProofObjectPath(sub?.proof_text);
+          if (primaryPath && !rawPaths.includes(primaryPath)) {
+            rawPaths.unshift(primaryPath);
+          }
+          const uniquePaths = rawPaths.slice(0, 3);
+          if (uniquePaths.length === 0) return enrichedBase;
+
+          const signedUrls: string[] = [];
+          for (const objPath of uniquePaths) {
+            const { data: signedData } = await supabaseAdmin.storage
+              .from("proofs")
+              .createSignedUrl(objPath, 3600);
+            if (signedData?.signedUrl) {
+              signedUrls.push(signedData.signedUrl);
+            }
+          }
+          if (signedUrls.length > 0) {
             return {
               ...enrichedBase,
-              proof_text: signedData.signedUrl,
-              proof_signed_url: signedData.signedUrl,
-              proof_object_path: objectPath,
+              proof_text: signedUrls[0],
+              proof_signed_url: signedUrls[0],
+              proof_signed_urls: signedUrls,
+              proof_object_path: uniquePaths[0],
+              proof_object_paths: uniquePaths,
             };
           }
           return enrichedBase;

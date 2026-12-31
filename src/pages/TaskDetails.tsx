@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { ArrowLeft, Clock, Users, ShieldAlert, Upload, CheckCircle, X, ExternalLink, Zap, RefreshCw, Smartphone, Monitor } from "lucide-react";
+import { ArrowLeft, Clock, Users, ShieldAlert, Upload, CheckCircle, X, ExternalLink, Zap, RefreshCw, Smartphone, Monitor, Plus } from "lucide-react";
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { supabase, invokeEdgeFunction } from "../lib/supabase";
 import { useTelegram } from "../contexts/TelegramContext";
@@ -61,6 +61,16 @@ interface ExistingSubmission {
 }
 
 const ALLOWED_IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp"]);
+const MAX_PROOF_IMAGES = 3;
+const MAX_PROOF_COMMENT_LEN = 500;
+
+interface ProofAttachment {
+  id: string;
+  file: File;
+  previewUrl: string;
+  compressed: CompressedProofResult | null;
+  jobPromise: Promise<{ compressed: CompressedProofResult; sha256?: string }>;
+}
 
 function isSafeHttpUrl(url: string | null | undefined): string | null {
   if (!url) return null;
@@ -86,21 +96,16 @@ export function TaskDetails() {
   const [loadingTask, setLoadingTask] = useState(true);
   const [status, setStatus] = useState<"idle" | "submitting" | "success">("idle");
   const [submitStage, setSubmitStage] = useState<"optimizing" | "uploading" | "verifying" | null>(null);
-  const [file, setFile] = useState<File | null>(null);
-  const [compressedResult, setCompressedResult] = useState<CompressedProofResult | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [proofImages, setProofImages] = useState<ProofAttachment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [hasActiveCpaClick, setHasActiveCpaClick] = useState(false);
   const [launchingCpa, setLaunchingCpa] = useState(false);
   const [checkingCpaStatus, setCheckingCpaStatus] = useState(false);
   const [cpaNotice, setCpaNotice] = useState<string | null>(null);
-  const [username, setUsername] = useState(user?.username ? `@${user.username}` : "");
+  const [proofComment, setProofComment] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const compressionJobRef = useRef<{
-    id: number;
-    promise: Promise<{ compressed: CompressedProofResult; sha256?: string }>;
-  } | null>(null);
-  const filePickCounterRef = useRef(0);
+  const proofImagesRef = useRef<ProofAttachment[]>([]);
+  proofImagesRef.current = proofImages;
 
   useEffect(() => {
     tgBackButton.show(() => navigate("/tasks"));
@@ -108,16 +113,12 @@ export function TaskDetails() {
   }, [navigate]);
 
   useEffect(() => {
-    if (user?.username && !username) {
-      setUsername(`@${user.username}`);
-    }
-  }, [user?.username, username]);
-
-  useEffect(() => {
     return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      for (const item of proofImagesRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
     };
-  }, [previewUrl]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -284,44 +285,72 @@ export function TaskDetails() {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
-    const selectedFile = e.target.files?.[0];
-    if (!selectedFile) return;
+    const selectedList: File[] = e.target.files ? Array.from(e.target.files) : [];
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (selectedList.length === 0) return;
 
-    const ext = selectedFile.name.split(".").pop()?.toLowerCase() || "";
-    if (!selectedFile.type.startsWith("image/") || !ALLOWED_IMAGE_EXTS.has(ext)) {
-      setError(t.taskDetails.errValidImage);
+    const remainingCapacity = MAX_PROOF_IMAGES - proofImages.length;
+    if (remainingCapacity <= 0) {
+      setError(t.taskDetails.errMaxScreenshots || "You can attach up to 3 screenshots maximum.");
       return;
     }
 
-    if (selectedFile.size > 5 * 1024 * 1024) {
-      setError(t.taskDetails.errImageSize);
-      return;
+    const toProcess = selectedList.slice(0, remainingCapacity);
+    if (selectedList.length > remainingCapacity) {
+      setError(t.taskDetails.errMaxScreenshots || "You can attach up to 3 screenshots maximum.");
     }
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setFile(selectedFile);
-    setCompressedResult(null);
-    setPreviewUrl(URL.createObjectURL(selectedFile));
-
-    const pickId = ++filePickCounterRef.current;
-    const jobPromise = (async () => {
-      const compressed = await compressProofImage(selectedFile);
-      const sha256 = await computeFileSha256Hex(compressed.file);
-      if (filePickCounterRef.current === pickId) {
-        setCompressedResult(compressed);
+    const added: ProofAttachment[] = [];
+    for (const selectedFile of toProcess) {
+      const ext = selectedFile.name.split(".").pop()?.toLowerCase() || "";
+      if (!selectedFile.type.startsWith("image/") || !ALLOWED_IMAGE_EXTS.has(ext)) {
+        setError(t.taskDetails.errValidImage);
+        continue;
       }
-      return { compressed, sha256 };
-    })();
-    compressionJobRef.current = { id: pickId, promise: jobPromise };
+      if (selectedFile.size > 5 * 1024 * 1024) {
+        setError(t.taskDetails.errImageSize);
+        continue;
+      }
+
+      const itemId = `${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+      const objUrl = URL.createObjectURL(selectedFile);
+      const jobPromise = (async () => {
+        const compressed = await compressProofImage(selectedFile);
+        const sha256 = await computeFileSha256Hex(compressed.file);
+        setProofImages((prev) =>
+          prev.map((p) => (p.id === itemId ? { ...p, compressed } : p))
+        );
+        return { compressed, sha256 };
+      })();
+
+      added.push({
+        id: itemId,
+        file: selectedFile,
+        previewUrl: objUrl,
+        compressed: null,
+        jobPromise,
+      });
+    }
+
+    if (added.length > 0) {
+      setProofImages((prev) => [...prev, ...added].slice(0, MAX_PROOF_IMAGES));
+    }
   };
 
-  const removeImage = () => {
-    filePickCounterRef.current += 1;
-    compressionJobRef.current = null;
-    setFile(null);
-    setCompressedResult(null);
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(null);
+  const removeImage = (targetId: string) => {
+    setProofImages((prev) => {
+      const target = prev.find((item) => item.id === targetId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((item) => item.id !== targetId);
+    });
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const clearAllImages = () => {
+    setProofImages((prev) => {
+      for (const item of prev) URL.revokeObjectURL(item.previewUrl);
+      return [];
+    });
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -357,52 +386,50 @@ export function TaskDetails() {
       setError(t.taskDetails.errCannotResubmit);
       return;
     }
-    const cleanUsername = username.trim();
-    if (!cleanUsername) {
-      setError(t.taskDetails.errEnterUsername);
-      return;
-    }
-    if (!file) {
+    if (proofImages.length === 0) {
       setError(t.taskDetails.errAttachProof);
       return;
     }
+
+    const cleanComment = proofComment.trim().slice(0, MAX_PROOF_COMMENT_LEN);
 
     setError(null);
     setStatus("submitting");
     setSubmitStage("optimizing");
 
-    let uploadedObjectPath: string | null = null;
+    const uploadedPaths: string[] = [];
     try {
-      let uploadFile = file;
-      let proofHash: string | undefined;
-
-      if (compressionJobRef.current) {
-        const ready = await compressionJobRef.current.promise;
-        uploadFile = ready.compressed.file;
-        proofHash = ready.sha256;
-      } else {
-        const compressed = await compressProofImage(file);
-        uploadFile = compressed.file;
-        proofHash = await computeFileSha256Hex(uploadFile);
-      }
-
-      if (!proofHash) {
-        proofHash = await computeFileSha256Hex(uploadFile);
-      }
+      const readyItems = await Promise.all(
+        proofImages.slice(0, MAX_PROOF_IMAGES).map(async (item) => {
+          try {
+            const ready = await item.jobPromise;
+            const sha256 = ready.sha256 || (await computeFileSha256Hex(ready.compressed.file));
+            return { file: ready.compressed.file, sha256 };
+          } catch {
+            const compressed = await compressProofImage(item.file);
+            const sha256 = await computeFileSha256Hex(compressed.file);
+            return { file: compressed.file, sha256 };
+          }
+        })
+      );
 
       setSubmitStage("uploading");
-      const rawExt = (uploadFile.name.split(".").pop() || "webp").toLowerCase();
-      const fileExt = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : "webp";
-      const objectPath = `${user.uuid}/${Date.now()}_${Math.random().toString(36).slice(2, 9)}.${fileExt}`;
+      const uploadResults = await Promise.all(
+        readyItems.map(async (ready, idx) => {
+          const rawExt = (ready.file.name.split(".").pop() || "webp").toLowerCase();
+          const fileExt = ALLOWED_IMAGE_EXTS.has(rawExt) ? rawExt : "webp";
+          const objectPath = `${user.uuid}/${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 9)}.${fileExt}`;
 
-      const { error: uploadError } = await supabase.storage
-        .from("proofs")
-        .upload(objectPath, uploadFile, {
-          contentType: uploadFile.type || undefined,
-        });
-
-      if (uploadError) throw uploadError;
-      uploadedObjectPath = objectPath;
+          const { error: uploadError } = await supabase.storage
+            .from("proofs")
+            .upload(objectPath, ready.file, {
+              contentType: ready.file.type || undefined,
+            });
+          if (uploadError) throw uploadError;
+          uploadedPaths.push(objectPath);
+          return { path: objectPath, sha256: ready.sha256 };
+        })
+      );
 
       setSubmitStage("verifying");
       const submitRes = await invokeEdgeFunction<{
@@ -410,12 +437,14 @@ export function TaskDetails() {
         attempt_count?: number;
       }>("submit_task", {
         task_id: task.id,
-        proof_text: objectPath,
-        proof_hash: proofHash,
-        telegram_username: cleanUsername,
+        proof_text: uploadResults[0].path,
+        proof_paths: uploadResults.map((r) => r.path),
+        proof_hash: uploadResults[0].sha256,
+        proof_hashes: uploadResults.map((r) => r.sha256),
+        proof_comment: cleanComment || undefined,
       });
 
-      uploadedObjectPath = null;
+      uploadedPaths.length = 0;
 
       setTask((prev) => {
         if (!prev) return prev;
@@ -437,14 +466,15 @@ export function TaskDetails() {
         attempt_count: submitRes?.attempt_count ?? (prev ? (prev.attempt_count || 1) + 1 : 1),
       }));
 
-      removeImage();
+      clearAllImages();
+      setProofComment("");
       tgHaptics.notification("success");
       setSubmitStage(null);
       setStatus("success");
     } catch (err: any) {
-      if (uploadedObjectPath) {
+      if (uploadedPaths.length > 0) {
         try {
-          await supabase.storage.from("proofs").remove([uploadedObjectPath]);
+          await supabase.storage.from("proofs").remove(uploadedPaths);
         } catch {
           // Best-effort cleanup
         }
@@ -1083,55 +1113,94 @@ export function TaskDetails() {
                   )}
 
                   <div>
-                    <label className="block text-xs font-medium text-[#5B6B84] mb-1.5">
-                      {t.taskDetails.yourTgUsername}
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={!deviceEligible || !countryEligible}
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="@username"
-                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-[#DCE6F7] bg-[#F5F8FF] text-xs text-[#0B1528] placeholder:text-[#8A99B0] focus:outline-none focus:border-[#0D5BFF] disabled:opacity-50"
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="proof-comment" className="text-xs font-medium text-[#5B6B84]">
+                        {t.taskDetails.proofCommentLabel || "Proof Comment / Report"}
+                      </label>
+                      <span className="text-[11px] font-medium text-[#8A99B0]">
+                        {t.taskDetails.proofCommentOptional || "Optional"} · {proofComment.length}/{MAX_PROOF_COMMENT_LEN}
+                      </span>
+                    </div>
+                    <textarea
+                      id="proof-comment"
+                      rows={3}
+                      maxLength={MAX_PROOF_COMMENT_LEN}
+                      disabled={!deviceEligible || !countryEligible || status === "submitting"}
+                      value={proofComment}
+                      onChange={(e) => setProofComment(e.target.value)}
+                      placeholder={
+                        t.taskDetails.proofCommentPlaceholder ||
+                        "Enter any proof requested above (e.g., username, profile link, email, code, or short note)..."
+                      }
+                      className="w-full min-h-[84px] px-3.5 py-2.5 rounded-xl border border-[#DCE6F7] bg-[#F5F8FF] text-xs text-[#0B1528] placeholder:text-[#8A99B0] focus:outline-none focus:border-[#0D5BFF] disabled:opacity-50 resize-y leading-relaxed select-text"
                     />
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-[#5B6B84] mb-1.5">
-                      {t.taskDetails.screenshotProof}
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="text-xs font-medium text-[#5B6B84]">
+                        {t.taskDetails.proofScreenshotsLabel || t.taskDetails.screenshotProof}
+                      </label>
+                      <span className="text-[11px] font-semibold text-[#8A99B0] tabular-nums">
+                        {proofImages.length}/{MAX_PROOF_IMAGES}
+                      </span>
+                    </div>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
+                      multiple
                       className="hidden"
                       id="screenshot-upload"
                       ref={fileInputRef}
-                      disabled={!deviceEligible || !countryEligible}
+                      disabled={!deviceEligible || !countryEligible || status === "submitting"}
                       onChange={handleFileChange}
                     />
 
-                    {previewUrl ? (
-                      <div className="relative border border-[#DCE6F7] rounded-xl overflow-hidden bg-[#F5F8FF] aspect-video flex items-center justify-center">
-                        <img src={previewUrl} alt="Preview" className="max-h-full max-w-full object-contain" />
-                        <div className="absolute top-2 left-2 rtl:left-auto rtl:right-2 px-2 py-1 rounded-md bg-white/95 text-[11px] font-semibold text-[#059669] shadow-sm tabular-nums">
-                          {compressedResult
-                            ? compressedResult.wasCompressed
-                              ? `${formatBytesCompact(compressedResult.originalBytes)} → ${formatBytesCompact(compressedResult.finalBytes)}`
-                              : formatBytesCompact(compressedResult.finalBytes)
-                            : file
-                            ? formatBytesCompact(file.size)
-                            : ""}
+                    {proofImages.length > 0 ? (
+                      <div className="space-y-2.5">
+                        <div className={`grid gap-2.5 ${proofImages.length === 1 ? "grid-cols-1" : "grid-cols-2"}`}>
+                          {proofImages.map((imgItem, idx) => (
+                            <div
+                              key={imgItem.id}
+                              className="relative border border-[#DCE6F7] rounded-xl overflow-hidden bg-[#F5F8FF] aspect-video flex items-center justify-center"
+                            >
+                              <img
+                                src={imgItem.previewUrl}
+                                alt={`Proof ${idx + 1}`}
+                                className="max-h-full max-w-full object-contain"
+                              />
+                              <div className="absolute top-2 left-2 rtl:left-auto rtl:right-2 px-2 py-0.5 rounded-md bg-white/95 text-[10.5px] font-semibold text-[#059669] shadow-sm tabular-nums">
+                                #{idx + 1} ·{" "}
+                                {imgItem.compressed
+                                  ? imgItem.compressed.wasCompressed
+                                    ? `${formatBytesCompact(imgItem.compressed.originalBytes)} → ${formatBytesCompact(imgItem.compressed.finalBytes)}`
+                                    : formatBytesCompact(imgItem.compressed.finalBytes)
+                                  : formatBytesCompact(imgItem.file.size)}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => removeImage(imgItem.id)}
+                                disabled={status === "submitting"}
+                                aria-label={t.common.cancel}
+                                className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[30px] min-h-[30px] flex items-center justify-center bg-[#0B1528]/70 hover:bg-[#0B1528]/85 text-white rounded-full cursor-pointer disabled:opacity-40 transition-colors"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
                         </div>
-                        <button
-                          type="button"
-                          onClick={removeImage}
-                          disabled={status === "submitting"}
-                          aria-label={t.common.cancel}
-                          className="absolute top-2 right-2 rtl:right-auto rtl:left-2 min-w-[36px] min-h-[36px] flex items-center justify-center bg-[#0B1528]/70 hover:bg-[#0B1528]/85 text-white rounded-full cursor-pointer disabled:opacity-40 transition-colors"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
+
+                        {proofImages.length < MAX_PROOF_IMAGES && (
+                          <label
+                            htmlFor="screenshot-upload"
+                            className="border border-dashed border-[#CBDBF5] rounded-xl px-3.5 py-2.5 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#0D5BFF] hover:border-[#0D5BFF]/60 transition cursor-pointer bg-[#F5F8FF]"
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span>
+                              {t.taskDetails.addMoreShot || "Add screenshot"} ({proofImages.length}/{MAX_PROOF_IMAGES})
+                            </span>
+                          </label>
+                        )}
                       </div>
                     ) : (
                       <label
@@ -1140,7 +1209,7 @@ export function TaskDetails() {
                       >
                         <Upload className="w-5 h-5 mb-2 text-[#0B1528]" strokeWidth={1.75} />
                         <span className="text-xs font-semibold text-[#0B1528]">{t.taskDetails.tapSelectShot}</span>
-                        <span className="text-[11px] text-[#8A99B0] mt-0.5">{t.taskDetails.fileFormatHint}</span>
+                        <span className="text-[11px] text-[#8A99B0] mt-0.5">{t.taskDetails.fileFormatHint} · 1–{MAX_PROOF_IMAGES}</span>
                       </label>
                     )}
                   </div>

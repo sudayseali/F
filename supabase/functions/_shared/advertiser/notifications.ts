@@ -20,6 +20,7 @@ export async function notifyAdvertiserOfSubmission(
     submissionId: string;
     workerUserId: string;
     proofPath: string;
+    proofPaths?: string[];
     submittedUsername?: string | null;
     attemptCount?: number;
   }
@@ -55,23 +56,49 @@ export async function notifyAdvertiserOfSubmission(
     const advLang = resolveAdvertiserLang(advRow);
     const t = getAdvBotTexts(advLang);
 
-    const workerLabel = params.submittedUsername
-      ? params.submittedUsername
-      : workerRow?.username
+    const workerLabel = workerRow?.username
       ? `@${workerRow.username}`
       : workerRow?.first_name || t.defaultWorkerName;
+    const proofComment = (params.submittedUsername || "").trim();
+
+    const allPaths = Array.from(
+      new Set(
+        (Array.isArray(params.proofPaths) && params.proofPaths.length > 0
+          ? params.proofPaths
+          : params.proofPath
+          ? [params.proofPath]
+          : []
+        ).filter(Boolean)
+      )
+    ).slice(0, 3);
+
+    const signedUrls: string[] = [];
+    for (const p of allPaths) {
+      const { data: signed } = await supabaseAdmin.storage.from("proofs").createSignedUrl(p, 900);
+      if (signed?.signedUrl) signedUrls.push(signed.signedUrl);
+    }
 
     const attemptNote = (params.attemptCount || 1) > 1 ? ` (Resubmission #${params.attemptCount})` : "";
     const catEmoji = getCategoryEmoji(taskRow.category, taskRow.target_url, taskRow.title);
     const catLabel = getCategoryButtonLabel(taskRow.category, taskRow.target_url, taskRow.title);
-    const caption = [
+    const captionLines = [
       `📥 <b>New Task Submission${escapeHtml(attemptNote)}</b>`,
       "",
       `${catEmoji} ${escapeHtml(taskRow.title)} (${escapeHtml(catLabel)})`,
       `👤 <b>${escapeHtml(workerLabel)}</b>`,
       `🪙 <b>${escapeHtml(formatCoinsAmount(taskRow.reward))}</b> ($${Number(taskRow.reward || 0).toFixed(3)})`,
       `🆔 <code>${escapeHtml(params.submissionId.slice(0, 8))}</code>`,
-    ].join("\n");
+    ];
+    if (proofComment) {
+      captionLines.push(`📝 <b>Comment:</b> ${escapeHtml(proofComment.slice(0, 500))}`);
+    }
+    if (signedUrls.length > 1) {
+      captionLines.push(`🖼 <b>Screenshots (${signedUrls.length}):</b>`);
+      signedUrls.forEach((url, idx) => {
+        captionLines.push(`• <a href="${escapeHtml(url)}">Open Screenshot #${idx + 1}</a>`);
+      });
+    }
+    const caption = captionLines.join("\n");
 
     const buttons = [
       [
@@ -81,21 +108,23 @@ export async function notifyAdvertiserOfSubmission(
       [{ text: t.btnPendingSubmissions, callback_data: "menu:submissions" }],
     ];
 
-    let signedUrl: string | null = null;
-    if (params.proofPath) {
-      const { data: signed } = await supabaseAdmin.storage
-        .from("proofs")
-        .createSignedUrl(params.proofPath, 900);
-      signedUrl = signed?.signedUrl || null;
-    }
+    if (signedUrls.length > 0) {
+      // Send extra screenshots (2..3) first so the primary card keeps Approve/Reject buttons cleanly
+      for (let i = 1; i < signedUrls.length; i++) {
+        await sendLoggedAdvertiserPhoto(supabaseAdmin, {
+          telegramId: Number(advRow.telegram_id),
+          photoUrl: signedUrls[i],
+          caption: `🖼 <b>Proof #${i + 1} of ${signedUrls.length}</b> · ${escapeHtml(taskRow.title)}`,
+          proofOpenLinkText: `Open Screenshot #${i + 1}`,
+        });
+      }
 
-    if (signedUrl) {
       const res = await sendLoggedAdvertiserPhoto(supabaseAdmin, {
         telegramId: Number(advRow.telegram_id),
         advertiserId: advRow.id,
         eventKey: "new_task_submission",
         referenceId: params.submissionId,
-        photoUrl: signedUrl,
+        photoUrl: signedUrls[0],
         caption,
         inlineKeyboard: buttons,
         proofOpenLinkText: t.openProofLinkText,

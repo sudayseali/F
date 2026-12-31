@@ -44,6 +44,30 @@ async function bestEffortRemoveProofFile(supabaseAdmin: any, userId: string, pat
   }
 }
 
+async function bestEffortRemoveProofFiles(supabaseAdmin: any, userId: string, paths: string[]) {
+  const uniquePaths = Array.from(new Set(paths.map((p) => String(p || "").trim()).filter(Boolean)));
+  await Promise.all(uniquePaths.map((p) => bestEffortRemoveProofFile(supabaseAdmin, userId, p)));
+}
+
+function extractCandidateProofPaths(body: Record<string, unknown>): string[] {
+  const rawList = Array.isArray(body.proof_paths)
+    ? body.proof_paths
+    : Array.isArray(body.proof_images)
+    ? body.proof_images
+    : null;
+  if (rawList && rawList.length > 0) {
+    return Array.from(
+      new Set(
+        rawList
+          .map((item) => String(item || "").trim())
+          .filter(Boolean)
+      )
+    );
+  }
+  const single = String(body.proof_text || body.proof_data || body.proof || body.proof_url || "").trim();
+  return single ? [single] : [];
+}
+
 function isCountryEligibleForTask(
   allowedCountries: unknown,
   userCountryCode: string | null | undefined
@@ -82,14 +106,15 @@ Deno.serve(async (req: Request) => {
     const userId = verifiedUser.id;
 
     const body = bodyRes.status === "fulfilled" && bodyRes.value && typeof bodyRes.value === "object" ? bodyRes.value : {};
-    const { action, task_id, proof_text, proof_data, proof, proof_url, proof_hash, telegram_username } = body as Record<string, unknown>;
+    const { action, task_id, proof_hash, proof_hashes, telegram_username, proof_comment } = body as Record<string, unknown>;
     const isLaunchCpaAction = action === "launch_cpa_task";
-    const candidateProofPath = String(proof_text || proof_data || proof || proof_url || "").trim();
+    const candidateProofPaths = extractCandidateProofPaths(body as Record<string, unknown>);
+    const candidateProofPath = candidateProofPaths[0] || "";
 
     // 2. Validate Task ID early before hitting per-user RPCs
     if (!task_id || !isValidUuid(task_id)) {
-      if (candidateProofPath) {
-        runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, candidateProofPath), "cleanup_invalid_task_id");
+      if (candidateProofPaths.length > 0) {
+        runInBackground(() => bestEffortRemoveProofFiles(supabaseAdmin, userId, candidateProofPaths), "cleanup_invalid_task_id");
       }
       throw new AppError("A valid task ID is required.", 400, "INVALID_TASK_ID");
     }
@@ -532,71 +557,119 @@ Deno.serve(async (req: Request) => {
 
     // ========================================================================
     // BRANCH B: STANDARD MANUAL SCREENSHOT PROOF SUBMISSION (`manual_screenshot`)
+    // Supports 1 to 3 screenshots + optional Proof Comment/Report (max 500 chars)
     // ========================================================================
-    const proofContent = String(proof_text || proof_data || proof || proof_url || "").trim();
-
-    if (!proofContent || proofContent.length < 3) {
-      throw new AppError("Task proof screenshot is required.", 400, "MISSING_PROOF");
+    if (candidateProofPaths.length === 0) {
+      throw new AppError("At least 1 task proof screenshot is required.", 400, "MISSING_PROOF");
     }
 
-    if (proofContent.length > 2000) {
-      throw new AppError("Proof content exceeds maximum length of 2,000 characters.", 400, "PROOF_TOO_LONG");
+    if (candidateProofPaths.length > 3) {
+      runInBackground(() => bestEffortRemoveProofFiles(supabaseAdmin, userId, candidateProofPaths), "cleanup_too_many_proofs");
+      throw new AppError("You can upload a maximum of 3 screenshots per submission.", 400, "MAX_PROOF_IMAGES_EXCEEDED");
     }
 
-    const cleanProof = sanitizeString(proofContent, 2000);
-    const cleanTgUsername = sanitizeString(telegram_username || "", 64);
+    const cleanProofPaths = candidateProofPaths.map((p) => {
+      if (p.length < 3) {
+        throw new AppError("Task proof screenshot is required.", 400, "MISSING_PROOF");
+      }
+      if (p.length > 2000) {
+        throw new AppError("Proof content exceeds maximum length of 2,000 characters.", 400, "PROOF_TOO_LONG");
+      }
+      return sanitizeString(p, 2000);
+    });
 
-    // 4. Authoritative server-side quota check, file verification & SHA-256 fingerprint calculation
-    let verifiedProof;
+    const rawComment = proof_comment !== undefined ? proof_comment : telegram_username;
+    const cleanProofComment = sanitizeString(String(rawComment || ""), 500);
+
+    // 4. Authoritative server-side quota check, file verification & SHA-256 fingerprint calculation for all 1..3 screenshots
+    let verifiedProofs;
     try {
       await enforceUserProofStorageQuota(supabaseAdmin, userId);
-      verifiedProof = await verifyAndHashUploadedProof(supabaseAdmin, userId, cleanProof);
+      verifiedProofs = await Promise.all(
+        cleanProofPaths.map((path) => verifyAndHashUploadedProof(supabaseAdmin, userId, path))
+      );
     } catch (proofErr) {
-      runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, cleanProof), "cleanup_invalid_proof");
+      runInBackground(() => bestEffortRemoveProofFiles(supabaseAdmin, userId, cleanProofPaths), "cleanup_invalid_proof");
       throw proofErr;
     }
 
+    const uniqueHashes = new Set(verifiedProofs.map((p) => p.sha256Hex));
+    if (uniqueHashes.size < verifiedProofs.length) {
+      runInBackground(() => bestEffortRemoveProofFiles(supabaseAdmin, userId, verifiedProofs.map((p) => p.proofPath)), "cleanup_duplicate_upload");
+      throw new AppError("Duplicate screenshots detected in this submission. Please upload distinct images.", 400, "DUPLICATE_SCREENSHOT_IN_SUBMISSION");
+    }
+
+    const primaryProof = verifiedProofs[0];
+    const proofFilesPayload = verifiedProofs.map((p) => ({
+      path: p.proofPath,
+      hash: p.sha256Hex,
+    }));
+
+    const clientHashesNorm = Array.isArray(proof_hashes)
+      ? proof_hashes.map((h) => (typeof h === "string" && isValidSha256Hex(h) ? h.trim().toLowerCase() : null))
+      : [];
     const clientHashNorm =
-      typeof proof_hash === "string" && isValidSha256Hex(proof_hash)
+      clientHashesNorm[0] ??
+      (typeof proof_hash === "string" && isValidSha256Hex(proof_hash)
         ? proof_hash.trim().toLowerCase()
-        : null;
-    const hashTamperDetected = Boolean(clientHashNorm && clientHashNorm !== verifiedProof.sha256Hex);
+        : null);
+    const hashTamperDetected = Boolean(
+      (clientHashNorm && clientHashNorm !== primaryProof.sha256Hex) ||
+        verifiedProofs.some((vp, idx) => clientHashesNorm[idx] && clientHashesNorm[idx] !== vp.sha256Hex)
+    );
 
     // 5. Atomic task slot check, duplicate user/hash prevention & submission creation/resubmission under FOR UPDATE lock
     let rpcRes: any = null;
     const rpcLatest = await supabaseAdmin.rpc("submit_task_atomic", {
       p_user_id: userId,
       p_task_id: task_id,
-      p_proof_text: verifiedProof.proofPath,
-      p_proof_hash: verifiedProof.sha256Hex,
-      p_submitted_username: cleanTgUsername || null,
+      p_proof_text: primaryProof.proofPath,
+      p_proof_hash: primaryProof.sha256Hex,
+      p_submitted_username: cleanProofComment || null,
+      p_proof_files: proofFilesPayload,
     });
 
     if (rpcLatest.error) {
       const errMsg = String(rpcLatest.error.message || "").toLowerCase();
       const errCode = (rpcLatest.error as any).code;
-      if (errCode === "PGRST202" || errCode === "42883" || errMsg.includes("p_submitted_username") || errMsg.includes("p_proof_hash")) {
-        console.warn("[SUBMIT_TASK_LEGACY_RPC_WARN]", { message: "Falling back to 4-arg submit_task_atomic while p_submitted_username migration is pending" });
-        const rpc4Arg = await supabaseAdmin.rpc("submit_task_atomic", {
+      if (errCode === "PGRST202" || errCode === "42883" || errMsg.includes("p_proof_files")) {
+        console.warn("[SUBMIT_TASK_LEGACY_RPC_WARN]", { message: "Falling back to 5-arg submit_task_atomic while p_proof_files migration is pending" });
+        const rpc5Arg = await supabaseAdmin.rpc("submit_task_atomic", {
           p_user_id: userId,
           p_task_id: task_id,
-          p_proof_text: verifiedProof.proofPath,
-          p_proof_hash: verifiedProof.sha256Hex,
+          p_proof_text: primaryProof.proofPath,
+          p_proof_hash: primaryProof.sha256Hex,
+          p_submitted_username: cleanProofComment || null,
         });
-        if (rpc4Arg.error) {
-          const msg4 = String(rpc4Arg.error.message || "").toLowerCase();
-          const code4 = (rpc4Arg.error as any).code;
-          if (code4 === "PGRST202" || code4 === "42883" || msg4.includes("p_proof_hash")) {
-            // Never silently fall back to an overload that bypasses duplicate screenshot hash checks
-            throw new AppError(
-              "Task submission service is upgrading. Please try again in a moment.",
-              503,
-              "SUBMISSION_SCHEMA_UPGRADING"
-            );
+        if (rpc5Arg.error) {
+          const msg5 = String(rpc5Arg.error.message || "").toLowerCase();
+          const code5 = (rpc5Arg.error as any).code;
+          if (code5 === "PGRST202" || code5 === "42883" || msg5.includes("p_submitted_username") || msg5.includes("p_proof_hash")) {
+            const rpc4Arg = await supabaseAdmin.rpc("submit_task_atomic", {
+              p_user_id: userId,
+              p_task_id: task_id,
+              p_proof_text: primaryProof.proofPath,
+              p_proof_hash: primaryProof.sha256Hex,
+            });
+            if (rpc4Arg.error) {
+              const msg4 = String(rpc4Arg.error.message || "").toLowerCase();
+              const code4 = (rpc4Arg.error as any).code;
+              if (code4 === "PGRST202" || code4 === "42883" || msg4.includes("p_proof_hash")) {
+                throw new AppError(
+                  "Task submission service is upgrading. Please try again in a moment.",
+                  503,
+                  "SUBMISSION_SCHEMA_UPGRADING"
+                );
+              }
+              throw rpc4Arg.error;
+            }
+            rpcRes = rpc4Arg.data;
+          } else {
+            throw rpc5Arg.error;
           }
-          throw rpc4Arg.error;
+        } else {
+          rpcRes = rpc5Arg.data;
         }
-        rpcRes = rpc4Arg.data;
       } else {
         throw rpcLatest.error;
       }
@@ -605,7 +678,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (!rpcRes?.success) {
-      runInBackground(() => bestEffortRemoveProofFile(supabaseAdmin, userId, verifiedProof.proofPath), "cleanup_rejected_submission");
+      runInBackground(() => bestEffortRemoveProofFiles(supabaseAdmin, userId, verifiedProofs.map((p) => p.proofPath)), "cleanup_rejected_submission");
       const errCode = rpcRes?.code || "SUBMISSION_FAILED";
       const statusCode =
         errCode === "TASK_NOT_FOUND"
@@ -621,10 +694,19 @@ Deno.serve(async (req: Request) => {
     const submissionId = rpcRes.submission_id;
     const taskTitle = rpcRes.task_title || "Task";
     const attemptCount = Number(rpcRes.attempt_count || 1);
-    const replacedProofPath =
-      rpcRes.replaced_proof_text && rpcRes.replaced_proof_text !== verifiedProof.proofPath
-        ? String(rpcRes.replaced_proof_text)
-        : null;
+    const currentPathSet = new Set(verifiedProofs.map((p) => p.proofPath));
+    const replacedPathsToDelete: string[] = [];
+    if (rpcRes.replaced_proof_text && !currentPathSet.has(String(rpcRes.replaced_proof_text))) {
+      replacedPathsToDelete.push(String(rpcRes.replaced_proof_text));
+    }
+    if (Array.isArray(rpcRes.replaced_proof_files)) {
+      for (const entry of rpcRes.replaced_proof_files) {
+        const entryPath = entry && typeof entry === "object" ? String((entry as any).path || "") : "";
+        if (entryPath && !currentPathSet.has(entryPath)) {
+          replacedPathsToDelete.push(entryPath);
+        }
+      }
+    }
 
     // 6. Offload post-commit audit log, replaced-file cleanup, user inbox/bot alert, and advertiser push
     runInBackground(async () => {
@@ -639,8 +721,9 @@ Deno.serve(async (req: Request) => {
             submissionId,
             taskTitle,
             attemptCount,
-            telegramUsername: cleanTgUsername || undefined,
-            proofHashPrefix: verifiedProof.sha256Hex.slice(0, 16),
+            screenshotCount: verifiedProofs.length,
+            proofComment: cleanProofComment ? cleanProofComment.slice(0, 120) : undefined,
+            proofHashPrefix: primaryProof.sha256Hex.slice(0, 16),
             crossTaskFlagged: Boolean(rpcRes.cross_task_flagged),
             clientHashMismatch: hashTamperDetected || undefined,
           },
@@ -654,12 +737,12 @@ Deno.serve(async (req: Request) => {
           message: `Your proof for "${taskTitle}" was submitted and is awaiting verification.`,
           actionUrl: `/tasks/${task_id}`,
           ctaLabel: "📋 View Task",
-          metadata: { task_id, submission_id: submissionId, attempt_count: attemptCount },
+          metadata: { task_id, submission_id: submissionId, attempt_count: attemptCount, screenshot_count: verifiedProofs.length },
         }),
       ];
 
-      if (replacedProofPath) {
-        tasks.push(bestEffortRemoveProofFile(supabaseAdmin, userId, replacedProofPath));
+      if (replacedPathsToDelete.length > 0) {
+        tasks.push(bestEffortRemoveProofFiles(supabaseAdmin, userId, replacedPathsToDelete));
       }
 
       if (taskMeta.source_type === "advertiser") {
@@ -668,8 +751,9 @@ Deno.serve(async (req: Request) => {
             taskId: String(task_id),
             submissionId,
             workerUserId: userId,
-            proofPath: verifiedProof.proofPath,
-            submittedUsername: cleanTgUsername || null,
+            proofPath: primaryProof.proofPath,
+            proofPaths: verifiedProofs.map((p) => p.proofPath),
+            submittedUsername: cleanProofComment || null,
             attemptCount,
           })
         );
